@@ -27,6 +27,8 @@ import { sampleTextLayer } from './convertPdfToWord';
 import {
   hasOnlyInvisibleText,
   isEnglishOcrJunk,
+  isSparseInvisibleOcrLayer,
+  measureInvisibleLayerCoverage,
   scanImageCoverage,
   scoreEnglishOcrText,
   type InvisibleTextOps,
@@ -35,6 +37,14 @@ import { extractEmbeddedTextLines } from './pdfTextExtract';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixturePath = path.resolve(here, '../../../../mobile-app/fixtures/invisible-english-ocr-fixture.pdf');
+const sparseDevaFixturePath = path.resolve(
+  here,
+  '../../../../mobile-app/fixtures/sparse-invisible-devanagari-fixture.pdf',
+);
+const fullDevaFixturePath = path.resolve(
+  here,
+  '../../../../mobile-app/fixtures/full-invisible-devanagari-fixture.pdf',
+);
 const noticeDigitalPath = path.resolve(here, '../../../benchmark/notice-digital.pdf');
 const noticeScannedPath = path.resolve(here, '../../../benchmark/notice-scanned.pdf');
 
@@ -283,5 +293,88 @@ describe('PDF extraction and sampleTextLayer integration', () => {
     const scanned = new Uint8Array(fs.readFileSync(noticeScannedPath));
     expect(await extractEmbeddedTextLines(scanned, 0)).toEqual([]);
     expect(await sampleTextLayer(scanned)).toEqual({ pages: 1, sampled: 1, withoutText: 1 });
+  });
+
+  it('flags sparse-invisible-devanagari-fixture.pdf as needing OCR while keeping full-invisible-devanagari-fixture.pdf', async () => {
+    const sparseBytes = new Uint8Array(fs.readFileSync(sparseDevaFixturePath));
+    const fullBytes = new Uint8Array(fs.readFileSync(fullDevaFixturePath));
+
+    expect(await sampleTextLayer(sparseBytes)).toEqual({ pages: 1, sampled: 1, withoutText: 1 });
+    expect(await sampleTextLayer(fullBytes)).toEqual({ pages: 1, sampled: 1, withoutText: 0 });
+
+    const sparseInv = { value: false };
+    const sparseLines = await extractEmbeddedTextLines(sparseBytes, 0, { invisibleOverScan: sparseInv });
+    expect(sparseInv.value).toBe(true);
+    expect(sparseLines.length).toBe(2);
+
+    const fullInv = { value: false };
+    const fullLines = await extractEmbeddedTextLines(fullBytes, 0, { invisibleOverScan: fullInv });
+    expect(fullInv.value).toBe(true);
+    expect(fullLines.length).toBeGreaterThanOrEqual(16);
+  });
+});
+
+describe('measureInvisibleLayerCoverage & isSparseInvisibleOcrLayer', () => {
+  /** Draws synthetic text-density horizontal stripes (about 30% dark pixels per stripe). */
+  function makeTextPageRgba(width: number, height: number, rowsY: number[]): Uint8ClampedArray {
+    const rgba = new Uint8ClampedArray(width * height * 4).fill(255);
+    for (const y0 of rowsY) {
+      for (let y = y0; y < Math.min(height, y0 + 12); y += 1) {
+        for (let x = 50; x < width - 50; x += 1) {
+          // Checker/stroke pattern (~35% ink density, matching printed text strokes).
+          if ((x + y) % 3 === 0) {
+            const i = (y * width + x) * 4;
+            rgba[i] = 20;
+            rgba[i + 1] = 20;
+            rgba[i + 2] = 20;
+          }
+        }
+      }
+    }
+    return rgba;
+  }
+
+  it('marks a sparse invisible layer covering only 2 of 20 printed rows as sparse', () => {
+    const rows = Array.from({ length: 20 }, (_, i) => 60 + i * 32);
+    const rgba = makeTextPageRgba(595, 842, rows);
+    const twoBoxes = rows.slice(0, 2).map((yPt) => ({ xPt: 50, yPt, wPt: 495, hPt: 12 }));
+    const stats = measureInvisibleLayerCoverage(rgba, 595, 842, 1, twoBoxes);
+    expect(stats.inkCells).toBeGreaterThan(200);
+    expect(stats.coverage).toBeLessThan(0.2);
+    expect(isSparseInvisibleOcrLayer(stats)).toBe(true);
+  });
+
+  it('keeps a full invisible layer covering all printed rows', () => {
+    const rows = Array.from({ length: 20 }, (_, i) => 60 + i * 32);
+    const rgba = makeTextPageRgba(595, 842, rows);
+    const allBoxes = rows.map((yPt) => ({ xPt: 50, yPt, wPt: 495, hPt: 12 }));
+    const stats = measureInvisibleLayerCoverage(rgba, 595, 842, 1, allBoxes);
+    expect(stats.coverage).toBeGreaterThan(0.8);
+    expect(isSparseInvisibleOcrLayer(stats)).toBe(false);
+  });
+
+  it('keeps a genuinely sparse cover page whose single printed heading is covered by 1 invisible line', () => {
+    const rgba = makeTextPageRgba(595, 842, [200]);
+    const stats = measureInvisibleLayerCoverage(rgba, 595, 842, 1, [{ xPt: 50, yPt: 200, wPt: 495, hPt: 12 }]);
+    expect(stats.coverage).toBeGreaterThan(0.8);
+    expect(isSparseInvisibleOcrLayer(stats)).toBe(false);
+  });
+
+  it('ignores solid black scanner borders or solid fills (>85% ink) so full layers are never rejected', () => {
+    const rows = Array.from({ length: 12 }, (_, i) => 120 + i * 32);
+    const rgba = makeTextPageRgba(595, 842, rows);
+    // Solid black top banner (100% dark) that has no text.
+    for (let y = 30; y < 100; y += 1) {
+      for (let x = 30; x < 565; x += 1) {
+        const i = (y * 595 + x) * 4;
+        rgba[i] = 0;
+        rgba[i + 1] = 0;
+        rgba[i + 2] = 0;
+      }
+    }
+    const allBoxes = rows.map((yPt) => ({ xPt: 50, yPt, wPt: 495, hPt: 12 }));
+    const stats = measureInvisibleLayerCoverage(rgba, 595, 842, 1, allBoxes);
+    expect(stats.coverage).toBeGreaterThan(0.8);
+    expect(isSparseInvisibleOcrLayer(stats)).toBe(false);
   });
 });

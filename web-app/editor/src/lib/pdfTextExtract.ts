@@ -12,6 +12,7 @@ import { glyphPlaceholder, hasGlyphPlaceholder, isGlyphPlaceholder, repairText, 
 import { applyActualText, drawnGlyphs, markedContentStarts, type ActualTextResult } from './pdfActualText';
 import { imageRectsFromOperators, pictureBoxes, textImageRows, type PtBox } from './pdfImageRects';
 import {
+  isInvisibleTextOverScanImage,
   isJunkInvisibleOcrPage,
   MIN_SCAN_IMAGE_COVERAGE,
   scanImageCoverage,
@@ -190,6 +191,8 @@ export async function extractEmbeddedTextLines(
     textImageRows?: PtBox[];
     /** Filled with the page's pictures (see `pictureBoxes`), in editor space (pt). */
     pictures?: PtBox[];
+    /** Set to true when every drawn text glyph on the page is invisible (`3 Tr`) over a scan image. */
+    invisibleOverScan?: { value: boolean };
   } = {},
 ): Promise<OcrLine[]> {
   const doc = await sharedPdfDocument(pdfBytes);
@@ -205,6 +208,12 @@ export async function extractEmbeddedTextLines(
     const rawPageText = textContent.items.map((item) => ('str' in item ? item.str : '')).join(' ');
     if (isJunkInvisibleOcrPage(operators.fnArray, operators.argsArray, rawPageText, viewport, OPS)) {
       return [];
+    }
+    if (
+      options.invisibleOverScan &&
+      isInvisibleTextOverScanImage(operators.fnArray, operators.argsArray, viewport, OPS)
+    ) {
+      options.invisibleOverScan.value = true;
     }
     const fontNameOf = (fontName: string): string | undefined => {
       try {

@@ -1,6 +1,11 @@
 import { detectAlignedTables } from './alignedTables';
 import { buildWordDocument, type WordDocumentOptions, type WordPage } from './pdfToWord';
-import { isEnglishOcrJunk, isInvisibleTextOverScanImage } from './invisibleOcrLayer';
+import {
+  isEnglishOcrJunk,
+  isInvisibleTextOverScanImage,
+  isSparseInvisibleDevanagariSample,
+} from './invisibleOcrLayer';
+import { isHorizontalTextTransform } from './pdfTextExtract';
 import { detectLegacyFonts, isConvertibleLegacyFont } from './legacyFontDetector';
 import { detectTextLines, ocrPoolSize, readAreas } from './ocr';
 import { mayShowText, type PtBox } from './pdfImageRects';
@@ -15,7 +20,7 @@ import {
 } from './rotatedScanOcr';
 import { detectRunningHeadersFooters } from './runningHeaders';
 import { missingGlyphPagesOf, sharedPdfDocument } from './sharedPdfDocument';
-import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { OPS, Util } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { detectTables, type DetectedTable } from './tableDetect';
 import { pageBlocks, type WordPicture } from './wordLayout';
 import type { OcrLine, PageState } from '../state/editStore';
@@ -371,9 +376,20 @@ export async function sampleTextLayer(bytes: Uint8Array, samples = 12): Promise<
       if (mayShowText((await page.getOperatorList()).fnArray, OPS)) withoutText += 1;
     } else {
       const text = content.items.map((item) => ('str' in item ? item.str : '')).join(' ');
-      if (isEnglishOcrJunk(text)) {
+      const viewport = page.getViewport({ scale: 1 });
+      let suspectInvisible = isEnglishOcrJunk(text);
+      if (!suspectInvisible) {
+        let horizontalWords = 0;
+        for (const item of content.items) {
+          if (!('str' in item) || !/\S/u.test(item.str)) continue;
+          if (!isHorizontalTextTransform(Util.transform(viewport.transform, item.transform))) continue;
+          horizontalWords += item.str.trim().split(/\s+/u).length;
+        }
+        suspectInvisible = isSparseInvisibleDevanagariSample(text, horizontalWords);
+      }
+      if (suspectInvisible) {
         const operators = await page.getOperatorList();
-        if (isInvisibleTextOverScanImage(operators.fnArray, operators.argsArray, page.getViewport({ scale: 1 }), OPS)) {
+        if (isInvisibleTextOverScanImage(operators.fnArray, operators.argsArray, viewport, OPS)) {
           withoutText += 1;
         }
       }

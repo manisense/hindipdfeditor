@@ -59,6 +59,10 @@ import {
   repairText,
   spacedLike,
 } from "./glyphRepair";
+import {
+  isSparseInvisibleOcrLayer,
+  measureInvisibleLayerCoverage,
+} from "./invisibleOcrLayer";
 import { getPdfBytes, renderPageCanvas, renderRegion } from "./pdfToImages";
 import type { RecognizedLine } from "./recognizedLine";
 import {
@@ -870,14 +874,38 @@ async function readPageLines(
   if (!options?.forceOcr && pdfBytes) {
     try {
       const textByFont = new Map<string, string>();
+      const invisibleOverScan = { value: false };
       const embedded = await extractEmbeddedTextLines(pdfBytes, page.pageIndex, {
         convertLegacy: options?.convertLegacy,
         devanagariTextByFont: textByFont,
         readTextImages: options?.readTextImages && options.ocr !== "off" ? (rows) => readImageRows(page.pageIndex, rows) : undefined,
         rulings: options?.rulings,
         pictures: options?.pictures,
+        invisibleOverScan,
       });
-      if (embedded.length > 0) {
+      // A scan whose invisible (3 Tr) OCR layer covers only a small fraction of the page's ink
+      // must be read with OCR instead of trusting the partial layer. Full invisible layers stay.
+      let sparseInvisible = false;
+      if (embedded.length > 0 && invisibleOverScan.value && options?.ocr !== "off") {
+        try {
+          const coverageCanvas = await renderPageCanvas(page.pageIndex, 1);
+          const ctx = coverageCanvas.getContext("2d");
+          if (ctx) {
+            const { data } = ctx.getImageData(0, 0, coverageCanvas.width, coverageCanvas.height);
+            const stats = measureInvisibleLayerCoverage(
+              data,
+              coverageCanvas.width,
+              coverageCanvas.height,
+              1,
+              embedded,
+            );
+            sparseInvisible = isSparseInvisibleOcrLayer(stats);
+          }
+        } catch (error) {
+          console.warn("Invisible OCR layer coverage check failed; keeping embedded layer", error);
+        }
+      }
+      if (embedded.length > 0 && !sparseInvisible) {
         if (options?.ocr === "off") return embedded;
         // Fonts whose Devanagari already matched OCR on earlier pages are not checked again on
         // every page (see embeddedTextTrust.ts). KrutiDev conversions and pages with unmapped

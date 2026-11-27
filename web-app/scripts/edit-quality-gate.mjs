@@ -1397,6 +1397,65 @@ async function rotatedScanCase(browser) {
   }
 }
 
+// Sparse invisible (3 Tr) Devanagari layer over a full scan must fall back to OCR, while a full,
+// accurate invisible Devanagari layer over the same scan must be kept without full-page OCR.
+async function sparseInvisibleDevanagariCase(browser) {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const { readOutput, score } = await import(path.join(here, "../benchmark/score.mjs"));
+  const sparsePath = path.join(fixtures, "sparse-invisible-devanagari-fixture.pdf");
+  const fullPath = path.join(fixtures, "full-invisible-devanagari-fixture.pdf");
+  const truthText = fs.readFileSync(path.join(here, "../benchmark/ground-truth.txt"), "utf8");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-"));
+  const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  try {
+    // 1. Sparse invisible Devanagari -> PDF to Word runs OCR and recovers the notice
+    await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+    await page.locator("input[type=file]").first().setInputFiles(sparsePath);
+    await page.locator(".utility-tool__note", { hasText: /1 of 1 pages look scanned/ }).waitFor({ timeout: 15000 });
+    const sparseDownload = page.waitForEvent("download", { timeout: 180000 });
+    await page.getByRole("button", { name: /Convert & download Word/ }).click();
+    const sparseDocx = path.join(dir, "sparse.docx");
+    fs.copyFileSync(await (await sparseDownload).path(), sparseDocx);
+    const sparseText = await readOutput(sparseDocx);
+    const sparseScore = score(sparseText, truthText);
+    assert.ok(
+      sparseScore.recall >= 0.9,
+      `expected >=90% Hindi recall after rejecting sparse invisible Devanagari layer, got ${sparseScore.correct}/${sparseScore.total} (${(sparseScore.recall * 100).toFixed(1)}%)`,
+    );
+
+    // 2. Sparse invisible Devanagari -> Editor also rejects the 2-line layer and finds full lines
+    await openPdf(page, sparsePath, 0);
+    const editorBoxes = await page.locator(".ocr-highlight-layer__box").count();
+    assert.ok(editorBoxes >= 12, `expected >=12 lines in editor after rejecting 2-line sparse layer, got ${editorBoxes}`);
+
+    // 3. Full invisible Devanagari -> PDF to Word keeps the layer (not marked scanned) and gets 100%
+    await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+    await page.locator("input[type=file]").first().setInputFiles(fullPath);
+    await page.getByRole("button", { name: /Convert & download Word/ }).waitFor({ timeout: 15000 });
+    const scannedNoteCount = await page.locator(".utility-tool__note", { hasText: /pages look scanned/ }).count();
+    assert.equal(scannedNoteCount, 0, "full invisible Devanagari layer must not be flagged as scanned");
+    const fullDownload = page.waitForEvent("download", { timeout: 180000 });
+    await page.getByRole("button", { name: /Convert & download Word/ }).click();
+    const fullDocx = path.join(dir, "full.docx");
+    fs.copyFileSync(await (await fullDownload).path(), fullDocx);
+    const fullText = await readOutput(fullDocx);
+    const fullScore = score(fullText, truthText);
+    assert.equal(
+      fullScore.correct,
+      fullScore.total,
+      `expected 100% recall keeping full invisible Devanagari layer, got ${fullScore.correct}/${fullScore.total}`,
+    );
+
+    console.log(
+      `SPARSE_INVISIBLE_DEVANAGARI_OK sparseRecall=${sparseScore.correct}/${sparseScore.total} (${(sparseScore.recall * 100).toFixed(1)}%), editorBoxes=${editorBoxes}; fullKeptRecall=${fullScore.correct}/${fullScore.total} (100.0%)`,
+    );
+  } finally {
+    await page.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function convertersCase(browser) {
   const fs = await import("node:fs");
   const os = await import("node:os");
@@ -2047,6 +2106,7 @@ try {
   if (wanted("scanTableCase")) await scanTableCase(browser);
   if (wanted("invisibleEnglishOcrCase")) await invisibleEnglishOcrCase(browser);
   if (wanted("rotatedScanCase")) await rotatedScanCase(browser);
+  if (wanted("sparseInvisibleDevanagariCase")) await sparseInvisibleDevanagariCase(browser);
   if (wanted("fillFormCase")) await fillFormCase(browser);
   if ((planB && !only) || only?.includes("planBDevanagariCase")) await planBDevanagariCase(browser);
   if ((planB && !only) || only?.includes("planBOwnFontCase")) await planBOwnFontCase(browser);
