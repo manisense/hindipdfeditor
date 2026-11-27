@@ -1310,6 +1310,93 @@ async function invisibleEnglishOcrCase(browser) {
   }
 }
 
+// A scanned Hindi notice whose raster image is rotated 90° CCW inside a portrait page (/Rotate 0):
+// both PDF to Word and the editor must detect the sideways orientation, read it upright, map
+// editor highlight boxes back onto the rotated ink, and lay out upright paragraphs in Word.
+async function rotatedScanCase(browser) {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const { unzipSync, strFromU8 } = require(path.join(editorModules, "fflate"));
+  const { readOutput, score } = await import(path.join(here, "../benchmark/score.mjs"));
+  const pdfPath = path.join(fixtures, "rotated-scanned-fixture.pdf");
+  const truthText = fs.readFileSync(path.join(here, "../benchmark/ground-truth.txt"), "utf8");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-"));
+  const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  try {
+    // 1. PDF to Word
+    await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+    await page.locator("input[type=file]").first().setInputFiles(pdfPath);
+    await page.locator(".utility-tool__note", { hasText: /1 of 1 pages look scanned/ }).waitFor({ timeout: 15000 });
+    const download = page.waitForEvent("download", { timeout: 180000 });
+    await page.getByRole("button", { name: /Convert & download Word/ }).click();
+    const docx = path.join(dir, "rotated.docx");
+    fs.copyFileSync(await (await download).path(), docx);
+    const bodyText = await readOutput(docx);
+    const wordScore = score(bodyText, truthText);
+    assert.ok(
+      wordScore.recall >= 0.85,
+      `expected >=85% Hindi recall on rotated-scanned-fixture.pdf, got ${wordScore.correct}/${wordScore.total} (${(wordScore.recall * 100).toFixed(1)}%)`,
+    );
+    const xml = strFromU8(unzipSync(new Uint8Array(fs.readFileSync(docx)))["word/document.xml"]);
+    const fontHalfPts = [...xml.matchAll(/<w:sz w:val="(\d+)"/g)].map((m) => Number(m[1]));
+    const maxFontPt = fontHalfPts.length ? Math.max(...fontHalfPts) / 2 : 0;
+    assert.ok(maxFontPt > 0 && maxFontPt <= 40, `expected upright font sizes in Word (<=40pt), got max ${maxFontPt}pt`);
+
+    // 2. Editor: boxes must sit over the rotated text on the portrait page
+    await openPdf(page, pdfPath, 0);
+    const boxes = page.locator(".ocr-highlight-layer__box");
+    const count = await boxes.count();
+    assert.ok(count >= 10, `expected >=10 detected lines on rotated scan in editor, got ${count}`);
+    const imgBox = await page.locator(".pdf-page-viewer__image").first().boundingBox();
+    assert.ok(imgBox && imgBox.width > 0 && imgBox.height > 0, "page image rendered");
+
+    const pdfBytes = new Uint8Array(fs.readFileSync(pdfPath));
+    const doc = await pdfjs.getDocument({ data: pdfBytes, verbosity: 0 }).promise;
+    const pdfPage = await doc.getPage(1);
+    const vp = pdfPage.getViewport({ scale: 2 });
+    const canvas = createCanvas(Math.round(vp.width), Math.round(vp.height));
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await pdfPage.render({ canvasContext: ctx, viewport: vp }).promise;
+    const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    await doc.destroy();
+
+    let verticalBoxes = 0;
+    let inkedBoxes = 0;
+    let hindiBoxes = 0;
+    for (let i = 0; i < count; i += 1) {
+      const loc = boxes.nth(i);
+      const title = (await loc.getAttribute("title")) ?? "";
+      if (/[\u0900-\u097F]/u.test(title)) hindiBoxes += 1;
+      const b = await loc.boundingBox();
+      if (!b) continue;
+      if (b.height > b.width) verticalBoxes += 1;
+      const x1 = Math.max(0, Math.floor(((b.x - imgBox.x) / imgBox.width) * canvas.width));
+      const y1 = Math.max(0, Math.floor(((b.y - imgBox.y) / imgBox.height) * canvas.height));
+      const x2 = Math.min(canvas.width, Math.ceil(((b.x + b.width - imgBox.x) / imgBox.width) * canvas.width));
+      const y2 = Math.min(canvas.height, Math.ceil(((b.y + b.height - imgBox.y) / imgBox.height) * canvas.height));
+      let dark = 0;
+      for (let y = y1; y < y2; y += 2) {
+        for (let x = x1; x < x2; x += 2) {
+          const idx = (y * canvas.width + x) * 4;
+          if (rgba[idx] < 180 && rgba[idx + 1] < 180 && rgba[idx + 2] < 180) dark += 1;
+        }
+      }
+      if (dark >= 10) inkedBoxes += 1;
+    }
+    assert.ok(hindiBoxes >= 10, `expected >=10 Hindi lines in editor on rotated scan, got ${hindiBoxes}`);
+    assert.ok(verticalBoxes >= Math.floor(count * 0.7), `expected vertical mapped boxes on sideways scan, got ${verticalBoxes}/${count}`);
+    assert.ok(inkedBoxes >= Math.floor(count * 0.8), `expected mapped boxes to sit on ink, got ${inkedBoxes}/${count}`);
+    console.log(
+      `ROTATED_SCAN_OK wordRecall=${wordScore.correct}/${wordScore.total} (${(wordScore.recall * 100).toFixed(1)}%), maxFont=${maxFontPt}pt, editorBoxes=${count} (hindi=${hindiBoxes}, vertical=${verticalBoxes}, onInk=${inkedBoxes})`,
+    );
+  } finally {
+    await page.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function convertersCase(browser) {
   const fs = await import("node:fs");
   const os = await import("node:os");
@@ -1959,6 +2046,7 @@ try {
   if (wanted("wordPictureCase")) await wordPictureCase(browser);
   if (wanted("scanTableCase")) await scanTableCase(browser);
   if (wanted("invisibleEnglishOcrCase")) await invisibleEnglishOcrCase(browser);
+  if (wanted("rotatedScanCase")) await rotatedScanCase(browser);
   if (wanted("fillFormCase")) await fillFormCase(browser);
   if ((planB && !only) || only?.includes("planBDevanagariCase")) await planBDevanagariCase(browser);
   if ((planB && !only) || only?.includes("planBOwnFontCase")) await planBOwnFontCase(browser);

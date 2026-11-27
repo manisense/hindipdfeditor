@@ -90,6 +90,8 @@ export type OcrLine = {
   font?: FontHint;
   /** Read through a font whose text map was rebuilt from the font itself (web ADR 0022). */
   repaired?: true;
+  /** Clockwise degrees applied to the page image to read a sideways scan upright. */
+  rotation?: 90 | 270;
 };
 
 export type FontHint = {

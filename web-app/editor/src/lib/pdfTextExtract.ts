@@ -11,7 +11,11 @@ import { drawingOrderFontsOf, repairedFontsOf, sharedPdfDocument } from './share
 import { glyphPlaceholder, hasGlyphPlaceholder, isGlyphPlaceholder, repairText, type GlyphReading } from './glyphRepair';
 import { applyActualText, drawnGlyphs, markedContentStarts, type ActualTextResult } from './pdfActualText';
 import { imageRectsFromOperators, pictureBoxes, textImageRows, type PtBox } from './pdfImageRects';
-import { isJunkInvisibleOcrPage } from './invisibleOcrLayer';
+import {
+  isJunkInvisibleOcrPage,
+  MIN_SCAN_IMAGE_COVERAGE,
+  scanImageCoverage,
+} from './invisibleOcrLayer';
 import { pageContents } from './pdfPageContents';
 import { rulingsFromOperators, type Ruling } from './pdfRulings';
 import { strokeEmPerItem, strokeRunsFromOperators } from './textStroke';
@@ -391,7 +395,10 @@ export async function extractEmbeddedTextLines(
           })
         : [];
     options.pictures?.push(...pictureBoxes(images, { widthPt: viewport.width, heightPt: viewport.height }));
-    if (options.readTextImages || options.textImageRows) {
+    const isPureFullPageScan =
+      runs.length === 0 &&
+      scanImageCoverage(operators.fnArray, operators.argsArray, viewport, OPS) >= MIN_SCAN_IMAGE_COVERAGE;
+    if (!isPureFullPageScan && (options.readTextImages || options.textImageRows)) {
       const walls = rulings.filter((r) => !r.horizontal).map((r) => ({ x: r.at, y1: r.from, y2: r.to }));
       const rows = textImageRows(images, runs, walls);
       options.textImageRows?.push(...rows);

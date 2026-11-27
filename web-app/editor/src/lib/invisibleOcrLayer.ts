@@ -42,7 +42,7 @@ export type EnglishOcrScore = {
 /** Text render mode 3: neither fill nor stroke (invisible OCR layer). */
 const INVISIBLE_RENDER_MODE = 3;
 /** Minimum share of the page area covered by painted image(s) for a page to count as a scan. */
-const MIN_SCAN_IMAGE_COVERAGE = 0.6;
+export const MIN_SCAN_IMAGE_COVERAGE = 0.6;
 /** Minimum scored word tokens needed to judge an invisible layer; fewer keeps today's behaviour. */
 const MIN_SCORED_WORDS = 12;
 /** Below this plausible-English share (strictly fewer than half), the invisible layer is junk. */
