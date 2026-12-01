@@ -1,5 +1,11 @@
 # Changelog
 
+## Content refresh keeps hand-written llms text, 1 December 2026
+
+### Fixed
+- `npm run refresh:content` no longer rewrites `llms.txt` and `llms-full.txt` from a template. It regenerates only the guide list and adds a public entry for any tool route the file lacks; tool notes, the capabilities text and the Web/Android section are kept as written (`scripts/llms-files.mjs`, tested). Running it on the current files leaves both byte-identical.
+- The same run brought three sitemap `lastmod` dates up to their articles' `dateModified` (23 November).
+
 ## Installable app and sharing files into it, 27 November 2026
 
 ### Added
