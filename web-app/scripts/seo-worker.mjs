@@ -1,4 +1,5 @@
 import { renderArticle, renderArticlesHub } from "./article-template.mjs";
+import { refreshKnowledgeText } from "./llms-files.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,29 +52,12 @@ function refreshKnowledgeFiles(articles) {
   const routes = JSON.parse(
     readFileSync(path.join(webAppRoot, "tool-routes.json"), "utf8"),
   );
-  const text =
-    "# Hindi PDF Editor\n\n> Hindi-first web editing and Android tools. Core edits run locally; optional AI OCR and translation send approved content for processing. Keep the source and review every export.\n\n## Public entries\n\n- Homepage: https://hindipdfeditor.com/\n- Hindi homepage: https://hindipdfeditor.com/hi/\n" +
-    routes
-      .map((t) => "- " + t.title + ": https://hindipdfeditor.com" + t.path)
-      .join("\n") +
-    "\n\n## Guides\n\n" +
-    articles
-      .map(
-        (a) =>
-          "- " +
-          a.title +
-          ": https://hindipdfeditor.com/articles/" +
-          a.slug +
-          "/",
-      )
-      .join("\n") +
-    "\n\n## Capabilities and limits\n\nNew Hindi text uses Unicode fonts and HTML shaping. The web export starts from the original file: unedited pages are copied unchanged, replaced text is removed from edited pages (or cleaned from scans) while table lines stay, and new words are added as images, so they are not searchable. Any edit invalidates a digital signature. Kruti Dev and DevLys pages are converted to Unicode and checked against the page image; other legacy fonts and unknown encodings block editing. Merge/split copy pages; compression rasterizes pages to JPEG and cannot guarantee a target file size. AI features require consent and enforce quotas. Editing an issued record does not authorize an official correction.\n\nPrivacy: https://hindipdfeditor.com/privacy/\nSupport: https://hindipdfeditor.com/support/\n";
-  writeFileSync(llmsPath, text);
-  writeFileSync(
-    llmsFullPath,
-    text +
-      "\n## Web and Android distinction\n\nThe Android app uses its documented Render & Print pipeline. The web editor removes replaced text from the original PDF and adds browser-shaped new words as images; unedited text stays selectable. Do not assume the two exports share selectability, signature preservation or file-size behavior. Test the fixed Devanagari fixture before relying on a new export change.\n",
-  );
+  for (const file of [llmsPath, llmsFullPath]) {
+    writeFileSync(
+      file,
+      refreshKnowledgeText(readFileSync(file, "utf8"), routes, articles),
+    );
+  }
 }
 
 function updateArticlesHub() {
