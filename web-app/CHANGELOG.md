@@ -20,6 +20,7 @@
 ## Rotated scanned pages and scan-page PDF-to-Word fixes, 28 November 2026
 
 ### Fixed
+- Edit PDF does not offer sideways lines for editing: a replacement is drawn upright and would come out across the sideways text. The page says its text is sideways and to turn it in Pages; a turned page is read again upright. PDF to Word uses the sideways reading.
 - Scanned pages whose raster image holds text rotated 90° or 270° inside a `/Rotate 0` page now retry OCR at 90° and 270° clockwise when 0° OCR yields no or almost no confident lines on a non-blank page, mapping recognized boxes back to the page's own coordinates for the editor and laying out upright paragraphs and tables in PDF to Word. Normal upright scans keep their 0° pass with zero extra OCR calls (web ADR 0025).
 - Pure full-page scans carrying a small line-height scanner footer logo (e.g. `25_dist_ghazipur.pdf`, `"Scanned with OKEN Scanner"`) no longer trigger `readTextImages` in `extractEmbeddedTextLines` and skip full-page OCR; and scan images covering 50–84% of an OCR'd page (e.g. `n12_dmrc_act.pdf`) are no longer pasted as Word picture anchors that swallowed the page's OCR lines.
 
