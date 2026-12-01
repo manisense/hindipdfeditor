@@ -14,8 +14,7 @@ import { imageRectsFromOperators, pictureBoxes, textImageRows, type PtBox } from
 import {
   isInvisibleTextOverScanImage,
   isJunkInvisibleOcrPage,
-  MIN_SCAN_IMAGE_COVERAGE,
-  scanImageCoverage,
+  isPureScanImageLayout,
 } from './invisibleOcrLayer';
 import { pageContents } from './pdfPageContents';
 import { rulingsFromOperators, type Ruling } from './pdfRulings';
@@ -405,8 +404,7 @@ export async function extractEmbeddedTextLines(
         : [];
     options.pictures?.push(...pictureBoxes(images, { widthPt: viewport.width, heightPt: viewport.height }));
     const isPureFullPageScan =
-      runs.length === 0 &&
-      scanImageCoverage(operators.fnArray, operators.argsArray, viewport, OPS) >= MIN_SCAN_IMAGE_COVERAGE;
+      runs.length === 0 && isPureScanImageLayout(operators.fnArray, operators.argsArray, viewport, OPS);
     if (!isPureFullPageScan && (options.readTextImages || options.textImageRows)) {
       const walls = rulings.filter((r) => !r.horizontal).map((r) => ({ x: r.at, y1: r.from, y2: r.to }));
       const rows = textImageRows(images, runs, walls);

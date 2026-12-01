@@ -30,6 +30,7 @@ import {
   isSparseInvisibleOcrLayer,
   measureInvisibleLayerCoverage,
   scanImageCoverage,
+  isPureScanImageLayout,
   scoreEnglishOcrText,
   type InvisibleTextOps,
 } from './invisibleOcrLayer';
@@ -376,5 +377,40 @@ describe('measureInvisibleLayerCoverage & isSparseInvisibleOcrLayer', () => {
     const stats = measureInvisibleLayerCoverage(rgba, 595, 842, 1, allBoxes);
     expect(stats.coverage).toBeGreaterThan(0.8);
     expect(isSparseInvisibleOcrLayer(stats)).toBe(false);
+  });
+});
+
+describe('isPureScanImageLayout', () => {
+  const viewport = {
+    width: 595,
+    height: 842,
+    convertToViewportRectangle: (r: [number, number, number, number]) => [r[0], 842 - r[3], r[2], 842 - r[1]],
+  };
+  const paint = (rects: number[][]) => ({
+    fn: rects.flatMap(() => [TEST_OPS.save, TEST_OPS.transform, TEST_OPS.paintImageXObject, TEST_OPS.restore]),
+    args: rects.flatMap((m, i) => [null, m, [`im${i}`], null]),
+  });
+
+  it('accepts a full-page scan with a small scanner logo, and a scan in full-width bands', () => {
+    const scan = paint([[580, 0, 0, 780, 8, 40], [186, 0, 0, 23, 20, 8]]);
+    expect(isPureScanImageLayout(scan.fn, scan.args, viewport, TEST_OPS)).toBe(true);
+    const bands = paint([0, 1, 2, 3].map((i) => [595, 0, 0, 210.5, 0, i * 210.5]));
+    expect(isPureScanImageLayout(bands.fn, bands.args, viewport, TEST_OPS)).toBe(true);
+  });
+
+  it('rejects a designed cover made of a background and several pictures (CEN 08/2024 p1)', () => {
+    const cover = paint([
+      [595, 0, 0, 547, 0, 295],
+      [280, 0, 0, 337, 20, 300],
+      [268, 0, 0, 328, 310, 300],
+      [541, 0, 0, 194, 27, 60],
+      [464, 0, 0, 194, 65, 100],
+    ]);
+    expect(isPureScanImageLayout(cover.fn, cover.args, viewport, TEST_OPS)).toBe(false);
+  });
+
+  it('rejects a page whose images cover too little', () => {
+    const logo = paint([[100, 0, 0, 100, 40, 700]]);
+    expect(isPureScanImageLayout(logo.fn, logo.args, viewport, TEST_OPS)).toBe(false);
   });
 });

@@ -275,6 +275,34 @@ export function scanImageCoverage(
   return Math.min(1, unionArea(clipped) / pageArea);
 }
 
+/** Share of the page width (0–1) an image must span to count as a scan or a band of one. */
+const SCAN_BAND_WIDTH_SHARE = 0.9;
+/** Largest share of the page area (0–1) another image may have on a scanned page (a scanner logo). */
+const SCAN_EXTRA_IMAGE_SHARE = 0.05;
+
+/**
+ * True when a page's images look like a scanned page: they cover at least
+ * `MIN_SCAN_IMAGE_COVERAGE` of it, and every image that is not a full-width scan or band is tiny
+ * (a scanner's logo). A designed page — a background picture with photos on it — is not a scan.
+ * @param viewport Page viewport at scale 1 (pt).
+ */
+export function isPureScanImageLayout(
+  fnArray: readonly number[],
+  argsArray: readonly unknown[],
+  viewport: PageViewportLike,
+  ops: ImageOps,
+): boolean {
+  if (scanImageCoverage(fnArray, argsArray, viewport, ops) < MIN_SCAN_IMAGE_COVERAGE) return false;
+  const pageArea = viewport.width * viewport.height;
+  return imageRectsFromOperators(fnArray, argsArray, ops).every((rect) => {
+    const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(rect);
+    const w = Math.min(viewport.width, Math.max(x1, x2)) - Math.max(0, Math.min(x1, x2));
+    const h = Math.min(viewport.height, Math.max(y1, y2)) - Math.max(0, Math.min(y1, y2));
+    if (w <= 0 || h <= 0) return true;
+    return w >= viewport.width * SCAN_BAND_WIDTH_SHARE || (w * h) / pageArea < SCAN_EXTRA_IMAGE_SHARE;
+  });
+}
+
 /**
  * True when the page's text is drawn only in invisible mode (`3 Tr`) over a scan image covering
  * most of the page.
