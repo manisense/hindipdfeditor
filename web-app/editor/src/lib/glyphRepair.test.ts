@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { borrowReadings, clusterStarts, learnGlyphs, repairText, spacedLike } from './glyphRepair';
+import { borrowReadings, clusterStarts, learnGlyphs, ocrConfirmsRepair, repairText, spacedLike, unresolvedLineText } from './glyphRepair';
 
 // Placeholders for three unmapped glyphs: a reph, a pre-base ि and the द्य conjunct.
 const REPH = '\u{F0000}';
@@ -15,6 +15,34 @@ describe('clusterStarts', () => {
   });
 });
 
+describe('ocrConfirmsRepair', () => {
+  const map = new Map([[I, { text: 'ि', shift: 1 }]]);
+
+  it('accepts repaired words found in OCR of the line, ignoring spaces and zero-width joiners', () => {
+    // Tesseract writes दिल्‍ली with a zero-width joiner; the PDF's own text has none.
+    expect(ocrConfirmsRepair(`नई ${I}दल्ली, 12 फरवरी`, 'नई दिल्\u200Dली, 2 फरवरी', map, isUnknown)).toBe(true);
+    expect(ocrConfirmsRepair(`नई ${I}दल्ली`, 'नई दल्ली', map, isUnknown)).toBe(false);
+  });
+});
+
+describe('unresolvedLineText', () => {
+  it("prefers OCR of the line's own area, else keeps the repaired PDF text without unknown glyphs", () => {
+    expect(unresolvedLineText(`पद ${REPH}भती`, 'पद भर्ती', isUnknown)).toEqual({ text: 'पद भर्ती', fromOcr: true });
+    expect(unresolvedLineText(`पद ${REPH}भती`, undefined, isUnknown)).toEqual({ text: 'पद भती', fromOcr: false });
+    expect(unresolvedLineText(`${REPH}`, undefined, isUnknown)).toBeNull();
+  });
+
+  it("keeps the PDF's own numbers when OCR misreads them (Gazette: 161 read as 6)", () => {
+    expect(unresolvedLineText('सा.का.नि. 161(अ).— राष्ट्रपति, अनुच्छेद 309', 'सा.का.नि. 6(अ).-- राष्ट्रपति, अनुच्छेद 309', isUnknown)).toEqual({
+      text: 'सा.का.नि. 161(अ).-- राष्ट्रपति, अनुच्छेद 309',
+      fromOcr: true,
+    });
+    expect(unresolvedLineText('मार्च 9, 2026/फाल्गुन 18, 1947', 'मार्च 9, 2026/फाल्गुन 8, 947', isUnknown)?.text).toBe('मार्च 9, 2026/फाल्गुन 18, 1947');
+    // Different counts: OCR found more or fewer numbers, so nothing is swapped.
+    expect(unresolvedLineText('पद 12', 'पद 12 और 3', isUnknown)?.text).toBe('पद 12 और 3');
+  });
+});
+
 describe('repairText', () => {
   const map = new Map([
     [REPH, { text: 'र्', shift: -1 }],
@@ -25,6 +53,13 @@ describe('repairText', () => {
   it('puts a reph before the syllable it was drawn after', () => {
     expect(repairText(`धम${REPH}`, map, isUnknown)).toBe('धर्म');
     expect(repairText(`सूय${REPH} की`, map, isUnknown)).toBe('सूर्य की');
+  });
+
+  it('puts a pre-base ि before the anusvara, candrabindu or visarga of its syllable', () => {
+    // Gazette of India PDFs: हिंदी is drawn ि ह ं द ी.
+    expect(repairText(`${I}हंदी`, map, isUnknown)).toBe('हिंदी');
+    expect(repairText(`${I}सँ`, map, isUnknown)).toBe('सिँ');
+    expect(repairText(`अ${I}धक`, map, isUnknown)).toBe('अधिक');
   });
 
   it('puts a pre-base ि after its consonant and conjuncts in place', () => {

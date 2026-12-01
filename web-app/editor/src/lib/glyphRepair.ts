@@ -90,10 +90,65 @@ function repairWord(
   // Apply from the end, so earlier offsets stay valid.
   for (const { offset, reading } of moved.reverse()) {
     const target = syllableStart(rebuilt, syllablesBefore(rebuilt, offset) + reading.shift);
-    const at = reading.shift > 0 ? Math.max(target, offset) : Math.min(target, offset);
+    let at = reading.shift > 0 ? Math.max(target, offset) : Math.min(target, offset);
+    // A vowel sign moved forward goes after the consonants, before ं ँ ः that end the syllable.
+    if (reading.shift > 0) while (at > offset && /[ँंः]/u.test(rebuilt[at - 1])) at -= 1;
     rebuilt = rebuilt.slice(0, at) + reading.text + rebuilt.slice(at);
   }
   return rebuilt;
+}
+
+/**
+ * Whether OCR of a line confirms every repaired word of its PDF text: each word that held an
+ * unmapped glyph must appear, once repaired, in the OCR text. Spaces and zero-width joiners are
+ * ignored on the OCR side (Tesseract writes दिल्‍ली with a joiner the PDF does not have).
+ *
+ * @param drawn The line's PDF text with glyph placeholders.
+ * @param ocr OCR of the same line.
+ */
+export function ocrConfirmsRepair(
+  drawn: string,
+  ocr: string,
+  readings: ReadonlyMap<string, GlyphReading>,
+  isPlaceholder: (char: string) => boolean,
+): boolean {
+  const compact = ocr.normalize('NFC').replace(/[\s\u200B-\u200D\uFEFF]+/gu, '');
+  return drawn
+    .split(/\s+/u)
+    .filter((word) => [...word].some(isPlaceholder))
+    .every((word) => compact.includes(repairText(word, readings, isPlaceholder).normalize('NFC')));
+}
+
+const NUMBER = /[0-9०-९]+/gu;
+
+/**
+ * OCR text with its numbers replaced, in order, by the PDF's own: a broken text map garbles
+ * Devanagari letters, not digits, while OCR misreads them (161 as 6, 1947 as 947). Only when both
+ * hold the same count of numbers, so each is matched to its own.
+ */
+function withPdfNumbers(ocr: string, pdf: string): string {
+  const own = pdf.match(NUMBER) ?? [];
+  if ((ocr.match(NUMBER) ?? []).length !== own.length) return ocr;
+  let i = 0;
+  return ocr.replace(NUMBER, () => own[i++]);
+}
+
+/**
+ * The text kept for a line whose row OCR could not confirm: OCR of the line's own area when it was
+ * read (page OCR merges or misses rows of dense text, which would lose the line), else the line's
+ * repaired PDF text without the glyphs left unknown. Null only when nothing is left.
+ *
+ * @param repaired The line's PDF text with learned glyphs put back (placeholders may remain).
+ * @param ownOcr OCR of the line's own area, when it was read.
+ */
+export function unresolvedLineText(
+  repaired: string,
+  ownOcr: string | undefined,
+  isPlaceholder: (char: string) => boolean,
+): { text: string; fromOcr: boolean } | null {
+  if (ownOcr?.trim()) return { text: withPdfNumbers(ownOcr.trim(), repaired), fromOcr: true };
+  const text = [...repaired].filter((char) => !isPlaceholder(char)).join('').replace(/\s+/gu, ' ').trim();
+  return text ? { text, fromOcr: false } : null;
 }
 
 /** Known syllables taken on each side of a glyph to find it in the OCR line. */

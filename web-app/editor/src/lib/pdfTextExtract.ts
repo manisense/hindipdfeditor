@@ -1,13 +1,17 @@
 
 import { OPS, Util } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
+import { isDevanagariMark, reorderDevanagariMarks } from './devanagariMarks';
+import { PRE_BASE_MARK } from './fontGlyphText';
 import { fontHintFromPdfFont } from './fontMatch';
 import { krutiDevToUnicode } from './krutiDev';
-import { isLegacyDevanagariFontName, looksLikeLegacyDevanagariText } from './legacyFontDetector';
-import { sharedPdfDocument } from './sharedPdfDocument';
+import { isLegacyDevanagariFontName, legacyFontSiblings, looksLikeLegacyDevanagariText } from './legacyFontDetector';
+import { CLUSTER_FILLER_MARK } from './pdfToUnicodeRepair';
+import { drawingOrderFontsOf, repairedFontsOf, sharedPdfDocument } from './sharedPdfDocument';
 import { glyphPlaceholder, hasGlyphPlaceholder, isGlyphPlaceholder, repairText, type GlyphReading } from './glyphRepair';
 import { applyActualText, drawnGlyphs, markedContentStarts, type ActualTextResult } from './pdfActualText';
 import { imageRectsFromOperators, pictureBoxes, textImageRows, type PtBox } from './pdfImageRects';
+import { isJunkInvisibleOcrPage } from './invisibleOcrLayer';
 import { pageContents } from './pdfPageContents';
 import { rulingsFromOperators, type Ruling } from './pdfRulings';
 import { strokeEmPerItem, strokeRunsFromOperators } from './textStroke';
@@ -27,10 +31,16 @@ export type EmbeddedTextRun = {
   font?: FontHint;
   /** Position in drawing order (pdf.js item index). */
   order?: number;
+  /** pdf.js measured the run as zero width (a ligature glyph without a width, seen in Word files). */
+  unmeasured?: boolean;
+  /** Drawn with a font whose text map was rebuilt from the font itself (web ADR 0022). */
+  repaired?: boolean;
 };
 
 const LINE_Y_TOLERANCE_RATIO = 0.55;
 const WORD_GAP_RATIO = 0.12;
+const DEVANAGARI_SIGN_START = /^[\u0900-\u0903\u093A-\u094F\u0951-\u0957\u0962\u0963]/u;
+const DEVANAGARI_SIGN_AFTER_SPACE = /\s+(?=[\u0900-\u0903\u093A-\u094F\u0951-\u0957\u0962\u0963])/gu;
 const DEVANAGARI_LETTER = /[\u0900-\u097F]/u;
 const COLUMN_GAP_RATIO = 0.75;
 /** Column gap (in line heights) after a run that ends mid-word in Hindi on a page that draws spaces. */
@@ -72,8 +82,14 @@ export function sanitizeEmbeddedText(text: string): SanitizedEmbeddedText {
   let removedPrivateUseCodePoints = 0;
   for (const character of text) {
     const codePoint = character.codePointAt(0);
-    if (isGlyphPlaceholder(character)) {
-      // Stands in for an unmapped glyph until it is repaired (see glyphRepair.ts).
+    if (character === CLUSTER_FILLER_MARK) {
+      // Cluster-filler placeholder injected in-memory for Word 2021 non-space glyphs mapped to
+      // U+0020 (see pdfToUnicodeRepair.ts); drops cleanly with no degradation.
+      continue;
+    }
+    if (isGlyphPlaceholder(character) || isDevanagariMark(character)) {
+      // Stands in for an unmapped glyph until it is repaired (see glyphRepair.ts), or for a ि or
+      // reph that the line's text puts in reading order (see devanagariMarks.ts).
       sanitized += character;
     } else if (isUnsafeExtractedCodePoint(codePoint)) {
       removedCodePoints += 1;
@@ -180,6 +196,12 @@ export async function extractEmbeddedTextLines(
     // Font names (Times-Bold, Cambria,BoldItalic, Hind…) are only available once the page's
     // operators have been parsed.
     const operators = await page.getOperatorList();
+    // Scanners and mobile apps often embed an invisible (3 Tr) English-only OCR layer over a Hindi
+    // scan. Ignore junk layers so the editor and PDF to Word read the scan with Hindi+English OCR.
+    const rawPageText = textContent.items.map((item) => ('str' in item ? item.str : '')).join(' ');
+    if (isJunkInvisibleOcrPage(operators.fnArray, operators.argsArray, rawPageText, viewport, OPS)) {
+      return [];
+    }
     const fontNameOf = (fontName: string): string | undefined => {
       try {
         return (page.commonObjs.get(fontName) as { name?: string } | undefined)?.name;
@@ -190,17 +212,24 @@ export async function extractEmbeddedTextLines(
     // Unmapped glyphs come out as U+0000; each becomes a placeholder for its font and glyph, so it
     // can be learned and repaired. Only when they line up one to one with the drawn glyphs.
     let unmapped = unmappedGlyphs(operators.fnArray, operators.argsArray, (name) => fontNameOf(name) ?? name);
+    // Glyphs of fonts repaired from their own cmap (see pdfToUnicodeRepair.ts) carry marks for ि and
+    // reph, which are drawn out of reading order.
     let itemTexts = textContent.items.map((item) => ('str' in item ? item.str : ''));
     // Items whose glyphs moved into another item's /ActualText: that item's run covers them.
     let absorbedInto: (number | null)[] = [];
     // Pages that draw their spaces (Chrome, Google Docs) break words only where a space is drawn.
     let spaceAfter: boolean[] | null = null;
-    // Producers that leave glyphs unmapped (Chrome, Google Docs) often give their text as
-    // /ActualText in marked content: read it before falling back to placeholders and OCR.
+    // Producers that draw complex scripts in visual order (Plan B exports, Chrome, Google Docs)
+    // supply logical reading order in /ActualText marked spans: prefer it whenever present.
     const skia = await madeBySkia(pdfBytes);
-    if (unmapped.length > 0 || skia) {
+    const hasMarkedContent = operators.fnArray.includes(OPS.beginMarkedContentProps);
+    // Chrome output merged by other tools (no Skia producer left) shows as a map in drawing order:
+    // it leaves gaps inside words but draws its spaces, so only drawn spaces break its Hindi words.
+    const repairedFonts = (await drawingOrderFontsOf(pdfBytes)).length > 0;
+    const repairedNames = new Set(await repairedFontsOf(pdfBytes));
+    if (unmapped.length > 0 || skia || hasMarkedContent || repairedFonts) {
       // Skia pages without /ActualText (Chrome's Save as PDF) still give their drawn spaces.
-      const fixed = await withActualText(pdfBytes, pageIndex, operators.fnArray, operators.argsArray, itemTexts, skia);
+      const fixed = await withActualText(pdfBytes, pageIndex, operators.fnArray, operators.argsArray, itemTexts, skia || repairedFonts);
       if (fixed && fixed.replaced.length === unmapped.length) {
         itemTexts = fixed.items;
         absorbedInto = fixed.into;
@@ -208,6 +237,8 @@ export async function extractEmbeddedTextLines(
         unmapped = unmapped.filter((_, i) => !fixed.replaced[i]);
       }
     }
+    // After /ActualText and drawn spaces are lined up with the drawn glyphs (one mark per glyph).
+    itemTexts = itemTexts.map((text) => reorderDevanagariMarks(text, { keepUnresolved: true }));
     const NUL = String.fromCharCode(0);
     const nulls = itemTexts.reduce((count, text) => count + text.split(NUL).length - 1, 0);
     if (nulls > 0 && nulls === unmapped.length) {
@@ -229,8 +260,9 @@ export async function extractEmbeddedTextLines(
     let degraded = false;
 
     const legacyFonts = new Set<string>();
+    // Each legacy font's text on the page, which judges its quote glyphs (see krutiDevToUnicode).
+    const textByFont = new Map<string, string>();
     if (options.convertLegacy) {
-      const textByFont = new Map<string, string>();
       for (const item of textContent.items) {
         if ('str' in item) textByFont.set(item.fontName, `${textByFont.get(item.fontName) ?? ''} ${item.str}`);
       }
@@ -240,13 +272,17 @@ export async function extractEmbeddedTextLines(
           legacyFonts.add(fontName);
         }
       }
+      // Sibling styles of a legacy family hold the same encoding even with too few words to judge.
+      const names = new Map([...textByFont.keys()].map((fontName) => [fontName, fontNameOf(fontName) ?? fontName]));
+      const siblings = legacyFontSiblings([...legacyFonts].map((fontName) => names.get(fontName) ?? fontName), [...names.values()]);
+      for (const [fontName, name] of names) if (siblings.has(name)) legacyFonts.add(fontName);
     }
 
     for (const [itemIndex, item] of textContent.items.entries()) {
       if (!('str' in item)) continue;
       const str = itemTexts[itemIndex];
       const sanitized = sanitizeEmbeddedText(
-        legacyFonts.has(item.fontName) ? krutiDevToUnicode(str) : str,
+        legacyFonts.has(item.fontName) ? krutiDevToUnicode(str, textByFont.get(item.fontName)) : str,
       );
       if (sanitized.removedCodePoints > sanitized.removedPrivateUseCodePoints) degraded = true;
 
@@ -270,9 +306,23 @@ export async function extractEmbeddedTextLines(
       // viewport they are already PDF-point sizes; multiplying by the font transform again
       // creates the 10–15x-wide boxes this editor previously displayed.
       const fontHeightPt = Math.max(4, item.height * viewport.scale);
-      const wPt = textItemWidthPt(item.width * viewport.scale, fontHeightPt);
+      let wPt = textItemWidthPt(item.width * viewport.scale, fontHeightPt);
       const [xPt, baselineY] = viewport.convertToViewportPoint(pdfX, pdfY);
       const yPt = baselineY - fontHeightPt * ascentRatio(style ?? {});
+      // When a Word 2021 filler run contains a zero-width combining mark positioned left of its
+      // base's right edge (e.g. ं over क in किंतु), pdf.js subtracts that negative TD from
+      // item.width without moving prevTransform; the following whitespace item starts at the true
+      // right edge (prevTransform), so use it when it lies slightly past xPt + wPt.
+      if (str.includes(CLUSTER_FILLER_MARK)) {
+        const nextItem = textContent.items[itemIndex + 1];
+        if (nextItem && 'str' in nextItem && nextItem.str.trim().length === 0) {
+          const [nextX, nextBaselineY] = viewport.convertToViewportPoint(nextItem.transform[4], nextItem.transform[5]);
+          const delta = nextX - (xPt + wPt);
+          if (Math.abs(nextBaselineY - baselineY) <= fontHeightPt * 0.25 && delta > 0 && delta <= fontHeightPt * 0.5) {
+            wPt = nextX - xPt;
+          }
+        }
+      }
 
       if (![xPt, yPt, wPt, fontHeightPt].every(Number.isFinite)) return [];
 
@@ -284,6 +334,8 @@ export async function extractEmbeddedTextLines(
         wPt,
         hPt: fontHeightPt,
         hasEol: item.hasEOL,
+        unmeasured: item.width === 0 && DEVANAGARI_LETTER.test(text),
+        ...(repairedNames.has(fontNameOf(item.fontName) ?? '') ? { repaired: true } : {}),
         leadingSpace: /^\s/u.test(normalized),
         trailingSpace: /\s$/u.test(normalized) || Boolean(spaceAfter?.[itemIndex]),
         baselineYPt: baselineY,
@@ -309,6 +361,7 @@ export async function extractEmbeddedTextLines(
       const end = Math.max(run.xPt + run.wPt, right);
       run.xPt = Math.min(run.xPt, left);
       run.wPt = end - run.xPt;
+      run.hasEol = item.hasEOL;
     });
 
     // Table borders, in editor space: for table detection, and as walls text images are not
@@ -358,7 +411,7 @@ export async function extractEmbeddedTextLines(
       });
     }
 
-    const lines = clusterRunsIntoLines(withoutRepeatedRuns(runs), { spacesDrawn: spaceAfter !== null }).map((line) => {
+    const lines = clusterRunsIntoLines(withUnmeasuredRunsJoined(withoutRepeatedRuns(runs)), { spacesDrawn: spaceAfter !== null }).map((line) => {
       const repaired = options.glyphReadings ? repairText(line.text, options.glyphReadings, isGlyphPlaceholder) : line.text;
       if (options.keepGlyphPlaceholders || !hasGlyphPlaceholder(repaired)) return { ...line, text: repaired };
       degraded = true;
@@ -384,6 +437,7 @@ export async function extractEmbeddedTextLines(
       source: degraded ? 'embedded-degraded' : 'embedded',
       ...(line.baselineYPt !== undefined ? { baselineYPt: line.baselineYPt } : {}),
       ...(line.font ? { font: line.font } : {}),
+      ...(line.repaired ? { repaired: true as const } : {}),
     }));
   } finally {
     page.cleanup();
@@ -474,8 +528,38 @@ function withStroke(font: FontHint, strokeEm: number): FontHint {
   return strokeEm > 0 ? { ...font, strokeEm } : font;
 }
 
+/**
+ * Joins a Hindi run that pdf.js measured as zero width (Word draws प्र as its own run, with no
+ * width) to the run drawn next on the same baseline when that run starts within an em of it:
+ * otherwise the next run seems to start inside it and line grouping splits the word (प्र|माण).
+ * Exported for tests.
+ */
+export function withUnmeasuredRunsJoined(runs: EmbeddedTextRun[]): EmbeddedTextRun[] {
+  const out: EmbeddedTextRun[] = [];
+  for (let i = 0; i < runs.length; i += 1) {
+    const run = runs[i];
+    const next = runs[i + 1];
+    const sameBaseline = next && Math.abs((next.baselineYPt ?? next.yPt) - (run.baselineYPt ?? run.yPt)) < run.hPt * 0.25;
+    if (run.unmeasured && !run.trailingSpace && next && sameBaseline && !next.leadingSpace && next.xPt >= run.xPt - 0.5 && next.xPt - run.xPt < run.hPt) {
+      runs[i + 1] = {
+        ...next,
+        text: run.text.trimEnd() + next.text,
+        xPt: run.xPt,
+        wPt: next.xPt + next.wPt - run.xPt,
+        leadingSpace: run.leadingSpace,
+        ...(run.repaired || next.repaired ? { repaired: true } : {}),
+      };
+      continue;
+    }
+    out.push(run);
+  }
+  return out;
+}
+
 function shouldInsertSpace(previous: EmbeddedTextRun, current: EmbeddedTextRun, spacesDrawn: boolean): boolean {
   if (previous.trailingSpace || current.leadingSpace) return true;
+  // A run that ends in a pre-base ि mark ends mid-word: the cluster it belongs to comes next.
+  if (previous.text.endsWith(PRE_BASE_MARK)) return false;
   // Inside Devanagari only drawn spaces break words: clusters drawn in visual order leave gaps.
   // A space can be drawn after the next run of another script, so other boundaries use the gap.
   if (spacesDrawn && DEVANAGARI_LETTER.test(previous.text.at(-1) ?? '') && DEVANAGARI_LETTER.test(current.text.at(0) ?? '')) return false;
@@ -578,7 +662,10 @@ export function clusterRunsIntoLines(
     const isHorizontalBacktrack =
       run.xPt < previous.xPt - Math.min(previous.hPt, run.hPt) * 0.25;
 
-    if (sameBaseline && !previous.hasEol && !isSeparateColumn && !isHorizontalBacktrack) {
+    // A run that starts with a vowel sign or virama, or follows a pre-base ि mark, continues the
+    // word before it, however wide the gap pdf.js measured (CEN notices: 9 pt between क्र and ीमी).
+    const continuesWord = (DEVANAGARI_SIGN_START.test(run.text) || previous.text.endsWith(PRE_BASE_MARK)) && !isHorizontalBacktrack;
+    if (sameBaseline && (continuesWord || (!previous.hasEol && !isSeparateColumn && !isHorizontalBacktrack))) {
       last.push(run);
     } else {
       groups.push([run]);
@@ -597,7 +684,8 @@ export function clusterRunsIntoLines(
       text += `${shouldInsertSpace(ordered[index - 1], ordered[index], Boolean(options.spacesDrawn)) ? ' ' : ''}${ordered[index].text}`;
     }
     return {
-      text: text.normalize('NFC').replace(/\s+/gu, ' ').trim(),
+      // No word starts with a vowel sign, virama or nukta: a space before one is a measuring gap.
+      text: reorderDevanagariMarks(text).normalize('NFC').replace(/\s+/gu, ' ').replace(DEVANAGARI_SIGN_AFTER_SPACE, '').trim(),
       xPt,
       yPt,
       wPt: Math.max(4, right - xPt),
@@ -607,6 +695,7 @@ export function clusterRunsIntoLines(
       trailingSpace: false,
       baselineYPt: widest.baselineYPt,
       font: widest.font,
+      ...(ordered.some((run) => run.repaired) ? { repaired: true } : {}),
     };
   }).sort((a, b) => {
     const centerDelta = a.yPt + a.hPt / 2 - (b.yPt + b.hPt / 2);

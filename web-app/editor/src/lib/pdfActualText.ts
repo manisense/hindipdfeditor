@@ -42,6 +42,12 @@ function pdfStringText(bytes: number[]): string {
   return String.fromCharCode(...bytes);
 }
 
+function decodePdfName(raw: string): string {
+  return raw
+    .replace(/^\//, '')
+    .replace(/#([0-9a-fA-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+}
+
 /**
  * The `BDC` operators of a decoded content stream, in order.
  *
@@ -70,7 +76,7 @@ export function markedContentStarts(content: string): MarkedContentStart[] {
       }
       tagAt = open - 1;
     }
-    starts.push({ tag: tagAt >= 0 ? source(tagAt).replace(/^\//, '') : '', actualText });
+    starts.push({ tag: tagAt >= 0 ? decodePdfName(source(tagAt)) : '', actualText });
   });
   return starts;
 }
@@ -101,14 +107,28 @@ export function drawnGlyphs(
     }
     if (fn === ops.endMarkedContent) open.pop();
     if (fn !== ops.showText) continue;
-    for (const glyph of (args?.[0] as ({ unicode?: string } | number | null)[]) ?? []) {
-      if (glyph && typeof glyph === 'object') glyphs.push({ text: glyph.unicode ?? '', section: open.at(-1) ?? null });
+    const shown = (args?.[0] as ({ unicode?: string; width?: number } | number | null)[]) ?? [];
+    for (const [k, glyph] of shown.entries()) {
+      if (!glyph || typeof glyph !== 'object') continue;
+      const text = glyph.unicode ?? '';
+      glyphs.push({ text: isCancelledSpace(text, glyph.width, shown[k + 1]) ? '' : text, section: open.at(-1) ?? null });
     }
   }
   return next === starts.length ? glyphs : null;
 }
 
 const isSpace = (char: string) => /^\s+$/u.test(char);
+
+/**
+ * A space glyph whose advance the next TJ shift takes straight back (Chrome draws a typed
+ * zero-width joiner, as in उम्‍मीदवार, as a space and then moves left by its width): no word break.
+ *
+ * @param width The glyph's advance, in thousandths of an em (pdf.js glyph width).
+ * @param shift The TJ number after it, in thousandths of an em (positive moves left).
+ */
+function isCancelledSpace(text: string, width: number | undefined, shift: unknown): boolean {
+  return isSpace(text) && typeof shift === 'number' && width !== undefined && width > 0 && Math.abs(shift - width) <= width * 0.15;
+}
 const DEVANAGARI = /[\u0900-\u097F]/u;
 
 /** Text items with `/ActualText` applied (see {@link applyActualText}). */
@@ -125,9 +145,11 @@ export type ActualTextResult = {
 };
 
 /**
- * Replaces the glyphs of each `/ActualText` section that has an unmapped glyph with the section's
- * text, in pdf.js's text items. Glyphs are lined up with the items' characters in order (spaces
- * pdf.js added between words are skipped); the section's text goes where its first glyph was.
+ * Replaces the glyphs of each `/ActualText` section that has text with the section's text, in
+ * pdf.js's text items (even when every glyph already has a ToUnicode entry, so Devanagari drawn
+ * in visual order extracts in exact logical reading order). Glyphs are lined up with the items'
+ * characters in order (spaces pdf.js added between words are skipped); the section's text goes
+ * where its first glyph was.
  *
  * Producers that write `/ActualText` draw every space as a glyph and draw Devanagari in visual
  * order (ि before its consonant), with jumps pdf.js reads as word gaps (शि क्षा). So when the
@@ -144,7 +166,15 @@ export function applyActualText(
   glyphs: readonly DrawnGlyph[],
   actualTexts: readonly (string | null)[],
 ): ActualTextResult | null {
-  const fixable = new Set(glyphs.filter((glyph) => glyph.section !== null && glyph.text.includes(NUL)).map((glyph) => glyph.section));
+  const fixable = new Set(
+    glyphs
+      .filter((glyph) => {
+        if (glyph.section === null || glyph.text.length === 0) return false;
+        const actual = actualTexts[glyph.section];
+        return actual !== null && (!isSpace(actual) || !isSpace(glyph.text));
+      })
+      .map((glyph) => glyph.section),
+  );
   const replaced = glyphs.filter((glyph) => glyph.text === NUL).map((glyph) => fixable.has(glyph.section));
   const chars: { char: string; item: number }[] = items.flatMap((text, item) => [...text].map((char) => ({ char, item })));
   const drop = new Set<number>();
@@ -152,23 +182,41 @@ export function applyActualText(
   const into: (number | null)[] = items.map(() => null);
   let target = -1;
   const matched = new Set<number>();
+  const omittedSpaceAfter = new Set<number>();
   let at = 0;
   let previous: number | null = null;
   // The section's text, until the first character of its glyphs is found.
   let pending: string | null = null;
+  // Text of the glyph drawn before the current one.
+  let before = '';
   for (const glyph of glyphs) {
     const section = glyph.section !== null && fixable.has(glyph.section) ? glyph.section : null;
+    const previousGlyph = before;
+    before = glyph.text;
     if (section !== previous) {
-      if (pending !== null) return null;
+      if (pending !== null && !isSpace(pending)) return null;
       pending = section === null ? null : (actualTexts[section] ?? '');
       previous = section;
     }
     for (const char of glyph.text) {
-      if (!isSpace(char)) while (at < chars.length && isSpace(chars[at].char)) at++;
+      // pdf.js strips U+FEFF from getTextContent() while keeping it on showText glyphs.
+      if (char === '\uFEFF' && chars[at]?.char !== '\uFEFF') continue;
+      if (!isSpace(char)) {
+        while (at < chars.length && isSpace(chars[at].char)) {
+          if (section !== null && pending === null) drop.add(at);
+          at++;
+        }
+      }
       // pdf.js writes compatibility characters (the ﬁ ligature) decomposed in its text.
       const expected = chars[at]?.char === char ? [char] : [...char.normalize('NFKC')];
       if (!expected.every((part, k) => chars[at + k]?.char === part)) {
-        if (isSpace(char)) continue;
+        if (isSpace(char)) {
+          // A drawn space pdf.js left out of its text is a word break (Pdftools: after a word, a
+          // danda or a matra drawn as '\n'), except right after a half form: there it is a typed
+          // joiner inside the word (Chrome draws उम्‍मीदवार's joiner as a space).
+          if (section === null && at > 0 && !previousGlyph.endsWith('्')) omittedSpaceAfter.add(at - 1);
+          continue;
+        }
         return null;
       }
       for (let k = 0; k < expected.length; k++, at++) {
@@ -184,7 +232,7 @@ export function applyActualText(
       }
     }
   }
-  if (pending !== null || chars.slice(at).some(({ char }) => !isSpace(char))) return null;
+  if ((pending !== null && !isSpace(pending)) || chars.slice(at).some(({ char }) => !isSpace(char))) return null;
   if (glyphs.some((glyph) => isSpace(glyph.text))) {
     const nearestLetter = (from: number, step: number) => {
       for (let i = from; i >= 0 && i < chars.length; i += step) if (!isSpace(chars[i].char)) return chars[i].char;
@@ -201,20 +249,29 @@ export function applyActualText(
   let last = -1;
   let spaced = false;
   const letter = (item: number) => {
-    if (spaced && last >= 0 && item !== last) spaceAfter[last] = true;
+    if (spaced && last >= 0) {
+      if (item !== last) spaceAfter[last] = true;
+      else if (out[item].length > 0 && !out[item].endsWith(' ')) out[item] += ' ';
+    }
     spaced = false;
     last = item;
   };
   chars.forEach(({ char, item }, i) => {
     const text = insert.get(i);
     if (text !== undefined) {
-      out[item] += text;
       letter(item);
+      out[item] += text;
     }
-    if (drop.has(i)) return;
-    out[item] += char;
-    if (!isSpace(char)) letter(item);
-    else if (matched.has(i)) spaced = true;
+    if (!drop.has(i)) {
+      if (!isSpace(char)) {
+        letter(item);
+        out[item] += char;
+      } else {
+        out[item] += char;
+        if (matched.has(i)) spaced = true;
+      }
+    }
+    if (omittedSpaceAfter.has(i)) spaced = true;
   });
   out.forEach((text, item) => {
     if (text.length > 0) into[item] = null;

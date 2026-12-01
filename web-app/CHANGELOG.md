@@ -6,6 +6,174 @@
 - `npm run refresh:content` no longer rewrites `llms.txt` and `llms-full.txt` from a template. It regenerates only the guide list and adds a public entry for any tool route the file lacks; tool notes, the capabilities text and the Web/Android section are kept as written (`scripts/llms-files.mjs`, tested). Running it on the current files leaves both byte-identical.
 - The same run brought three sitemap `lastmod` dates up to their articles' `dateModified` (23 November).
 
+## KrutiDev: `£` and sibling font styles, 28 November 2026
+
+### Fixed
+- KrutiDev `£` (ि with a reph) was left unread (विनि£दष्ट); it now reads like `f` + letter + `Z` (विनिर्दिष्ट).
+- A legacy font family judged from its text in one style now covers its sibling styles on the page, which may hold too few words to judge (an Income Tax form in Shiva-Medium whose Shiva-Medium-Italic notes came out as `nsf[k`, `;FkkfLFkfr`: now देखिए, यथास्थिति). Unrelated families are not affected; Shivaji stays a blocked font.
+
+## Gazette of India: dates and numbers kept from the PDF, 28 November 2026
+
+### Fixed
+- Lines re-read with OCR because their repaired letters could not be confirmed (PR #127) took OCR's numbers too, and OCR misread them (सं. 55 for 155, फाल्गुन 8, 947 for 18, 1947, सा.का.नि. 6 for 161). A broken text map garbles Devanagari letters, not digits, so such a line now keeps the PDF's own numbers, matched in order when both hold the same count. Gazette notice page 1: all dates and notification numbers right; Hindi words unchanged at 99.4 %.
+
+## Word 2021 detached `िं` and split `ां`/`ाँ`: replace non-space Devanagari filler CIDs mapped to space, 28 November 2026
+
+### Fixed
+- Microsoft Word 2021 PDFs with stream `CIDToGIDMap` Devanagari subsets (`BCDGEE+Mangal`, `BCDIEE+Mangal-Bold`, e.g. Allahabad High Court orders) map the middle Devanagari glyph of 3-glyph nasal/visarga clusters (`स` in `सिंह` = `[ि→"स"][स→" "][ं→"िं"]`, `च` in `चिंता`, `क` in `किंतु`, `ा` in `दिनांक`/`शशांक`/`प्रशांत`/`जाँच`, `ी` in `नहीं`) to ASCII space (`U+0020`). In pdf.js, that fake space advanced the cursor without updating `prevTransform`, flushing GPOS-shifted zero-width `िं` past the next consonant (`सिंह` → `स ह … अन्यिं` / `स हिं`) and inserting spaces inside `ां`/`ाँ` words (`दिनां क`).
+- `pdfToUnicodeRepair.ts` (`repairedSpaceFillerToUnicode`) now replaces `U+0020` entries in stream-mapped `CIDFontType2` fonts with an in-memory private-use placeholder (`CLUSTER_FILLER_MARK`, `\uE0F3`) only when the glyph ID is proven Devanagari by the embedded font's cmap or by a Devanagari sibling CID sharing that glyph ID (while keeping glyph 0, real space glyphs, and empty-cmap fonts such as Tesseract's `GlyphLessFont` untouched). `pdfTextExtract.ts` drops `CLUSTER_FILLER_MARK` cleanly without marking the page degraded, and restores whitespace-bounded width on filler runs under-measured by GPOS-left-shifted zero-width marks (`किंतु`).
+- Measured on `corpus2/29_court_ahc.pdf` pages 1–6 (checked against rendered page images): `सिंह`/`िं` words read correctly 0/3 → 3/3 (13/13 across all 55 pages, up from 5/13), plus 18/18 split `ां`/`ाँ` words on pages 1–6 fixed; all regression corpus files, benchmarks, and fixtures stay word-for-word identical.
+
+## Gazette of India: 82 % → 99 % of Hindi words, 28 November 2026
+
+### Fixed
+- Gazette of India PDFs (iTextSharp, Arial Unicode MS subsets without GSUB) name ि variants and conjuncts by unrelated letters (हहंदी, दकसी, उि, भती). Single-letter entries the font cannot vouch for, in a map shown to be wrong, are now learned from OCR once per document, and a line whose repair OCR cannot confirm takes OCR of its own area (or its repaired text) instead of being left to page OCR, which lost whole lines. Gazette notice page 1: 82.1 % → 99.4 % of 168 hand-checked Hindi words, reading order 80 → 100 %; two other Gazette notices read 10–17 % more dictionary words per page; benchmarks and the whole RRB and CEN files unchanged. Web ADR 0022 amended.
+
+## Corrupted Hindi pages: catch exotic-script mixing, glued tokens, and failed-font short pages in OCR verification, 27 November 2026
+
+### Fixed
+- Devanagari text layers mixed with letters from unrelated Unicode blocks (`U+1B80–U+1CFF` and other non-Devanagari/non-Latin scripts, such as `पिरिश᳥`, `पिरपᮢ`, `अᲦूबर`, `देखᱶ` in `37_bank_rbi`) now count as corrupted in `embeddedDevanagariVerdict` (`hasMixedUnrelatedScript`) even on short pages, so they trigger Hindi OCR instead of returning `"unknown"`.
+- Pages whose embedded Hindi is glued into a few very long tokens without spaces (such as `30_court_hcraj` p4, 8 tokens up to 55 characters) are now detected (`hasGluedDevanagariWords`) and bypass the `FEW_DEVANAGARI_LINES` early return and font-trust skip in `ocr.ts` so they are read with Hindi OCR.
+- Short pages whose font already failed verification on earlier pages (`hasFailedFont` in `embeddedTextTrust.ts`) also bypass the `FEW_DEVANAGARI_LINES` early return and fall back to OCR when fewer than half of their words agree with OCR.
+
+## Bold heading subsets: repair small mis-mapped subsets and read GSUB type 6 `ि` variants, 27 November 2026
+
+### Fixed
+- Review (Gemini 4 Neon, survey fix 3; re-verified here): whole RRB 01/2026 and CEN 08/2024 files are word-for-word identical to production, the benchmarks and the Gazette page are unchanged, gate 26/26; a UP pay-scale order's bold heading now reads विषय (5 times; production: ववषय).
+- Small Devanagari heading subsets (such as `Mangal-Bold` / `Mangal,Bold` alongside a repaired `Mangal` body font) previously escaped ADR 0022 ToUnicode repair because Word's subsetter omits unused base `ि` and virama from `cmap` while keeping GSUB intact, leaving only 1–2 visible single-letter disagreements (below the 3-glyph threshold). Headings therefore read `ववत्त`, `ददनांकः`, `ससवर्वल`, `अधिकाररता`.
+- `fontGlyphText.ts` now reads GSUB lookup type 6 (format 3 chaining contextual `pres`) rules to identify unmapped base `ि` glyphs with ≥ 3 contextual variants before Devanagari lookaheads, infers omitted virama from Devanagari `rphf` ligatures, and tracks reph-carrying `abvs` ligatures whose base vowel sign was stripped from `cmap` (preserving `सर्वोच्च` when `व` is repaired from `र्व`).
+- `pdfToUnicodeRepair.ts` now repairs a font when its ToUnicode names a font-proven pre-base `ि` or reph glyph as a Devanagari consonant (`misMapsMarkAsConsonant`), or in a second pass when a sibling font of the same family (`fontFamilyKey`) was repaired as mis-mapped and the subset has ≥ 1 disagreement, while leaving right-mapped sibling subsets (0 disagreements) untouched.
+
+## Scanned Hindi PDFs: ignore junk invisible English OCR layers, 27 November 2026
+
+### Fixed
+- Scanned Hindi PDFs produced by office scanners and mobile apps (OmniPage, Canon MFPs, HP Smart Document Scan, Adobe Scan) often carry an invisible (`3 Tr`) English-only OCR layer containing gibberish such as `6Rqlull *164)14)` or `tluNeII;T 1!lf6'R`. Both the editor and PDF to Word previously trusted that text layer and never ran Hindi OCR. A conservative per-page detector (`invisibleOcrLayer.ts`, web ADR 0024) now identifies pages whose text is drawn only in render mode 3 over an image covering at least 60 % of the page and scores as English-OCR junk (< 50 % plausible English word tokens, ≥ 12 scored words, no Devanagari), ignores that junk layer so the page is read with Hindi+English OCR, and counts it as needing OCR in `sampleTextLayer`. Real English invisible OCR layers (such as `16_uk_ucc` p2) and Devanagari text layers are kept untouched.
+- Added fixture generator `web-app/scripts/make-invisible-ocr-fixture.mjs`, `mobile-app/fixtures/invisible-english-ocr-fixture.pdf`, unit tests (`invisibleOcrLayer.test.ts`), and `invisibleEnglishOcrCase` to the default edit-quality gate (0/144 → 143/144 Hindi words, 99.3 % recall). Corpus page-1 Hindi words recovered: `03_uppsc_cal` 0 → 202, `11_rj_doit` 0 → 296, `19_hr_1` 0 → 37, `22_cg_mahatari` 0 → 173, `28_dist_gbnagar` 0 → 133, `16_uk_ucc` p1 0 → 146; `notice-digital.pdf` (100.0 %) and `notice-scanned.pdf` (99.3 %) unchanged.
+
+## KrutiDev: half-ध and reph before conjuncts, 27 November 2026
+
+### Fixed
+- `è` is the half form ध् (like `/`); the mapping read it as a full ध, so अधिसूचना came out अधिासूचना and उत्तराधिकार उत्तराधिाकार (Uttarakhand UCC notification: 17 broken words on 4 pages → 0, unknown words 17.1 % → 14.1 %).
+- The reph key `Z` now goes before the whole syllable it follows, conjuncts included, through the same reph mark the font repair uses: सामर्थ्य (was सामथर्य), पुनर्व्यवस्थापन, धर्म; `bZ` (ई) and `ZZ` keep their meaning. Checked on the page images: a Himachal gazette prints विध्वा, which is now read as printed.
+
+## KrutiDev quotes, spaced font names and Shree-Lipi, 27 November 2026
+
+### Fixed
+- KrutiDev curly quotes: when a document uses the font's own curly-quote glyphs (curly double quotes inside words, `izns”k`), ” and “ now read as श and ’ and ‘ as ष; AutoCorrected text (the CISF notice: ’ = श) is unchanged. Judged from the font's whole text on the page (PDF) or the document's KrutiDev runs (.docx). Public corpus files (outside git, first 4 pages): UP RTI notice unknown words 12.3 % → 9.9 % (wrong ष words 31 → 11, the rest genuine: परिभाषाएं, ज्येष्ठ), BPSC 17.1 % → 12.2 %, Himachal gazette and Delhi University notice slightly better.
+- Legacy font names are compared without spaces, hyphens or underscores, so "Kruti Dev 010" is recognised by name.
+- Shree-Lipi fonts (SHREE-DEV) are now detected as a legacy encoding and blocked like Chanakya: an SBI recruitment ad used to come out of PDF to Word as Latin junk (`^maVr\` ñQ>oQ> ~¢H$`); it is now read with OCR (भारतीय स्टेट बैंक …).
+
+## PDF to Word: no empty-box warning for glyph 0 mapped to U+0000, 27 November 2026
+
+### Fixed
+- The empty-box check (PR #100) counted any non-blank text for glyph 0, so a font that maps glyph 0 to U+0000 (NIC eOffice files merged with iLovePDF) was reported as drawing boxes on a page that renders fine. Glyph 0 now counts only when it is mapped to a letter. Found by Neon's corpus survey; RRB 01/2026 still reports its real box pages (4, 21–22, 25, 30, 32–35).
+
+## Glyph repair: OCR joiners no longer block confirmation, 27 November 2026
+
+### Fixed
+- A word repaired from OCR (`glyphRepair.ts`) is kept only when OCR of its line contains it; Tesseract writes words such as दिल्‍ली with a zero-width joiner the PDF does not have, so correct repairs were rejected and their rows re-read by OCR. The check (`ocrConfirmsRepair`) now ignores zero-width joiners and spaces on the OCR side. Benchmarks unchanged; part of the Gazette of India work (see `docs/autonomous-log.md`).
+
+## Devanagari PDF extraction: corpus mapping fixes, 27 November 2026
+
+### Fixed
+- Review (built by Gemini 4 Neon, reviewed and re-verified here): Neon's separate fix for phantom spaces after half forms was left out, since the pdf.js patch (ADR 0023) already removes them (CAG c11: splits after virama 10 → 0 without it). Restoring drawn spaces that pdf.js leaves out first split उम्मीदवारों, स्क्राइब and अनुलग्नक on CEN 08/2024 (Chrome draws typed joiners after half forms as spaces), so a left-out space is restored except right after a half form. Corpus (first 6 pages, files outside git): Gazette Mangal c3 backwards rakar 24 → 0 and unknown words 17 % → 12 %; Pdftools c10 unknown words 60 % → 14 %; RRB 01/2026 unchanged; CEN 08/2024 gains 17 dictionary words (मानक फिटनेस, स्वस्थ करना, and एसडी (बिना एन/एल डीएफ) no longer swallows a neighbouring cell). Benchmarks unchanged.
+- **`/ActualText` with `#XX`-escaped BDC tags and omitted drawn spaces (`pdfActualText.ts`, ADR 0022 amendment):** `markedContentStarts` now decodes `#XX` hex escapes in PDF Name tags (such as `/Normal#20#28Web#29 → Normal (Web)`) so `drawnGlyphs` matches pdf.js's decoded tags and applies `/ActualText` spans on Pdftools SDK exports instead of falling back to their polluted ToUnicode maps; `applyActualText` also preserves drawn space glyphs that pdf.js deduplicated against preceding control-byte matras (`0x0A`). Pdftools SDK corpus file `c10.pdf` (first 6 pages): unknown Hindi words 144 / 213 (67.6 %) → 25 / 174 (14.4 %, all 25 valid proper nouns, abbreviations, or out-of-dictionary Hindi terms; 0 garbled words).
+
+- **Rakar mapped backwards (`fontGlyphText.ts`, `pdfToUnicodeRepair.ts`, ADR 0022 amendment):** OpenType `deva` v1 `blwf` rules (`[र, ्] → rakar`) are now read as `"्र"` (and `vatu` `[half(C), rakar]` as `C्र्`) rather than `"र्"`, and `repairedToUnicode` now catches and repairs ToUnicode maps that map a rakar glyph or rakar conjunct backwards as `"र्"` while leaving real `rphf` reph glyphs on `REPH_MARK`. Gazette corpus file `c3.pdf` (first 6 pages): backwards-rakar words 136 → 0 (unknown Hindi words 366 → 287 of 2083).
+
+## Text extraction: pdf.js measures Devanagari conjuncts, 27 November 2026
+
+### Fixed
+- pdf.js 5 counted any glyph whose text contains a combining sign (क्ष, त्र, प्र, हु) as a zero-width mark: it measured it as 0 wide and skipped its line-break check. Line boxes came out short (Gazette of India lines by up to 50 pt, so OCR crops missed line ends) and words split inside conjuncts in PDF to Word (व्य क्ति, उम् मीदवारों, प्र माण). `editor/scripts/patch-pdfjs.mjs` (postinstall) anchors the pattern as pdf.js 6 does (web ADR 0023). The line-start workaround from PR #96 is removed. Gazette page 81.0 % → 82.1 %; whole RRB and CEN files read more dictionary words; benchmarks otherwise unchanged. The glyph-repair gate case now expects the fixture's whole label row, which pdf.js used to cut after "क्ष".
+
+## PDF to Word: two-column XY-cut layout and running headers/footers, 27 November 2026
+
+### Added
+- Review (built by Gemini 4 Neon, re-verified here on real files outside git): RRB 01/2026 (38 pages) loses no word and gets page numbers in the Word footer; a Gazette of India notice writes its English running header once (2 duplicate copies gone, Hindi header kept in the body); CEN 08/2024 (135 pages) loses no word, and its two-box candidate/scribe form now reads box by box instead of interleaved. Its running footer is not detected: the English and Hindi halves each use their own footer, so neither reaches half the pages. Word recall and reading order unchanged on CEN p70, RRB p2, the notices and the Gazette page.
+- **Recursive XY-cut column detection on digital pages (`xyCut.ts`, `wordLayout.ts`, `alignedTables.ts`):** digital pages with side-by-side columns are now split at the widest empty vertical gaps (with horizontal cuts isolating full-width titles, dividers, and detected tables) so columns read column by column and paragraphs never join across the gutter. Narrow multi-column prose is rejected by `detectAlignedTables` so it is not misclassified as a borderless table, while ruled and aligned tables remain intact.
+- **Cross-page running headers and footers (`runningHeaders.ts`, `pdfToWord.ts`, `convertPdfToWord.ts`):** lines whose digit-normalised text repeats at about the same place in the top or bottom 12 % of at least 3 pages and at least half of the converted pages are omitted from the body and written once into Word's section header/footer (`Header`, `Footer`, and `PageNumber.CURRENT` for incrementing page numbers), or dropped from the body when digits vary irregularly. Unique lines are never dropped.
+- **Structure benchmark and browser gate (`score.mjs`, `score.test.mjs`, `make-two-column-fixture.mjs`, `edit-quality-gate.mjs`):** extended `score.mjs` with reading-order pair retention and `--repeated` header/footer leakage counting, generated a 3-page two-column Hindi/Latin fixture (`two-column-structure-fixture.pdf`, reading order 59.1 % → 100.0 %, body header/footer leakage 6 → 0, Hindi recall 100.0 %; `notice-digital.pdf` unchanged at 100.0 % recall / 100.0 % reading order; `notice-scanned.pdf` unchanged at 97.9 % recall / 76.9 % reading order), and added `wordStructureCase` to the default edit-quality gate.
+
+## Glyph repair: ि before the anusvara, 27 November 2026
+
+### Fixed
+- A pre-base ि learned from OCR (`glyphRepair.ts`) was put at the start of the next syllable, after a ं ँ or ः that ends its own, so हिंदी (drawn ि ह ं द ी) came out हंिदी. It now goes after the consonants and before those signs. First of several fixes found on Gazette of India PDFs (see `docs/autonomous-log.md`); benchmarks unchanged (CEN p70 620/620, RRB p2 141/141, notice 100 % / 99.3 %, Gazette page 81.0 %).
+
+## Plan B trial: typeset Hindi edits in the document's own embedded font, 27 November 2026
+
+### Added
+- Review fix: the own font is used only when the edit keeps its weight (bold or not, from OS/2 usWeightClass) and serif style (PANOSE); an edit the user turns bold or sets in the serif face gets the bundled font they chose. Built by Gemini 4 Neon, reviewed and re-verified here (gate 26/26 with Plan B, 24/24 without).
+- **Own-font typesetting inside the opt-in Plan B trial (`?planB=1` / `hpe.export.vectorText`, off by default; ADR 0021 amendment):** when an edit replaces a run drawn with an embedded TrueType/OpenType CID font (`Type0` / `CIDFontType2` / `Identity-H`, `FontFile2`), Plan B now inspects and shapes the replacement directly in that embedded font (`ownFont.ts`, `contentStreamText.ts`, `pdfTextRemoval.ts`, `pdfVectorText.ts`, `exportPdf.ts`) instead of adding bundled Noto Sans Devanagari.
+- Strict fail-closed checks fall back unchanged to the bundled Noto Plan B path whenever the embedded font lacks active `GSUB` Devanagari features (`deva`/`dev2`), sets OS/2 `fsType` bit 1 (restricted licence), produces `.notdef` (GID 0), or omits a needed glyph outline (or composite component outline) in `glyf`/`loca`.
+- Emits a new `Type0` / `CIDFontType2` / `Identity-H` font object (`HpeOwn*`) that reuses the original `FontFile2` indirect stream reference without modifying the original font dictionary, with `/W` widths from `hmtx`, a complete `ToUnicode` CMap for every written GID, and word-level `/ActualText` spans.
+- Added unit tests (`ownFont.test.ts`, `contentStreamText.test.ts`), a synthetic retained-GID subset fixture generator (`make-subset-own-font-fixture.mjs`), and a `PLAN_B=1` edit-quality gate case (`planBOwnFontCase`) covering both own-font reuse and missing-glyph fallback.
+
+## Editor: lines to check, 27 November 2026
+
+### Added
+- When a page's text was read by OCR, or is PDF text that OCR could not confirm, the editor shows "N lines to check" under the tools. It steps through those lines top to bottom: each is outlined on the page and scrolled to the middle, and a card at the bottom of the screen shows its text, where it came from ("Read by OCR from the page image. Check names and numbers."), Next, Edit this line and Done. Pages read straight from the PDF show nothing. Pages whose Hindi was read through fonts repaired from themselves (web ADR 0022) say so in one line instead: that text is exact, and listing every line would be noise (RRB p2: all 73 Hindi lines; the word list lacks too many formal words to pick some out). New gate case `lineCheckCase`.
+
+### Fixed
+- Repaired fonts were recorded under their escaped PDF names (`Nirmala#20UI`), so they never matched pdf.js's names; they are now decoded.
+
+## PDF to Word: empty boxes are reported, not read as letters, 27 November 2026
+
+### Fixed
+- Some Word PDFs draw Hindi with a font that has no Devanagari, so the page shows empty boxes (the font's glyph 0) while the text map names each box "अ" or "क"; PDF to Word wrote "अअअअ…" for them. Such boxes are now left out of the text, and PDF to Word says which pages show boxes and that the text is not in the file (ask the sender for the original). RRB 01/2026: pages 4, 21–22, 25, 30, 32–35 reported, no "अअअ"/"ककक" left; CEN 08/2024 (135 pages) nothing reported. Benchmarks unchanged (CEN p70 620/620, RRB p2 100 %, sample notice 100 % / 99.3 %). Web ADR 0022 amended.
+
+## Text extraction: ि stays outside conjuncts split across text items, 27 November 2026
+
+### Fixed
+- When a pdf.js text item ended inside a conjunct after a pre-base ि (व्य ि क् | तयों, drawing-order fonts, web ADR 0022), the first reordering pass, which runs on each item, put ि after the half form alone and gave व्यकि्तयों. A cluster cut off after a virama or nukta is now left for the pass over the whole line. A full-document scan of CEN 08/2024 (135 pages) found 25 such words on 24 lines (व्यक्तियों, रिक्तियों, सिक्किम, नियुक्ति, मस्तिष्क); all are now right, and no other line changed. RRB 01/2026 (38 pages) is unchanged; CEN p70 620/620, RRB p2 100 %, sample notice 100 % / 99.3 %.
+
+## Text extraction: ligatures that start a line stay on it, 27 November 2026
+
+### Fixed
+- pdf.js treats any glyph whose text holds a combining sign (a ligature read from the font, such as प्र) as a zero-width mark and skips its line-break check, so when such a glyph starts a line it is left at the end of the line above ("भर्ती प्र" / "क्रिया"). `drawnGlyphs` now notes the first glyph drawn after the text matrix moves to another line (more than half the font size), and `applyActualText` moves such a glyph, with what follows it in that item, to the start of the next item. CEN 08/2024 page 70: 619 → **620 / 620** Hindi words, no extra words (a line wrongly split after उपलब्ध is also whole again). RRB p2, the sample notice (digital and scan) are unchanged.
+
+## PDF to Word: no false joins before a danda, 27 November 2026
+
+### Fixed
+- Joining Hindi words split by a gap (repaired fonts, web ADR 0022) judged the letters at the gap together with a following danda, so "अपेक्षित है।" was tested as "अपेक्षितहै।", which the spell checker does not judge, and became one word. Danda and Devanagari digits no longer count as letters there. CEN 08/2024 page 70, all 620 Hindi words (ground truth outside git, built from where the font path and Tesseract agree, disagreements checked on the page image): 615 → 619. RRB p2, the sample notice (digital and scan) and the checked part of p70 are unchanged.
+
+## OCR benchmark: per-line vote between engines, 27 November 2026
+
+### Added
+- `web-app/benchmark/rover.mjs`: for each line PaddleOCR (with lexicon decoding) finds, the Tesseract words inside the same box form a second reading, and the reading with more words from the editor's Hindi word list wins (a tie keeps Paddle); Tesseract lines outside every Paddle box are kept. `ocr-bench.mjs` reports it as "Vote (per line)". Same three pages: sample scan 98.6 % (best single engine 96.5 %), RRB render 70.2 % (68.8 %), CEN render 98.1 % (Tesseract 99.4 %); all pages 89.4 % vs 86.7 %, with no more extra words than either engine. It costs both engines' time. Benchmark only; the editor still uses Tesseract.
+
+## OCR benchmark: dictionary-weighted decoding, 27 November 2026
+
+### Added
+- `web-app/benchmark/paddleOcr.mjs` gains `ctcBeamDecode`: CTC prefix beam search (8 readings, 6 likeliest classes a step) that adds a bonus when a reading completes a word from the editor's Hindi word list, with no penalty for unknown words. `ocr-bench.mjs` now reports Tesseract, Paddle and Paddle + lexicon. On three pages (the sample scan, and renders of the RRB contents page and part of a CEN 08/2024 page; the last two are digital pages, not scans): Tesseract 69.7 %, Paddle 84.0 %, Paddle + lexicon 86.7 % of Hindi words; the lexicon helped on every page (+2.1, +4.3, +1.9 points) at about 1.3× the decoding time. Tesseract stays best on the clean CEN render (99.4 %), so per-line voting between engines is the next step. Benchmark only; the editor still uses Tesseract.
+
+## Hindi from Chrome PDFs merged by other tools, 27 November 2026
+
+### Fixed
+- PDFs printed from Chrome and then merged (PDFsam and similar tools drop the "Skia" producer) gave Hindi in drawing order with conjuncts missing, so the editor read them with OCR: 17 s a page and whole phrases lost. The text is now read from the embedded font and put in reading order (web ADR 0022 amendment). On a Railway CEN 08/2024 notice page: 160 hand-checked words 88.8 % → 100 %, 621 Hindi words read instead of 492, 1.8 s instead of 17.2 s.
+
+## Opt-in Plan B vector Hindi text export (web trial), 27 November 2026
+
+### Added
+- Opt-in **Plan B** vector text export for the web editor (`vectorTextFlag.ts`, `ttfMetrics.ts`, `harfbuzzWasm.ts`, `pdfVectorText.ts`; web ADR 0021). Off by default; enable with `?planB=1` on the editor URL or `localStorage['hpe.export.vectorText'] = 'on'`.
+- Shapes edited and added Devanagari/Latin lines in `NotoSansDevanagari` and `NotoSerifDevanagari` with `harfbuzzjs@1.6.4` (MIT, WASM), subsets and instances variable fonts into static TrueType subsets with `harfbuzz-subset.wasm`, embeds them as `Type0` / `CIDFontType2` / `Identity-H` with a `ToUnicode` CMap, writes 2-byte glyph IDs via `TJ`/`Ts` (never string-based `drawText()`), and wraps multi-glyph/multi-codepoint words in `/Span << /ActualText <FEFF...> >>` for exact copy and search.
+- Keeps today's Plan A transparent-PNG export as the default and automatic fallback for WOFF2-only matched fonts (`Arimo`, `Tinos`, `Carlito`, `Caladea`, `Hind`), `.notdef` glyphs, or WASM load errors; zero HarfBuzz assets are fetched when the switch is off.
+- Checked locally against the built site (`web-app/dist`, strict CSP): all 24 edit-quality gate cases passed with `PLAN_B=1`, including `planBDevanagariCase` on `devanagari-fixture.pdf` (`pdftotext` matched both full edited canonical lines with conjuncts, pre-base `ि`, reph, and `ृ` GPOS offsets; `pdffonts` confirmed newly embedded `CID TrueType` `Identity-H` subset with `ToUnicode`; `pdf.js` vs Poppler `pdftoppm` diff 0.958 % raw / 0.0199 % structural within 1 px). Not yet verified on live Cloudflare Workers deployment.
+
+## Hindi text from Word files with a broken text map, 27 November 2026
+
+### Fixed
+- Word files passed through iLovePDF (seen on Railway Recruitment Board notices) map many Hindi glyphs to the wrong letters, so the editor fell back to OCR, which misread tables and left cells empty. The editor now reads each glyph from the embedded font itself (its cmap and shaping rules) and uses that text when the file's own map contradicts the font (web ADR 0022). The file itself is never changed. PDF to Word on a contents page with a table: 64.5 % → 100 % of 141 Hindi words, twice as fast.
+- Words split after प्र, क्र and before vowel signs in Word files are kept whole.
+- `mobile-app/fixtures/mismapped-tounicode-fixture.pdf` (built by `web-app/scripts/make-mismapped-fixture.mjs` from our own fixture text) has a deliberately wrong ToUnicode map and no /ActualText; a unit test checks the editor reads it from the font. Ligature glyphs now take their full letters (ें was read as ं).
+
+## OCR engine benchmark: Tesseract against PaddleOCR, 27 November 2026
+
+### Added
+- `web-app/benchmark/ocr-bench.mjs` compares the editor's OCR engine (tesseract.js, `hin` 4.0.0 best_int) with PaddleOCR PP-OCRv5 Devanagari (official Apache-2.0 ONNX exports, 4.8 MB detector and 7.9 MB recognizer, on onnxruntime-web 1.30.0) on scanned pages listed in `ocr-set.json`, scored with `score.mjs`. Models are fetched by `download-ocr-models.mjs`, pinned to a commit and checked by SHA-256; they are git-ignored. The Paddle pre- and post-processing is plain JS (`paddleOcr.mjs`, unit-tested), so the same code can run in the browser.
+- First result, on the one scanned sample page at 200 dpi, raw page OCR with no re-reads: Tesseract 87.5 % (126/144), Paddle 94.4 % (136/144); 300 dpi gives 87.5 % and 91.0 %. Paddle takes about twice as long per page (3.8 s against 1.9 s on an M-series Mac in Node). The editor's full pipeline, which re-reads lines and table cells with Tesseract, already gets 99.3 % on this page, so a raw-engine win does not yet show an end-to-end gain.
+- Paddle's default line padding (unclip 1.5) dropped letters: the recognizer has one character slot per 8 px of a 48 px tall crop, and a dense Hindi line has more code points than that. Padding 0.6 is used; it was tuned on this one page.
+- Not done yet (brief problem 2): the set has 1 page, not the 10 real scans the check needs, and Paddle is not wired into the editor. Shipping 12.7 MB of models needs the owner's decision.
+
 ## Installable app and sharing files into it, 27 November 2026
 
 ### Added

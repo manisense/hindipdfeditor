@@ -19,8 +19,11 @@ import {
   canJudgeDevanagari,
   combineEmbeddedLatinWithOcr,
   hasDevanagari,
+  hasIntrinsicDevanagariCorruption,
   isEmbeddedDevanagariCorrupted,
   isLikelyOcrNoise,
+  readsAsHindi,
+  joinSplitHindiWords,
   missedDevanagariRows,
   embeddedDevanagariVerdict,
   trimOcrBorderNoise,
@@ -30,6 +33,7 @@ import {
 import { mergeOcrLines, mergeWordReadings, type RecognizedWord } from "./mergeOcrLines";
 import { textBandOfLine } from "./ocrLineGeometry";
 import {
+  hasFailedFont,
   mustVerifyPage,
   newFontTrust,
   noteSkippedPage,
@@ -39,7 +43,8 @@ import {
 } from "./embeddedTextTrust";
 import { currentDeviceHints, poolSizeFor } from "./ocrPoolSize";
 import { mayShowText, stackStrips, type PtBox as ImageBox } from "./pdfImageRects";
-import { sharedPdfDocument } from "./sharedPdfDocument";
+import { repairedFontsOf, sharedPdfDocument } from "./sharedPdfDocument";
+import { loadHindiSpeller } from "./hindiDictionary";
 import { OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { Ruling } from "./pdfRulings";
 import { extractEmbeddedTextLines } from "./pdfTextExtract";
@@ -47,6 +52,8 @@ import {
   hasGlyphPlaceholder,
   isGlyphPlaceholder,
   learnDocumentGlyphs,
+  ocrConfirmsRepair,
+  unresolvedLineText,
   ocrLineFor,
   pairLinesWithOcr,
   repairText,
@@ -411,28 +418,31 @@ async function repairedEmbeddedLines(
   const lines = withGlyphs.map((line) => ({ ...line, text: repairText(line.text, readings, isGlyphPlaceholder) }));
   // A repaired word must also be in OCR of its line: a reading learned from one misread word
   // must not put a wrong letter into the text.
-  const confirmed = (line: OcrLine, drawn: string) => {
-    const ocr = ocrFor(line)?.text.normalize("NFC").replace(/\s+/gu, "") ?? "";
-    return drawn
-      .split(/\s+/u)
-      .filter((word) => hasGlyphPlaceholder(word))
-      .every((word) => ocr.includes(repairText(word, readings, isGlyphPlaceholder)));
-  };
+  const confirmed = (line: OcrLine, drawn: string) =>
+    ocrConfirmsRepair(drawn, ocrFor(line)?.text ?? "", readings, isGlyphPlaceholder);
   // A row with any line left unrepaired or unconfirmed is read by OCR as a whole: OCR does not
   // split rows the way the text layer does, so keeping part of the row would lose the rest.
   const unresolved = lines.filter(
     (line, i) => hasGlyphPlaceholder(line.text) || !confirmed(line, withGlyphs[i].text),
   );
-  const repaired = lines
+  const kept = lines
     .filter((line) => !unresolved.some((open) => sameBand(open, line)))
     .map((line) => {
       const ocr = hasDevanagari(line.text) ? ocrFor(line) : null;
       return ocr ? { ...line, text: spacedLike(line.text, ocr.text) } : line;
     });
-  const hindi = repaired.filter((line) => hasDevanagari(line.text));
+  const hindi = kept.filter((line) => hasDevanagari(line.text));
   if (hindi.length === 0) return null;
   if (isEmbeddedDevanagariCorrupted(hindi.map((line) => line.text).join(" "), ocrText)) return null;
-  return repaired;
+  // A line of an unresolved row takes OCR of its own area, read sharply: page OCR merges or
+  // misses rows of dense text, which would lose the line.
+  const reread = lines
+    .filter((line) => unresolved.some((open) => sameBand(open, line)) && hasDevanagari(line.text))
+    .flatMap((line) => {
+      const kept = unresolvedLineText(line.text, ocrLineFor(line, sharp)?.text, isGlyphPlaceholder);
+      return kept ? [{ ...line, text: kept.text, source: kept.fromOcr ? ("ocr" as const) : ("embedded-degraded" as const) }] : [];
+    });
+  return [...kept, ...reread];
 }
 
 /** Render scale for re-reading lines, in px per pt: small print needs it, page images are 2. */
@@ -501,19 +511,36 @@ async function verifyEmbeddedDevanagari(
   convertLegacy?: boolean,
   record?: { band: (bandText: string, bandOcrText: string) => void; page: (hindiText: string) => void },
   allowPageOcr?: () => boolean,
+  fontFailed = false,
 ): Promise<OcrLine[]> {
+  // Fonts repaired from their own cmap give exact letters, but some producers leave gaps inside
+  // words; the dictionary joins those before anything is judged.
+  if ((await repairedFontsOf(pdfBytes)).length > 0) {
+    const speller = await loadHindiSpeller().catch(() => null);
+    if (speller) {
+      const isKnown = (word: string) => speller.isKnown(word);
+      embedded = embedded.map((line) => (hasDevanagari(line.text) ? { ...line, text: joinSplitHindiWords(line.text, isKnown) } : line));
+    }
+  }
   const degraded = embedded.some((line) => line.source === "embedded-degraded");
   if (!degraded && !embedded.some((line) => hasDevanagari(line.text))) {
     return embedded;
   }
   try {
     // Too little Devanagari for a verdict: the page keeps its text whatever OCR reads, so only
-    // its Devanagari lines are read (as evidence for its fonts), not the whole page.
+    // its Devanagari lines are read (as evidence for its fonts), not the whole page — unless the
+    // page already shows intrinsic corruption (mixed unrelated scripts or glued words) or uses a
+    // font that already failed on an earlier page.
+    const converted = Boolean(convertLegacy);
     const devanagariLines = embedded.filter((line) => hasDevanagari(line.text));
+    const devanagariText = devanagariLines.map((line) => line.text).join(" ");
+    const intrinsicCorruption = !converted && hasIntrinsicDevanagariCorruption(devanagariText);
     if (
       !degraded &&
+      !fontFailed &&
+      !intrinsicCorruption &&
       devanagariLines.length <= FEW_DEVANAGARI_LINES &&
-      !canJudgeDevanagari(devanagariLines.map((line) => line.text).join(" "))
+      !canJudgeDevanagari(devanagariText)
     ) {
       const texts: string[] = [];
       for (const line of devanagariLines) texts.push(await recognizeArea(page, line));
@@ -522,8 +549,7 @@ async function verifyEmbeddedDevanagari(
     }
     // A band of the page's lines is enough to judge it, and OCR of the band takes a fraction of
     // the time. Only a passing band skips the full page; anything else reads the whole page.
-    const sample = degraded ? null : verificationSample(embedded);
-    const converted = Boolean(convertLegacy);
+    const sample = degraded || fontFailed || intrinsicCorruption ? null : verificationSample(embedded);
     if (sample) {
       const bandOcr = await recognizeArea(page, sample);
       if (embeddedDevanagariVerdict(sample.text, bandOcr, { converted }) === "ok") {
@@ -535,8 +561,14 @@ async function verifyEmbeddedDevanagari(
     const hindiPage = await recognizePage(page.backgroundImageUri, "hin");
     record?.page(hindiPage.text);
     const embeddedText = embedded.map((line) => line.text).join(" ");
-    if (!degraded && !isEmbeddedDevanagariCorrupted(embeddedText, hindiPage.text, { converted })) {
+    if (!degraded && !isEmbeddedDevanagariCorrupted(embeddedText, hindiPage.text, { converted, fontFailed })) {
       return embedded;
+    }
+    // Text repaired from its own font is kept when it reads as Hindi, though OCR of the page
+    // disagrees: Tesseract misreads tables and small print far more often than a font lies.
+    if (!degraded && !converted && !intrinsicCorruption && (await repairedFontsOf(pdfBytes)).length > 0) {
+      const speller = await loadHindiSpeller().catch(() => null);
+      if (speller && readsAsHindi(embeddedText, (word) => speller.isKnown(word))) return embedded;
     }
     // English names, IDs and dates inside Hindi lines are read by the English model.
     const hasMixedLines = embedded.some(
@@ -734,17 +766,33 @@ async function readPageLines(
         // glyphs are always checked.
         const trust = fontTrustFor(pdfBytes);
         const degraded = embedded.some((line) => line.source === "embedded-degraded");
-        if (!degraded && !options?.convertLegacy && !mustVerifyPage(trust, textByFont.keys(), options?.spotCheckEvery)) {
+        const intrinsicCorruption =
+          !options?.convertLegacy && hasIntrinsicDevanagariCorruption(embedded.map((line) => line.text).join(" "));
+        if (
+          !degraded &&
+          !intrinsicCorruption &&
+          !options?.convertLegacy &&
+          !mustVerifyPage(trust, textByFont.keys(), options?.spotCheckEvery)
+        ) {
           if (textByFont.size > 0) noteSkippedPage(trust);
           return embedded;
         }
+        const fontFailed = !options?.convertLegacy && hasFailedFont(trust, textByFont.keys());
         const record = options?.convertLegacy
           ? undefined
           : {
               band: (bandText: string, bandOcrText: string) => recordVerifiedBand(trust, textByFont, bandText, bandOcrText),
               page: (ocrText: string) => recordVerifiedPage(trust, textByFont, ocrText),
             };
-        return await verifyEmbeddedDevanagari(embedded, await withImage(), pdfBytes, options?.convertLegacy, record, options?.allowPageOcr);
+        return await verifyEmbeddedDevanagari(
+          embedded,
+          await withImage(),
+          pdfBytes,
+          options?.convertLegacy,
+          record,
+          options?.allowPageOcr,
+          fontFailed,
+        );
       }
     } catch (error) {
       console.warn(
