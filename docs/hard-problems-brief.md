@@ -29,7 +29,8 @@ Done for a problem = its **Done when** line holds on production, with the eviden
 - **Why it is hard:** PDF has no text shaping. Correct Devanagari needs shaping (conjuncts, pre-base ि, reph) done before writing glyph IDs, plus a ToUnicode map and `/ActualText` so copy and search return the right letters. Errors look right in code and wrong on screen.
 - **Known approach:** harfbuzzjs (WASM) shapes with the same font file; pdf-lib embeds a subset as CID/Identity-H and writes glyph IDs with `TJ`; `/ActualText` per word. Keep the image path as fallback behind a switch.
 - **Guardrail:** AGENTS.md forbids string `drawText()` for Devanagari and makes this "Phase 5, explicit separate decision". Glyph-ID writing after harfbuzz shaping is that Phase 5.
-- **Owner decision:** **required** (approve a web-only trial). Not yet given.
+- **State (1 Dec 2026):** the web-only trial is built and merged, off by default (`?planB=1`; web ADR 0021, PRs #83 and #104: HarfBuzz shaping, CID/Identity-H, ToUnicode and `/ActualText`, reuse of the document's own font). Its gate cases pass (pdf.js vs Poppler, `pdftotext`, PDF to Word).
+- **Owner decision:** **required** to turn it on by default (and to start on reflowed paragraphs as text, problem 6).
 - **Done when:** the canonical fixture's edited words render identically (pixel diff) in pdf.js and Poppler, `pdftotext` returns the exact Unicode, and the edit-quality gate passes with the switch on.
 
 ### 2. Hindi OCR accuracy ceiling (Tesseract)
@@ -117,7 +118,7 @@ Done for a problem = its **Done when** line holds on production, with the eviden
 
 - **GitHub Actions is locked for billing**, so CI (CSP check, IndexNow workflow) does not run; IndexNow now runs from the Cloudflare deploy, unverified (no access to build logs). Owner action.
 - **Search Console:** sitemap acceptance and indexing unchecked; GA4 counts page views twice (site script plus tag gateway). Owner action.
-- **`npm run refresh:content` rewrites `llms.txt` and `llms-full.txt` from a template and drops their hand-written lines** (seen twice this session). Fix the generator so it keeps hand-written content, or move that content into the template. No owner decision needed; do this early, since every article change runs it.
+- ~~`npm run refresh:content` drops hand-written `llms.txt` lines~~: fixed 1 Dec 2026 (PR #136, `scripts/llms-files.mjs`).
 
 ## What cannot be done, and why
 

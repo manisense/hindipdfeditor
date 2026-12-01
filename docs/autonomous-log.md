@@ -2,6 +2,10 @@
 
 Running log of work done while the owner is away (from 27 November 2026). Newest at the top. Each entry: what, evidence, where it lives, what is left. Branches stay local unless stated.
 
+## 1 Dec 2026
+
+- **PRs #136–#138 merged.** #136: `npm run refresh:content` no longer drops hand-written `llms.txt`/`llms-full.txt` lines (only the guide list is regenerated; missing tool routes are added); verified live. #137 (Claude): Skia/Firefox faux bold painted as differently split runs is read once (Prasar Bharati `सार भारतीसार भारती`), red then green unit cases from the notice's real runs. #138 (Neon, corpus ranks 4 and 6, reviewed and amended): sideways scans retried at 90°/270°, scanner-logo and scan-picture fixes for PDF to Word, sparse invisible Devanagari layers fall back to OCR. Review caught two bugs before merge: (1) Edit PDF offered sideways lines as editable tall boxes and would draw replacements upright across them; now kept out of editing with a "turn the page" notice (gate checks 0 boxes, then 16 upright Hindi lines after turning); (2) the CEN 08/2024 designed cover (background + photos) was treated as a scan, its photo dropped and about 160 junk OCR words shown; now only pages whose images are the scan itself count. Evidence on a combined local Worker build: editor tests 611/611, gate 28/28 plus Plan B cases, smoke clean; PDF to Word of both benchmark notices, the RRB file and the 135-page CEN file word-for-word identical to production. The corpus PDFs from 28 Nov were in a cleared scratchpad, so the Prasar Bharati, Ghazipur, DMRC and Law ministry files were not re-checked.
+
 ## 27 Nov 2026
 
 - **28 Nov: PR #134 merged and verified on production:** KrutiDev `£` (ि + reph) is read (विनिर्दिष्ट), and a legacy family judged in one style covers its sibling styles on the page (Income Tax form: Shiva-Medium-Italic notes now देखिए, यथास्थिति instead of `nsf[k`, `;FkkfLFkfr`). Benchmarks unchanged, gate 26/26. Neon is on rotated scans and sparse invisible OCR layers.
