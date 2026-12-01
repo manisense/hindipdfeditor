@@ -1342,54 +1342,32 @@ async function rotatedScanCase(browser) {
     const maxFontPt = fontHalfPts.length ? Math.max(...fontHalfPts) / 2 : 0;
     assert.ok(maxFontPt > 0 && maxFontPt <= 40, `expected upright font sizes in Word (<=40pt), got max ${maxFontPt}pt`);
 
-    // 2. Editor: boxes must sit over the rotated text on the portrait page
-    await openPdf(page, pdfPath, 0);
+    // 2. Editor: sideways lines are not offered for editing (a replacement would be drawn
+    // upright across them); the page says to turn it, and once turned it reads upright.
+    await page.goto(baseUrl + "/tools/edit-hindi-pdf/" + (planB ? "?planB=1" : ""), { waitUntil: "networkidle" });
+    await page.locator("input[type=file]").setInputFiles(pdfPath);
+    await page.getByText("This page's text is sideways").waitFor({ timeout: 180000 });
+    const sidewaysBoxes = await page.locator(".ocr-highlight-layer__box").count();
+    assert.equal(sidewaysBoxes, 0, "no editable boxes while the page is sideways");
+    await page.getByRole("button", { name: "Pages", exact: true }).click();
+    await page.getByRole("button", { name: "Turn page 1 clockwise" }).click();
+    await page.getByRole("button", { name: "Pages", exact: true }).click();
+    await page.getByText("Edit text — click a highlighted line").waitFor({ timeout: 180000 });
     const boxes = page.locator(".ocr-highlight-layer__box");
+    await boxes.first().waitFor({ timeout: 180000 });
     const count = await boxes.count();
-    assert.ok(count >= 10, `expected >=10 detected lines on rotated scan in editor, got ${count}`);
-    const imgBox = await page.locator(".pdf-page-viewer__image").first().boundingBox();
-    assert.ok(imgBox && imgBox.width > 0 && imgBox.height > 0, "page image rendered");
-
-    const pdfBytes = new Uint8Array(fs.readFileSync(pdfPath));
-    const doc = await pdfjs.getDocument({ data: pdfBytes, verbosity: 0 }).promise;
-    const pdfPage = await doc.getPage(1);
-    const vp = pdfPage.getViewport({ scale: 2 });
-    const canvas = createCanvas(Math.round(vp.width), Math.round(vp.height));
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    await pdfPage.render({ canvasContext: ctx, viewport: vp }).promise;
-    const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    await doc.destroy();
-
-    let verticalBoxes = 0;
-    let inkedBoxes = 0;
     let hindiBoxes = 0;
+    let wideBoxes = 0;
     for (let i = 0; i < count; i += 1) {
-      const loc = boxes.nth(i);
-      const title = (await loc.getAttribute("title")) ?? "";
+      const title = (await boxes.nth(i).getAttribute("title")) ?? "";
       if (/[\u0900-\u097F]/u.test(title)) hindiBoxes += 1;
-      const b = await loc.boundingBox();
-      if (!b) continue;
-      if (b.height > b.width) verticalBoxes += 1;
-      const x1 = Math.max(0, Math.floor(((b.x - imgBox.x) / imgBox.width) * canvas.width));
-      const y1 = Math.max(0, Math.floor(((b.y - imgBox.y) / imgBox.height) * canvas.height));
-      const x2 = Math.min(canvas.width, Math.ceil(((b.x + b.width - imgBox.x) / imgBox.width) * canvas.width));
-      const y2 = Math.min(canvas.height, Math.ceil(((b.y + b.height - imgBox.y) / imgBox.height) * canvas.height));
-      let dark = 0;
-      for (let y = y1; y < y2; y += 2) {
-        for (let x = x1; x < x2; x += 2) {
-          const idx = (y * canvas.width + x) * 4;
-          if (rgba[idx] < 180 && rgba[idx + 1] < 180 && rgba[idx + 2] < 180) dark += 1;
-        }
-      }
-      if (dark >= 10) inkedBoxes += 1;
+      const b = await boxes.nth(i).boundingBox();
+      if (b && b.width > b.height) wideBoxes += 1;
     }
-    assert.ok(hindiBoxes >= 10, `expected >=10 Hindi lines in editor on rotated scan, got ${hindiBoxes}`);
-    assert.ok(verticalBoxes >= Math.floor(count * 0.7), `expected vertical mapped boxes on sideways scan, got ${verticalBoxes}/${count}`);
-    assert.ok(inkedBoxes >= Math.floor(count * 0.8), `expected mapped boxes to sit on ink, got ${inkedBoxes}/${count}`);
+    assert.ok(hindiBoxes >= 10, `expected >=10 Hindi lines after turning the page, got ${hindiBoxes}`);
+    assert.ok(wideBoxes >= Math.floor(count * 0.8), `expected upright boxes after turning, got ${wideBoxes}/${count}`);
     console.log(
-      `ROTATED_SCAN_OK wordRecall=${wordScore.correct}/${wordScore.total} (${(wordScore.recall * 100).toFixed(1)}%), maxFont=${maxFontPt}pt, editorBoxes=${count} (hindi=${hindiBoxes}, vertical=${verticalBoxes}, onInk=${inkedBoxes})`,
+      `ROTATED_SCAN_OK wordRecall=${wordScore.correct}/${wordScore.total} (${(wordScore.recall * 100).toFixed(1)}%), maxFont=${maxFontPt}pt, sideways notice with 0 boxes; after turning ${count} lines (hindi=${hindiBoxes}, upright=${wideBoxes})`,
     );
   } finally {
     await page.close();
