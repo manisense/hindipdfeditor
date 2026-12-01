@@ -607,16 +607,49 @@ const SAME_PLACE_PT = 0.75;
  * printing text twice; either way the text layer holds every line twice.
  */
 export function withoutRepeatedRuns(runs: readonly EmbeddedTextRun[]): EmbeddedTextRun[] {
-  const kept: EmbeddedTextRun[] = [];
-  for (const run of runs) {
-    const repeat = kept.some(
+  let kept: EmbeddedTextRun[] = [];
+  const letters = (run: EmbeddedTextRun) => run.text.replace(/\s+/gu, '');
+  const end = (run: EmbeddedTextRun) => run.xPt + run.wPt;
+  const sameLine = (a: EmbeddedTextRun, b: EmbeddedTextRun) => Math.abs(a.yPt - b.yPt) < SAME_PLACE_PT;
+  const within = (inner: EmbeddedTextRun, outer: EmbeddedTextRun) =>
+    sameLine(inner, outer) && inner.xPt > outer.xPt - SAME_PLACE_PT && end(inner) < end(outer) + SAME_PLACE_PT;
+  for (const original of runs) {
+    let run = original;
+    const own = letters(run);
+    const exact = kept.some(
       (other) =>
         other.text === run.text &&
         Math.abs(other.xPt - run.xPt) < SAME_PLACE_PT &&
-        Math.abs(other.yPt - run.yPt) < SAME_PLACE_PT &&
+        sameLine(other, run) &&
         Math.abs(other.wPt - run.wPt) < SAME_PLACE_PT * 2,
     );
-    if (!repeat) kept.push(run);
+    if (exact) continue;
+    // Faux-bold passes that split or join the words differently (Skia paints "सार", then
+    // "सार भारती", then "भारती"; or overlapping pairs "भारत का", "का लोक", "लोक सेवा").
+    if (own.length > 0) {
+      if (kept.some((other) => within(run, other) && letters(other).includes(own))) continue;
+      kept = kept.filter((other) => !(within(other, run) && own.includes(letters(other))));
+      const overlapped = kept.find(
+        (other) => sameLine(other, run) && run.xPt > other.xPt + SAME_PLACE_PT && run.xPt < end(other) - SAME_PLACE_PT,
+      );
+      if (overlapped) {
+        const before = overlapped.text.trim().split(/\s+/u);
+        const words = run.text.trim().split(/\s+/u);
+        let shared = 0;
+        for (let n = Math.min(before.length, words.length); n > 0; n--) {
+          if (before.slice(-n).join(' ') === words.slice(0, n).join(' ')) {
+            shared = n;
+            break;
+          }
+        }
+        if (shared === words.length) continue;
+        if (shared > 0) {
+          const xPt = end(overlapped);
+          run = { ...run, text: words.slice(shared).join(' '), xPt, wPt: Math.max(0, end(run) - xPt), leadingSpace: true };
+        }
+      }
+    }
+    kept.push(run);
   }
   return kept;
 }

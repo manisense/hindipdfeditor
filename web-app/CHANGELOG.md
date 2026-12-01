@@ -1,5 +1,10 @@
 # Changelog
 
+## Faux-bold text read once, 1 December 2026
+
+### Fixed
+- Browser-printed PDFs (Skia, Firefox) that fake bold by painting a line twice, split into different runs each time ("सार", "भारती", then "सार भारती"; or overlapping pairs "भारत का", "का लोक"), no longer give every bold word twice in Edit PDF and PDF to Word (Prasar Bharati notice: "सार भारतीसार भारती"). A run is dropped when another run on the same line covers its box and contains its letters, and a run that overlaps the previous one drops the words they share. Runs with different letters are kept. Unit cases use the real run positions from that notice.
+
 ## Content refresh keeps hand-written llms text, 1 December 2026
 
 ### Fixed

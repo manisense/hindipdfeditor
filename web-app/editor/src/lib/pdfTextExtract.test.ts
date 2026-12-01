@@ -162,6 +162,33 @@ describe('withoutRepeatedRuns', () => {
     expect(withoutRepeatedRuns(runs).map((r) => r.text)).toEqual(['Bold', 'words']);
   });
 
+  it('drops a faux-bold pass that paints the same words as one run (Skia: "सार", "भारती", then "सार भारती")', () => {
+    const singles = [run('सार', 257.39, 24), run('भारती', 283.63, 30)];
+    const combined = run('सार भारती', 257.01, 56.6);
+    expect(withoutRepeatedRuns([...singles, combined]).map((r) => r.text)).toEqual(['सार भारती']);
+    expect(withoutRepeatedRuns([combined, ...singles]).map((r) => r.text)).toEqual(['सार भारती']);
+    // Real order from a Prasar Bharati notice: single, combined, single.
+    expect(withoutRepeatedRuns([singles[0], combined, singles[1]]).map((r) => r.text)).toEqual(['सार भारती']);
+  });
+
+  it('drops the words a faux-bold pass repeats in overlapping pairs ("भारत का", "का लोक", "लोक सेवा")', () => {
+    const runs = [
+      run('भारत', 222.74, 23.03),
+      run('भारत का', 222.37, 38.64),
+      run('का लोक', 248.75, 35.99),
+      run('लोक सेवा', 263.97, 45.23),
+      run('सेवा सारक', 291.05, 53.53),
+      run('सारक', 312.16, 32.04),
+    ];
+    const kept = withoutRepeatedRuns(runs);
+    expect(kept.map((r) => r.text)).toEqual(['भारत का', 'लोक', 'सेवा', 'सारक']);
+    expect(kept.slice(1).every((r) => r.leadingSpace)).toBe(true);
+  });
+
+  it('keeps runs whose letters differ, even when their boxes overlap', () => {
+    expect(withoutRepeatedRuns([run('सार', 0, 24), run('भारत', 10, 30)]).map((r) => r.text)).toEqual(['सार', 'भारत']);
+  });
+
   it('keeps the same word written in two places', () => {
     const runs = [run('the', 0, 12), run('the', 40, 12), run('the', 0, 12, { yPt: 30 })];
     expect(withoutRepeatedRuns(runs)).toHaveLength(3);
