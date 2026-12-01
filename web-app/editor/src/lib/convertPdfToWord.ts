@@ -3,6 +3,7 @@ import { buildWordDocument, type WordDocumentOptions, type WordPage } from './pd
 import {
   isEnglishOcrJunk,
   isInvisibleTextOverScanImage,
+  isPureScanImageLayout,
   isSparseInvisibleDevanagariSample,
 } from './invisibleOcrLayer';
 import { isHorizontalTextTransform } from './pdfTextExtract';
@@ -162,7 +163,11 @@ export async function convertPdfToWord(
     });
     // Without OCR, Hindi the PDF does not map to Unicode is missing letters: list the page.
     if (options.ocr === 'off' && lines.some((line) => line.source === 'embedded-degraded')) unread.add(pageIndex);
-    const keptPictureBoxes = filterScanPictures(pictureBoxes, lines, page);
+    // Only a scanned page's own image is dropped; a designed page keeps its photos.
+    const keptPictureBoxes =
+      pictureBoxes.length > 0 && (await isScannedPage(bytes, pageIndex))
+        ? filterScanPictures(pictureBoxes, lines, page)
+        : pictureBoxes;
     const pictures = await cutPictures(pageIndex, keptPictureBoxes);
     const rotation: OcrRotation | undefined =
       lines.length > 0 && lines.every((line) => line.rotation !== undefined && line.rotation === lines[0].rotation)
@@ -299,6 +304,13 @@ async function cutPictures(pageIndex: number, boxes: readonly PtBox[]): Promise<
 const SCAN_RULING_PX_PER_PT = 2;
 /** How far inside its borders a cell is read, in pt, so border pixels are not read as text. */
 const CELL_INSET_PT = 3;
+
+/** Whether a page's images are a scan (see `isPureScanImageLayout`). */
+async function isScannedPage(bytes: Uint8Array, pageIndex: number): Promise<boolean> {
+  const page = await (await sharedPdfDocument(bytes)).getPage(pageIndex + 1);
+  const operators = await page.getOperatorList();
+  return isPureScanImageLayout(operators.fnArray, operators.argsArray, page.getViewport({ scale: 1 }), OPS);
+}
 
 /** Ruled tables found in the page image (for scans). */
 async function scannedTables(pageIndex: number, rotation?: OcrRotation): Promise<DetectedTable[]> {

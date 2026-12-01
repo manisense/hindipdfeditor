@@ -396,6 +396,8 @@ describe('isPureScanImageLayout', () => {
     expect(isPureScanImageLayout(scan.fn, scan.args, viewport, TEST_OPS)).toBe(true);
     const bands = paint([0, 1, 2, 3].map((i) => [595, 0, 0, 210.5, 0, i * 210.5]));
     expect(isPureScanImageLayout(bands.fn, bands.args, viewport, TEST_OPS)).toBe(true);
+    const withMargins = paint([[520, 0, 0, 740, 37, 50]]);
+    expect(isPureScanImageLayout(withMargins.fn, withMargins.args, viewport, TEST_OPS)).toBe(true);
   });
 
   it('rejects a designed cover made of a background and several pictures (CEN 08/2024 p1)', () => {
