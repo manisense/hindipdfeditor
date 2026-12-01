@@ -1479,6 +1479,11 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
                 "Could not detect text automatically — use Erase box or Add text. Press Esc to clear selection.",
                 'टेक्स्ट अपने-आप नहीं पहचाना जा सका — "मिटाएं" या "टेक्स्ट जोड़ें" इस्तेमाल करें। चुनाव हटाने के लिए Esc दबाएं।',
               ) + zoomHint
+            : page?.sidewaysText && page.ocrLines.length === 0
+              ? tx(
+                  "This page's text is sideways. Turn the page in Pages so it reads upright, then edit it.",
+                  "इस पेज का टेक्स्ट आड़ा है। \"पेज\" में इसे घुमाकर सीधा करें, फिर एडिट करें।",
+                ) + zoomHint
             : (page?.ocrLines.length ?? 0) === 0
               ? tx(
                   "No tappable text found yet — try Enhance with AI, Erase box, or Add text.",

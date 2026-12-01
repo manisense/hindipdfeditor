@@ -7,7 +7,7 @@
  */
 
 import { hasDevanagari } from './embeddedTextVerification';
-import { imageRectsFromOperators, type ImageOps } from './pdfImageRects';
+import { imageRectsFromOperators, type ImageOps, type PtBox } from './pdfImageRects';
 
 /** pdf.js operator codes read by this module (`pdfjs.OPS`). */
 export type InvisibleTextOps = ImageOps & {
@@ -42,7 +42,7 @@ export type EnglishOcrScore = {
 /** Text render mode 3: neither fill nor stroke (invisible OCR layer). */
 const INVISIBLE_RENDER_MODE = 3;
 /** Minimum share of the page area covered by painted image(s) for a page to count as a scan. */
-const MIN_SCAN_IMAGE_COVERAGE = 0.6;
+export const MIN_SCAN_IMAGE_COVERAGE = 0.6;
 /** Minimum scored word tokens needed to judge an invisible layer; fewer keeps today's behaviour. */
 const MIN_SCORED_WORDS = 12;
 /** Below this plausible-English share (strictly fewer than half), the invisible layer is junk. */
@@ -275,6 +275,35 @@ export function scanImageCoverage(
   return Math.min(1, unionArea(clipped) / pageArea);
 }
 
+/** Share of the page width (0–1) an image must span to count as a scan or a band of one. */
+const SCAN_BAND_WIDTH_SHARE = 0.9;
+/** Largest share of the page area (0–1) another image may have on a scanned page (a scanner logo). */
+const SCAN_EXTRA_IMAGE_SHARE = 0.05;
+
+/**
+ * True when a page's images look like a scanned page: they cover at least
+ * `MIN_SCAN_IMAGE_COVERAGE` of it, and every image is the scan itself (that large alone, or a
+ * full-width band of one) or tiny (a scanner's logo). A designed page — a background picture with photos on it — is not a scan.
+ * @param viewport Page viewport at scale 1 (pt).
+ */
+export function isPureScanImageLayout(
+  fnArray: readonly number[],
+  argsArray: readonly unknown[],
+  viewport: PageViewportLike,
+  ops: ImageOps,
+): boolean {
+  if (scanImageCoverage(fnArray, argsArray, viewport, ops) < MIN_SCAN_IMAGE_COVERAGE) return false;
+  const pageArea = viewport.width * viewport.height;
+  return imageRectsFromOperators(fnArray, argsArray, ops).every((rect) => {
+    const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(rect);
+    const w = Math.min(viewport.width, Math.max(x1, x2)) - Math.max(0, Math.min(x1, x2));
+    const h = Math.min(viewport.height, Math.max(y1, y2)) - Math.max(0, Math.min(y1, y2));
+    if (w <= 0 || h <= 0) return true;
+    const share = (w * h) / pageArea;
+    return w >= viewport.width * SCAN_BAND_WIDTH_SHARE || share >= MIN_SCAN_IMAGE_COVERAGE || share < SCAN_EXTRA_IMAGE_SHARE;
+  });
+}
+
 /**
  * True when the page's text is drawn only in invisible mode (`3 Tr`) over a scan image covering
  * most of the page.
@@ -303,4 +332,127 @@ export function isJunkInvisibleOcrPage(
   ops: InvisibleTextOps,
 ): boolean {
   return isEnglishOcrJunk(text) && isInvisibleTextOverScanImage(fnArray, argsArray, viewport, ops);
+}
+
+/** Result of comparing an invisible OCR layer's boxes against ink-bearing text cells in the page image. */
+export type InvisibleLayerCoverage = {
+  /** Number of 8×8 pt grid cells with printed-text ink density (4%–85% dark pixels). */
+  inkCells: number;
+  /** Number of those ink cells covered by at least one (padded) invisible text box. */
+  coveredCells: number;
+  /** `coveredCells / inkCells` (`1` when `inkCells === 0`). */
+  coverage: number;
+};
+
+/** Grid cell size in PDF points for ink-density classification. */
+const COVERAGE_CELL_PT = 8;
+/** Dark-pixel fraction bounds that characterize printed text strokes (excluding blank paper and solid borders/fills). */
+const MIN_TEXT_CELL_DARK = 0.04;
+const MAX_TEXT_CELL_DARK = 0.85;
+/** Box padding in PDF points to tolerate slight OCR coordinate offsets. */
+const COVERAGE_PAD_X_PT = 6;
+const COVERAGE_PAD_Y_PT = 5;
+/** Minimum text-density cells required on a page before calling an invisible layer sparse (protects sparse cover pages). */
+const MIN_SPARSE_INK_CELLS = 60;
+/** Below this covered share of text-density ink cells, the invisible OCR layer missed most of the page. */
+const MIN_INVISIBLE_INK_COVERAGE = 0.35;
+/** Maximum horizontal words in a fast text-only sample for an invisible Devanagari scan to be flagged as likely sparse. */
+const MAX_SPARSE_SAMPLE_WORDS = 24;
+
+/**
+ * Measures what share of a scanned page's printed-text ink cells (8×8 pt cells with 4%–85% dark
+ * pixels, ignoring outer 2% scanner margins and solid black borders/photos) are covered by the
+ * extracted invisible text boxes.
+ *
+ * @param rgba Page image RGBA pixels (`ImageData.data`).
+ * @param width Page image width, in px.
+ * @param height Page image height, in px.
+ * @param scale Render scale of `rgba`, in px per PDF point.
+ * @param boxesPt Extracted text line boxes, in PDF points (top-left origin).
+ */
+export function measureInvisibleLayerCoverage(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  scale: number,
+  boxesPt: readonly PtBox[],
+): InvisibleLayerCoverage {
+  if (width <= 0 || height <= 0 || !(scale > 0)) {
+    return { inkCells: 0, coveredCells: 0, coverage: 1 };
+  }
+  // Estimate paper background luminance (85th percentile) to handle slightly gray/yellowed scans.
+  const samples: number[] = [];
+  const sampleStep = Math.max(4, Math.round(8 * scale));
+  for (let y = 0; y < height; y += sampleStep) {
+    for (let x = 0; x < width; x += sampleStep) {
+      const i = (y * width + x) * 4;
+      samples.push(0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2]);
+    }
+  }
+  samples.sort((a, b) => a - b);
+  const paperLuma = samples[Math.floor(samples.length * 0.85)] ?? 255;
+  const inkThresh = Math.min(200, paperLuma - 45);
+
+  const cellPx = Math.max(8, Math.round(COVERAGE_CELL_PT * scale));
+  const marginX = Math.round(width * 0.02);
+  const marginY = Math.round(height * 0.02);
+  const padX = COVERAGE_PAD_X_PT * scale;
+  const padY = COVERAGE_PAD_Y_PT * scale;
+  const pxBoxes = boxesPt.map((box) => ({
+    x1: box.xPt * scale - padX,
+    y1: box.yPt * scale - padY,
+    x2: (box.xPt + box.wPt) * scale + padX,
+    y2: (box.yPt + box.hPt) * scale + padY,
+  }));
+
+  const pixelStep = Math.max(1, Math.round(scale * 2));
+  let inkCells = 0;
+  let coveredCells = 0;
+  for (let cy = marginY; cy + cellPx <= height - marginY; cy += cellPx) {
+    for (let cx = marginX; cx + cellPx <= width - marginX; cx += cellPx) {
+      let dark = 0;
+      let count = 0;
+      for (let y = cy; y < cy + cellPx; y += pixelStep) {
+        for (let x = cx; x < cx + cellPx; x += pixelStep) {
+          const i = (y * width + x) * 4;
+          const luma = 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
+          if (luma < inkThresh) dark += 1;
+          count += 1;
+        }
+      }
+      if (count === 0) continue;
+      const ratio = dark / count;
+      if (ratio >= MIN_TEXT_CELL_DARK && ratio <= MAX_TEXT_CELL_DARK) {
+        inkCells += 1;
+        const mx = cx + cellPx / 2;
+        const my = cy + cellPx / 2;
+        if (pxBoxes.some((b) => mx >= b.x1 && mx <= b.x2 && my >= b.y1 && my <= b.y2)) {
+          coveredCells += 1;
+        }
+      }
+    }
+  }
+  return {
+    inkCells,
+    coveredCells,
+    coverage: inkCells > 0 ? coveredCells / inkCells : 1,
+  };
+}
+
+/**
+ * True when an invisible (`3 Tr`) OCR layer over a scan image covers too little of the page's
+ * printed text ink to be trusted (forcing full-page OCR instead). Good full invisible layers and
+ * genuinely sparse cover pages whose ink IS covered return `false`.
+ */
+export function isSparseInvisibleOcrLayer(stats: InvisibleLayerCoverage): boolean {
+  return stats.inkCells >= MIN_SPARSE_INK_CELLS && stats.coverage < MIN_INVISIBLE_INK_COVERAGE;
+}
+
+/**
+ * Fast text-only pre-check for `sampleTextLayer`: true when a scan's invisible Devanagari layer
+ * carries too few horizontal words to cover a normal page. Actual conversion still runs the exact
+ * pixel-ink check in {@link isSparseInvisibleOcrLayer}.
+ */
+export function isSparseInvisibleDevanagariSample(text: string, horizontalWords: number): boolean {
+  return hasDevanagari(text) && horizontalWords <= MAX_SPARSE_SAMPLE_WORDS;
 }

@@ -1,15 +1,27 @@
 import { detectAlignedTables } from './alignedTables';
 import { buildWordDocument, type WordDocumentOptions, type WordPage } from './pdfToWord';
-import { isEnglishOcrJunk, isInvisibleTextOverScanImage } from './invisibleOcrLayer';
+import {
+  isEnglishOcrJunk,
+  isInvisibleTextOverScanImage,
+  isPureScanImageLayout,
+  isSparseInvisibleDevanagariSample,
+} from './invisibleOcrLayer';
+import { isHorizontalTextTransform } from './pdfTextExtract';
 import { detectLegacyFonts, isConvertibleLegacyFont } from './legacyFontDetector';
 import { detectTextLines, ocrPoolSize, readAreas } from './ocr';
 import { mayShowText, type PtBox } from './pdfImageRects';
 import { getPageCount, getPageSize, renderPage, renderPageCanvas, setPdfBytes } from './pdfToImages';
 import type { Ruling } from './pdfRulings';
 import { rulingsFromImage } from './rasterRulings';
+import {
+  filterScanPictures,
+  mapPageBoxToUpright,
+  rotateCanvas,
+  type OcrRotation,
+} from './rotatedScanOcr';
 import { detectRunningHeadersFooters } from './runningHeaders';
 import { missingGlyphPagesOf, sharedPdfDocument } from './sharedPdfDocument';
-import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { OPS, Util } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { detectTables, type DetectedTable } from './tableDetect';
 import { pageBlocks, type WordPicture } from './wordLayout';
 import type { OcrLine, PageState } from '../state/editStore';
@@ -151,20 +163,42 @@ export async function convertPdfToWord(
     });
     // Without OCR, Hindi the PDF does not map to Unicode is missing letters: list the page.
     if (options.ocr === 'off' && lines.some((line) => line.source === 'embedded-degraded')) unread.add(pageIndex);
-    const pictures = await cutPictures(pageIndex, pictureBoxes);
+    // Only a scanned page's own image is dropped; a designed page keeps its photos.
+    const keptPictureBoxes =
+      pictureBoxes.length > 0 && (await isScannedPage(bytes, pageIndex))
+        ? filterScanPictures(pictureBoxes, lines, page)
+        : pictureBoxes;
+    const pictures = await cutPictures(pageIndex, keptPictureBoxes);
+    const rotation: OcrRotation | undefined =
+      lines.length > 0 && lines.every((line) => line.rotation !== undefined && line.rotation === lines[0].rotation)
+        ? lines[0].rotation
+        : undefined;
+    const layoutWidthPt = rotation ? page.heightPt : page.widthPt;
+    const layoutHeightPt = rotation ? page.widthPt : page.heightPt;
     let tables = detectTables(rulings);
-    let pageLines = lines;
+    let pageLines = rotation
+      ? lines.map((line) => ({
+          ...line,
+          ...mapPageBoxToUpright(line, page.widthPt, page.heightPt, rotation),
+        }))
+      : lines;
     // A scan has no drawn lines to read: find its tables in the page image and read each cell.
-    if (tables.length === 0 && lines.length > 0 && lines.every((line) => line.source === 'ocr')) {
-      const scanned = await scannedTables(pageIndex);
+    if (tables.length === 0 && pageLines.length > 0 && pageLines.every((line) => line.source === 'ocr')) {
+      const scanned = await scannedTables(pageIndex, rotation);
       if (scanned.length > 0) {
         tables = scanned;
-        pageLines = await withCellText(pageIndex, lines, scanned);
+        pageLines = await withCellText(pageIndex, pageLines, scanned, rotation);
       }
     }
     // Tables without drawn lines, found from how their text lines up.
     tables = [...tables, ...detectAlignedTables(pageLines, tables)].sort((a, b) => a.yPt - b.yPt);
-    return { widthPt: page.widthPt, heightPt: page.heightPt, lines: pageLines, tables, pictures };
+    return {
+      widthPt: layoutWidthPt,
+      heightPt: layoutHeightPt,
+      lines: pageLines,
+      tables,
+      pictures: rotation ? [] : pictures,
+    };
   };
   const lanes = Math.max(1, Math.min(total, ocrPoolSize()));
   await Promise.all(
@@ -271,9 +305,17 @@ const SCAN_RULING_PX_PER_PT = 2;
 /** How far inside its borders a cell is read, in pt, so border pixels are not read as text. */
 const CELL_INSET_PT = 3;
 
+/** Whether a page's images are a scan (see `isPureScanImageLayout`). */
+async function isScannedPage(bytes: Uint8Array, pageIndex: number): Promise<boolean> {
+  const page = await (await sharedPdfDocument(bytes)).getPage(pageIndex + 1);
+  const operators = await page.getOperatorList();
+  return isPureScanImageLayout(operators.fnArray, operators.argsArray, page.getViewport({ scale: 1 }), OPS);
+}
+
 /** Ruled tables found in the page image (for scans). */
-async function scannedTables(pageIndex: number): Promise<DetectedTable[]> {
-  const canvas = await renderPageCanvas(pageIndex, SCAN_RULING_PX_PER_PT);
+async function scannedTables(pageIndex: number, rotation?: OcrRotation): Promise<DetectedTable[]> {
+  const rendered = await renderPageCanvas(pageIndex, SCAN_RULING_PX_PER_PT);
+  const canvas = rotation ? rotateCanvas(rendered, rotation) : rendered;
   const context = canvas.getContext('2d');
   if (!context) return [];
   const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
@@ -284,7 +326,12 @@ async function scannedTables(pageIndex: number): Promise<DetectedTable[]> {
  * The page's lines with every line inside a table replaced by its cell's own reading: full-page
  * OCR runs a table row across its cells, while each cell read alone keeps its text in place.
  */
-async function withCellText(pageIndex: number, lines: readonly OcrLine[], tables: readonly DetectedTable[]): Promise<OcrLine[]> {
+async function withCellText(
+  pageIndex: number,
+  lines: readonly OcrLine[],
+  tables: readonly DetectedTable[],
+  rotation?: OcrRotation,
+): Promise<OcrLine[]> {
   const cells = tables.flatMap((table) => table.cells);
   const inside = (line: OcrLine) => {
     const x = line.xPt + line.wPt / 2;
@@ -297,7 +344,7 @@ async function withCellText(pageIndex: number, lines: readonly OcrLine[], tables
     wPt: Math.max(1, cell.wPt - 2 * CELL_INSET_PT),
     hPt: Math.max(1, cell.hPt - 2 * CELL_INSET_PT),
   }));
-  const texts = await readAreas(pageIndex, areas);
+  const texts = await readAreas(pageIndex, areas, rotation);
   const cellLines: OcrLine[] = [];
   areas.forEach((area, i) => {
     const text = texts[i]?.trim();
@@ -341,9 +388,20 @@ export async function sampleTextLayer(bytes: Uint8Array, samples = 12): Promise<
       if (mayShowText((await page.getOperatorList()).fnArray, OPS)) withoutText += 1;
     } else {
       const text = content.items.map((item) => ('str' in item ? item.str : '')).join(' ');
-      if (isEnglishOcrJunk(text)) {
+      const viewport = page.getViewport({ scale: 1 });
+      let suspectInvisible = isEnglishOcrJunk(text);
+      if (!suspectInvisible) {
+        let horizontalWords = 0;
+        for (const item of content.items) {
+          if (!('str' in item) || !/\S/u.test(item.str)) continue;
+          if (!isHorizontalTextTransform(Util.transform(viewport.transform, item.transform))) continue;
+          horizontalWords += item.str.trim().split(/\s+/u).length;
+        }
+        suspectInvisible = isSparseInvisibleDevanagariSample(text, horizontalWords);
+      }
+      if (suspectInvisible) {
         const operators = await page.getOperatorList();
-        if (isInvisibleTextOverScanImage(operators.fnArray, operators.argsArray, page.getViewport({ scale: 1 }), OPS)) {
+        if (isInvisibleTextOverScanImage(operators.fnArray, operators.argsArray, viewport, OPS)) {
           withoutText += 1;
         }
       }

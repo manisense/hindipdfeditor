@@ -11,7 +11,11 @@ import { drawingOrderFontsOf, repairedFontsOf, sharedPdfDocument } from './share
 import { glyphPlaceholder, hasGlyphPlaceholder, isGlyphPlaceholder, repairText, type GlyphReading } from './glyphRepair';
 import { applyActualText, drawnGlyphs, markedContentStarts, type ActualTextResult } from './pdfActualText';
 import { imageRectsFromOperators, pictureBoxes, textImageRows, type PtBox } from './pdfImageRects';
-import { isJunkInvisibleOcrPage } from './invisibleOcrLayer';
+import {
+  isInvisibleTextOverScanImage,
+  isJunkInvisibleOcrPage,
+  isPureScanImageLayout,
+} from './invisibleOcrLayer';
 import { pageContents } from './pdfPageContents';
 import { rulingsFromOperators, type Ruling } from './pdfRulings';
 import { strokeEmPerItem, strokeRunsFromOperators } from './textStroke';
@@ -186,6 +190,8 @@ export async function extractEmbeddedTextLines(
     textImageRows?: PtBox[];
     /** Filled with the page's pictures (see `pictureBoxes`), in editor space (pt). */
     pictures?: PtBox[];
+    /** Set to true when every drawn text glyph on the page is invisible (`3 Tr`) over a scan image. */
+    invisibleOverScan?: { value: boolean };
   } = {},
 ): Promise<OcrLine[]> {
   const doc = await sharedPdfDocument(pdfBytes);
@@ -201,6 +207,12 @@ export async function extractEmbeddedTextLines(
     const rawPageText = textContent.items.map((item) => ('str' in item ? item.str : '')).join(' ');
     if (isJunkInvisibleOcrPage(operators.fnArray, operators.argsArray, rawPageText, viewport, OPS)) {
       return [];
+    }
+    if (
+      options.invisibleOverScan &&
+      isInvisibleTextOverScanImage(operators.fnArray, operators.argsArray, viewport, OPS)
+    ) {
+      options.invisibleOverScan.value = true;
     }
     const fontNameOf = (fontName: string): string | undefined => {
       try {
@@ -391,7 +403,9 @@ export async function extractEmbeddedTextLines(
           })
         : [];
     options.pictures?.push(...pictureBoxes(images, { widthPt: viewport.width, heightPt: viewport.height }));
-    if (options.readTextImages || options.textImageRows) {
+    const isPureFullPageScan =
+      runs.length === 0 && isPureScanImageLayout(operators.fnArray, operators.argsArray, viewport, OPS);
+    if (!isPureFullPageScan && (options.readTextImages || options.textImageRows)) {
       const walls = rulings.filter((r) => !r.horizontal).map((r) => ({ x: r.at, y1: r.from, y2: r.to }));
       const rows = textImageRows(images, runs, walls);
       options.textImageRows?.push(...rows);

@@ -17,6 +17,19 @@
 - KrutiDev `£` (ि with a reph) was left unread (विनि£दष्ट); it now reads like `f` + letter + `Z` (विनिर्दिष्ट).
 - A legacy font family judged from its text in one style now covers its sibling styles on the page, which may hold too few words to judge (an Income Tax form in Shiva-Medium whose Shiva-Medium-Italic notes came out as `nsf[k`, `;FkkfLFkfr`: now देखिए, यथास्थिति). Unrelated families are not affected; Shivaji stays a blocked font.
 
+## Sparse invisible Devanagari OCR layers, 28 November 2026
+
+### Fixed
+- Scanned pages whose invisible (`3 Tr`) Devanagari OCR layer covers less than 35 % of the page's printed text-density ink cells (e.g. `corpus/c7.pdf`, which previously yielded only 29 words across 4 full pages) now fall back to full-page Hindi+English OCR in both the editor and PDF to Word, while good full invisible Devanagari layers (`corpus/c5.pdf` p1, `full-invisible-devanagari-fixture.pdf`) and sparse cover pages whose ink is covered are kept without unnecessary OCR (web ADR 0024 amendment).
+
+## Rotated scanned pages and scan-page PDF-to-Word fixes, 28 November 2026
+
+### Fixed
+- A page counts as a scan only when its images are the scan itself (one image covering most of the page, or full-width bands of one) plus tiny extras such as a scanner logo. Only then are its small images skipped as text and its scan image dropped as a Word picture; a designed cover made of a background and several photos keeps its pictures. Without this, the CEN 08/2024 cover photos came out as about 160 junk words.
+- Edit PDF does not offer sideways lines for editing: a replacement is drawn upright and would come out across the sideways text. The page says its text is sideways and to turn it in Pages; a turned page is read again upright. PDF to Word uses the sideways reading.
+- Scanned pages whose raster image holds text rotated 90° or 270° inside a `/Rotate 0` page now retry OCR at 90° and 270° clockwise when 0° OCR yields no or almost no confident lines on a non-blank page, mapping recognized boxes back to the page's own coordinates for the editor and laying out upright paragraphs and tables in PDF to Word. Normal upright scans keep their 0° pass with zero extra OCR calls (web ADR 0025).
+- Pure full-page scans carrying a small line-height scanner footer logo (e.g. `25_dist_ghazipur.pdf`, `"Scanned with OKEN Scanner"`) no longer trigger `readTextImages` in `extractEmbeddedTextLines` and skip full-page OCR; and scan images covering 50–84% of an OCR'd page (e.g. `n12_dmrc_act.pdf`) are no longer pasted as Word picture anchors that swallowed the page's OCR lines.
+
 ## Gazette of India: dates and numbers kept from the PDF, 28 November 2026
 
 ### Fixed

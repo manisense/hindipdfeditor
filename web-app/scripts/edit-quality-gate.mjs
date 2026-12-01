@@ -1310,6 +1310,130 @@ async function invisibleEnglishOcrCase(browser) {
   }
 }
 
+// A scanned Hindi notice whose raster image is rotated 90° CCW inside a portrait page (/Rotate 0):
+// both PDF to Word and the editor must detect the sideways orientation, read it upright, map
+// editor highlight boxes back onto the rotated ink, and lay out upright paragraphs in Word.
+async function rotatedScanCase(browser) {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const { unzipSync, strFromU8 } = require(path.join(editorModules, "fflate"));
+  const { readOutput, score } = await import(path.join(here, "../benchmark/score.mjs"));
+  const pdfPath = path.join(fixtures, "rotated-scanned-fixture.pdf");
+  const truthText = fs.readFileSync(path.join(here, "../benchmark/ground-truth.txt"), "utf8");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-"));
+  const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  try {
+    // 1. PDF to Word
+    await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+    await page.locator("input[type=file]").first().setInputFiles(pdfPath);
+    await page.locator(".utility-tool__note", { hasText: /1 of 1 pages look scanned/ }).waitFor({ timeout: 15000 });
+    const download = page.waitForEvent("download", { timeout: 180000 });
+    await page.getByRole("button", { name: /Convert & download Word/ }).click();
+    const docx = path.join(dir, "rotated.docx");
+    fs.copyFileSync(await (await download).path(), docx);
+    const bodyText = await readOutput(docx);
+    const wordScore = score(bodyText, truthText);
+    assert.ok(
+      wordScore.recall >= 0.85,
+      `expected >=85% Hindi recall on rotated-scanned-fixture.pdf, got ${wordScore.correct}/${wordScore.total} (${(wordScore.recall * 100).toFixed(1)}%)`,
+    );
+    const xml = strFromU8(unzipSync(new Uint8Array(fs.readFileSync(docx)))["word/document.xml"]);
+    const fontHalfPts = [...xml.matchAll(/<w:sz w:val="(\d+)"/g)].map((m) => Number(m[1]));
+    const maxFontPt = fontHalfPts.length ? Math.max(...fontHalfPts) / 2 : 0;
+    assert.ok(maxFontPt > 0 && maxFontPt <= 40, `expected upright font sizes in Word (<=40pt), got max ${maxFontPt}pt`);
+
+    // 2. Editor: sideways lines are not offered for editing (a replacement would be drawn
+    // upright across them); the page says to turn it, and once turned it reads upright.
+    await page.goto(baseUrl + "/tools/edit-hindi-pdf/" + (planB ? "?planB=1" : ""), { waitUntil: "networkidle" });
+    await page.locator("input[type=file]").setInputFiles(pdfPath);
+    await page.getByText("This page's text is sideways").waitFor({ timeout: 180000 });
+    const sidewaysBoxes = await page.locator(".ocr-highlight-layer__box").count();
+    assert.equal(sidewaysBoxes, 0, "no editable boxes while the page is sideways");
+    await page.getByRole("button", { name: "Pages", exact: true }).click();
+    await page.getByRole("button", { name: "Turn page 1 clockwise" }).click();
+    await page.getByRole("button", { name: "Pages", exact: true }).click();
+    await page.getByText("Edit text — click a highlighted line").waitFor({ timeout: 180000 });
+    const boxes = page.locator(".ocr-highlight-layer__box");
+    await boxes.first().waitFor({ timeout: 180000 });
+    const count = await boxes.count();
+    let hindiBoxes = 0;
+    let wideBoxes = 0;
+    for (let i = 0; i < count; i += 1) {
+      const title = (await boxes.nth(i).getAttribute("title")) ?? "";
+      if (/[\u0900-\u097F]/u.test(title)) hindiBoxes += 1;
+      const b = await boxes.nth(i).boundingBox();
+      if (b && b.width > b.height) wideBoxes += 1;
+    }
+    assert.ok(hindiBoxes >= 10, `expected >=10 Hindi lines after turning the page, got ${hindiBoxes}`);
+    assert.ok(wideBoxes >= Math.floor(count * 0.8), `expected upright boxes after turning, got ${wideBoxes}/${count}`);
+    console.log(
+      `ROTATED_SCAN_OK wordRecall=${wordScore.correct}/${wordScore.total} (${(wordScore.recall * 100).toFixed(1)}%), maxFont=${maxFontPt}pt, sideways notice with 0 boxes; after turning ${count} lines (hindi=${hindiBoxes}, upright=${wideBoxes})`,
+    );
+  } finally {
+    await page.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// Sparse invisible (3 Tr) Devanagari layer over a full scan must fall back to OCR, while a full,
+// accurate invisible Devanagari layer over the same scan must be kept without full-page OCR.
+async function sparseInvisibleDevanagariCase(browser) {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const { readOutput, score } = await import(path.join(here, "../benchmark/score.mjs"));
+  const sparsePath = path.join(fixtures, "sparse-invisible-devanagari-fixture.pdf");
+  const fullPath = path.join(fixtures, "full-invisible-devanagari-fixture.pdf");
+  const truthText = fs.readFileSync(path.join(here, "../benchmark/ground-truth.txt"), "utf8");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-"));
+  const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  try {
+    // 1. Sparse invisible Devanagari -> PDF to Word runs OCR and recovers the notice
+    await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+    await page.locator("input[type=file]").first().setInputFiles(sparsePath);
+    await page.locator(".utility-tool__note", { hasText: /1 of 1 pages look scanned/ }).waitFor({ timeout: 15000 });
+    const sparseDownload = page.waitForEvent("download", { timeout: 180000 });
+    await page.getByRole("button", { name: /Convert & download Word/ }).click();
+    const sparseDocx = path.join(dir, "sparse.docx");
+    fs.copyFileSync(await (await sparseDownload).path(), sparseDocx);
+    const sparseText = await readOutput(sparseDocx);
+    const sparseScore = score(sparseText, truthText);
+    assert.ok(
+      sparseScore.recall >= 0.9,
+      `expected >=90% Hindi recall after rejecting sparse invisible Devanagari layer, got ${sparseScore.correct}/${sparseScore.total} (${(sparseScore.recall * 100).toFixed(1)}%)`,
+    );
+
+    // 2. Sparse invisible Devanagari -> Editor also rejects the 2-line layer and finds full lines
+    await openPdf(page, sparsePath, 0);
+    const editorBoxes = await page.locator(".ocr-highlight-layer__box").count();
+    assert.ok(editorBoxes >= 12, `expected >=12 lines in editor after rejecting 2-line sparse layer, got ${editorBoxes}`);
+
+    // 3. Full invisible Devanagari -> PDF to Word keeps the layer (not marked scanned) and gets 100%
+    await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+    await page.locator("input[type=file]").first().setInputFiles(fullPath);
+    await page.getByRole("button", { name: /Convert & download Word/ }).waitFor({ timeout: 15000 });
+    const scannedNoteCount = await page.locator(".utility-tool__note", { hasText: /pages look scanned/ }).count();
+    assert.equal(scannedNoteCount, 0, "full invisible Devanagari layer must not be flagged as scanned");
+    const fullDownload = page.waitForEvent("download", { timeout: 180000 });
+    await page.getByRole("button", { name: /Convert & download Word/ }).click();
+    const fullDocx = path.join(dir, "full.docx");
+    fs.copyFileSync(await (await fullDownload).path(), fullDocx);
+    const fullText = await readOutput(fullDocx);
+    const fullScore = score(fullText, truthText);
+    assert.equal(
+      fullScore.correct,
+      fullScore.total,
+      `expected 100% recall keeping full invisible Devanagari layer, got ${fullScore.correct}/${fullScore.total}`,
+    );
+
+    console.log(
+      `SPARSE_INVISIBLE_DEVANAGARI_OK sparseRecall=${sparseScore.correct}/${sparseScore.total} (${(sparseScore.recall * 100).toFixed(1)}%), editorBoxes=${editorBoxes}; fullKeptRecall=${fullScore.correct}/${fullScore.total} (100.0%)`,
+    );
+  } finally {
+    await page.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function convertersCase(browser) {
   const fs = await import("node:fs");
   const os = await import("node:os");
@@ -1959,6 +2083,8 @@ try {
   if (wanted("wordPictureCase")) await wordPictureCase(browser);
   if (wanted("scanTableCase")) await scanTableCase(browser);
   if (wanted("invisibleEnglishOcrCase")) await invisibleEnglishOcrCase(browser);
+  if (wanted("rotatedScanCase")) await rotatedScanCase(browser);
+  if (wanted("sparseInvisibleDevanagariCase")) await sparseInvisibleDevanagariCase(browser);
   if (wanted("fillFormCase")) await fillFormCase(browser);
   if ((planB && !only) || only?.includes("planBDevanagariCase")) await planBDevanagariCase(browser);
   if ((planB && !only) || only?.includes("planBOwnFontCase")) await planBOwnFontCase(browser);

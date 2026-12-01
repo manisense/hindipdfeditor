@@ -71,3 +71,17 @@ describe('editStore history', () => {
     expect(() => store.getState().updateImageEdit(0, 'nope', { xPt: 1 })).toThrow();
   });
 });
+
+describe('sideways text', () => {
+  it('keeps lines read from a sideways scan out of editing and marks the page', () => {
+    const store = createEditStore(() => 'id');
+    store.getState().loadDocument(doc());
+    store.getState().setOcrLines(1, [{ ...line('side'), rotation: 90 }, line('upright')]);
+    const page = store.getState().document!.pages[1];
+    expect(page.ocrLines.map((l) => l.id)).toEqual(['upright']);
+    expect(page.sidewaysText).toBe(true);
+
+    store.getState().setOcrLines(1, [line('after-turn')]);
+    expect(store.getState().document!.pages[1].sidewaysText).toBeUndefined();
+  });
+});

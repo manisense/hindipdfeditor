@@ -31,3 +31,20 @@ Add a conservative, deterministic per-page detector in `web-app/editor/src/lib/i
 - Unit tests (`invisibleOcrLayer.test.ts`): real English OCR kept (including `16_uk_ucc` p2 text with OCR typos and English invoices), all 6 corpus junk patterns rejected, Devanagari layers untouched, short/numeric pages kept conservatively, `sampleTextLayer` and `extractEmbeddedTextLines` verified on `invisible-english-ocr-fixture.pdf`, synthetic English scan with `3 Tr` OCR, `notice-digital.pdf`, and `notice-scanned.pdf`.
 - Edit-quality gate (`invisibleEnglishOcrCase` in default gate): `invisible-english-ocr-fixture.pdf` (built from `notice-scanned.pdf` + `3 Tr` Helvetica junk via `web-app/scripts/make-invisible-ocr-fixture.mjs`) went from 0/144 Hindi words (0.0 % recall) to 143/144 (99.3 % recall) in PDF to Word, with UI scan note `"About 1 of 1 pages look scanned."`.
 - Corpus (page 1 PDF to Word, files outside git): `03_uppsc_cal` 0 → 202 Hindi words, `11_rj_doit` 0 → 296, `19_hr_1` 0 → 37, `22_cg_mahatari` 0 → 173, `28_dist_gbnagar` 0 → 133, `16_uk_ucc` p1 0 → 146; `16_uk_ucc` p2 (real English OCR) kept unchanged; `notice-digital.pdf` (144/144) and `notice-scanned.pdf` (143/144) unchanged.
+
+## Amendment (28 November 2026): Sparse invisible Devanagari OCR layers
+
+### Context
+The corpus re-check (`docs/corpus-recheck-2026-11-28.md`, Rank 6) identified scanned Hindi pages carrying an invisible (`3 Tr`) Devanagari OCR layer whose extracted text covers only a tiny fraction of the page (`corpus/c7.pdf`: 29 words across 4 full pages, where slightly deskewed `GlyphLessFont` runs were dropped to leave 2–19 horizontal runs per page). Because the remaining words were valid Devanagari, `isEnglishOcrJunk` returned `false` and `verifyEmbeddedDevanagari` trusted those few lines without reading the rest of the scan.
+
+### Decision
+Extend `web-app/editor/src/lib/invisibleOcrLayer.ts` with a deterministic pixel-ink coverage measure run **only** on pages where `isInvisibleTextOverScanImage` is `true` (zero cost on digital PDFs):
+
+1. **Ink-cell coverage (`measureInvisibleLayerCoverage`):** Renders the page at 1 px/pt, estimates paper luminance (85th percentile), divides the inner 96 % of the page into `8 × 8 pt` cells, and counts text-density cells (`4 %–85 %` dark pixels, excluding blank margins and solid black scanner borders or filled blocks). Computes `coverage = coveredCells / inkCells` against the extracted invisible line boxes (padded `±6 × ±5 pt`).
+2. **Threshold (`isSparseInvisibleOcrLayer`):** Flags the layer as sparse only when `inkCells >= 60` (protecting genuinely sparse cover pages whose ink is covered) and `coverage < 0.35`. When flagged, `readPageLines` (`ocr.ts`) discards the sparse invisible layer and falls back to full-page OCR for both the editor and PDF to Word. Full invisible Devanagari layers (`coverage >= 0.35`, e.g. `corpus/c5.pdf` p1 at 48.9 % and `full-invisible-devanagari-fixture.pdf` at 75.1 %) and good English layers (`16_uk_ucc.pdf` p2 at 99.5 %) are kept.
+3. **Fast pre-scan (`sampleTextLayer`):** Flags invisible-over-scan Devanagari pages with `<= 24` horizontal words (`isSparseInvisibleDevanagariSample`) so scan counts and time estimates warn the user before conversion; actual conversion always uses the pixel-ink measure.
+
+### Evidence
+- Unit tests (`invisibleOcrLayer.test.ts`): synthetic sparse vs full pages, 1-line cover page kept, solid black banner ignored, `sparse-invisible-devanagari-fixture.pdf` (3.8 % coverage) vs `full-invisible-devanagari-fixture.pdf` (75.1 % coverage).
+- Edit-quality gate (`sparseInvisibleDevanagariCase`): `sparse-invisible-devanagari-fixture.pdf` ignored and read with OCR (recovering ≥ 90 % of `ground-truth.txt` in Word and ≥ 12 lines in the editor); `full-invisible-devanagari-fixture.pdf` kept as-is (144/144 = 100 % recall, not counted as scanned).
+

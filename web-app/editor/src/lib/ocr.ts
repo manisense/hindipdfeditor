@@ -59,8 +59,21 @@ import {
   repairText,
   spacedLike,
 } from "./glyphRepair";
+import {
+  isSparseInvisibleOcrLayer,
+  measureInvisibleLayerCoverage,
+} from "./invisibleOcrLayer";
 import { getPdfBytes, renderPageCanvas, renderRegion } from "./pdfToImages";
 import type { RecognizedLine } from "./recognizedLine";
+import {
+  hasPageInk,
+  isBetterOrientation,
+  mapRotatedLinesToPage,
+  rotateCanvas,
+  scoreOcrReading,
+  shouldTryRotatedOcr,
+  type OcrRotation,
+} from "./rotatedScanOcr";
 import type { OcrLine, PageState } from "../state/editStore";
 
 /**
@@ -293,7 +306,11 @@ function tesseractPageToRecognized(
   return lines;
 }
 
-function toOcrLines(lines: RecognizedLine[], page: PageState): OcrLine[] {
+function toOcrLines(
+  lines: RecognizedLine[],
+  page: PageState,
+  rotation?: OcrRotation,
+): OcrLine[] {
   return lines
     .slice()
     .sort((a, b) => a.y - b.y || a.x - b.x)
@@ -321,6 +338,7 @@ function toOcrLines(lines: RecognizedLine[], page: PageState): OcrLine[] {
         ...(line.baseline !== undefined
           ? { baselineYPt: imagePxToPt(0, line.baseline, page.imagePxWidth, page.widthPt).yPt }
           : {}),
+        ...(rotation !== undefined ? { rotation } : {}),
       };
     });
 }
@@ -650,8 +668,12 @@ export async function detectTextImageLines(page: PageState, lines: readonly OcrL
  * @param areas Areas, in pt (top-left origin), already inside any borders.
  * @returns Each area's text, or null when nothing readable was found.
  */
-export function readAreas(pageIndex: number, areas: ImageBox[]): Promise<(string | null)[]> {
-  return areas.length > 0 ? readImageRows(pageIndex, areas, true) : Promise.resolve([]);
+export function readAreas(
+  pageIndex: number,
+  areas: ImageBox[],
+  rotation?: OcrRotation,
+): Promise<(string | null)[]> {
+  return areas.length > 0 ? readImageRows(pageIndex, areas, true, rotation) : Promise.resolve([]);
 }
 
 /** Whether text has Devanagari letters or signs (not just Devanagari digits or dandas). */
@@ -677,8 +699,14 @@ const MIN_LATIN_TEXT_IMAGE_CONFIDENCE = 60;
  * @param rows Areas, in pt (top-left origin).
  * @returns Each row's text, or null when nothing readable was found.
  */
-async function readImageRows(pageIndex: number, rows: ImageBox[], bothLanguages = false): Promise<(string | null)[]> {
-  const pageCanvas = await renderPageCanvas(pageIndex, TEXT_IMAGE_PX_PER_PT);
+async function readImageRows(
+  pageIndex: number,
+  rows: ImageBox[],
+  bothLanguages = false,
+  rotation?: OcrRotation,
+): Promise<(string | null)[]> {
+  const renderedCanvas = await renderPageCanvas(pageIndex, TEXT_IMAGE_PX_PER_PT);
+  const pageCanvas = rotation ? rotateCanvas(renderedCanvas, rotation) : renderedCanvas;
   const { strips } = stackStrips(rows, { widthPx: pageCanvas.width, heightPx: pageCanvas.height }, TEXT_IMAGE_PX_PER_PT, 2);
   const crops = strips.map((strip) => {
     const margin = 12;
@@ -741,6 +769,100 @@ async function readImageRows(pageIndex: number, rows: ImageBox[], bothLanguages 
   );
 }
 
+async function loadImageCanvas(imageUri: string): Promise<HTMLCanvasElement> {
+  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error("Could not decode page image for orientation retry"));
+    el.src = imageUri;
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = image.naturalWidth || image.width;
+  canvas.height = image.naturalHeight || image.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D context unavailable");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(image, 0, 0);
+  return canvas;
+}
+
+/**
+ * Full-page scan OCR. Normal upright scans finish after the initial 0° Hindi + English pass with
+ * zero extra work. Only when 0° returns no lines or almost no confident words on a non-blank page
+ * do we retry at 90° and 270° clockwise, adopt the winning orientation if decisively stronger, and
+ * map its boxes back to the page's own coordinates.
+ */
+async function recognizeFullPage(imaged: PageState): Promise<OcrLine[]> {
+  const [devanagariLines, latinLines] = await Promise.all([
+    recognizeWithLanguage(imaged.backgroundImageUri, "hin"),
+    recognizeWithLanguage(imaged.backgroundImageUri, "eng"),
+  ]);
+  const uprightMerged = mergeOcrLines(devanagariLines, latinLines);
+  if (!shouldTryRotatedOcr(uprightMerged)) {
+    return toOcrLines(uprightMerged, imaged);
+  }
+
+  try {
+    const sourceCanvas = await loadImageCanvas(imaged.backgroundImageUri);
+    const ctx = sourceCanvas.getContext("2d");
+    if (!ctx) return toOcrLines(uprightMerged, imaged);
+    const { data } = ctx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
+    if (!hasPageInk(data, sourceCanvas.width, sourceCanvas.height)) {
+      return toOcrLines(uprightMerged, imaged);
+    }
+
+    const uri90 = rotateCanvas(sourceCanvas, 90).toDataURL("image/jpeg", 0.92);
+    const uri270 = rotateCanvas(sourceCanvas, 270).toDataURL("image/jpeg", 0.92);
+    const [hin90, hin270] = await Promise.all([
+      recognizeWithLanguage(uri90, "hin"),
+      recognizeWithLanguage(uri270, "hin"),
+    ]);
+
+    const score90 = scoreOcrReading(hin90);
+    const score270 = scoreOcrReading(hin270);
+    const bestHinAngle: OcrRotation = score90 >= score270 ? 90 : 270;
+    const bestHinLines = bestHinAngle === 90 ? hin90 : hin270;
+    const bestHinUri = bestHinAngle === 90 ? uri90 : uri270;
+
+    let winnerAngle: OcrRotation;
+    let winnerMerged: RecognizedLine[];
+    if (isBetterOrientation(bestHinLines, devanagariLines)) {
+      const engBest = await recognizeWithLanguage(bestHinUri, "eng");
+      winnerAngle = bestHinAngle;
+      winnerMerged = mergeOcrLines(bestHinLines, engBest);
+    } else {
+      // Pure-English rotated scans may score poorly in the Hindi model alone: check English on both.
+      const [eng90, eng270] = await Promise.all([
+        recognizeWithLanguage(uri90, "eng"),
+        recognizeWithLanguage(uri270, "eng"),
+      ]);
+      const merged90 = mergeOcrLines(hin90, eng90);
+      const merged270 = mergeOcrLines(hin270, eng270);
+      if (scoreOcrReading(merged90) >= scoreOcrReading(merged270)) {
+        winnerAngle = 90;
+        winnerMerged = merged90;
+      } else {
+        winnerAngle = 270;
+        winnerMerged = merged270;
+      }
+    }
+
+    if (isBetterOrientation(winnerMerged, uprightMerged)) {
+      const mapped = mapRotatedLinesToPage(
+        winnerMerged,
+        imaged.imagePxWidth,
+        imaged.imagePxHeight,
+        winnerAngle,
+      );
+      return toOcrLines(mapped, imaged, winnerAngle);
+    }
+  } catch (error) {
+    console.warn("Rotated scan OCR retry failed; keeping 0° result", error);
+  }
+  return toOcrLines(uprightMerged, imaged);
+}
+
 async function readPageLines(
   page: PageState,
   options: PageReadOptions | undefined,
@@ -752,14 +874,38 @@ async function readPageLines(
   if (!options?.forceOcr && pdfBytes) {
     try {
       const textByFont = new Map<string, string>();
+      const invisibleOverScan = { value: false };
       const embedded = await extractEmbeddedTextLines(pdfBytes, page.pageIndex, {
         convertLegacy: options?.convertLegacy,
         devanagariTextByFont: textByFont,
         readTextImages: options?.readTextImages && options.ocr !== "off" ? (rows) => readImageRows(page.pageIndex, rows) : undefined,
         rulings: options?.rulings,
         pictures: options?.pictures,
+        invisibleOverScan,
       });
-      if (embedded.length > 0) {
+      // A scan whose invisible (3 Tr) OCR layer covers only a small fraction of the page's ink
+      // must be read with OCR instead of trusting the partial layer. Full invisible layers stay.
+      let sparseInvisible = false;
+      if (embedded.length > 0 && invisibleOverScan.value && options?.ocr !== "off") {
+        try {
+          const coverageCanvas = await renderPageCanvas(page.pageIndex, 1);
+          const ctx = coverageCanvas.getContext("2d");
+          if (ctx) {
+            const { data } = ctx.getImageData(0, 0, coverageCanvas.width, coverageCanvas.height);
+            const stats = measureInvisibleLayerCoverage(
+              data,
+              coverageCanvas.width,
+              coverageCanvas.height,
+              1,
+              embedded,
+            );
+            sparseInvisible = isSparseInvisibleOcrLayer(stats);
+          }
+        } catch (error) {
+          console.warn("Invisible OCR layer coverage check failed; keeping embedded layer", error);
+        }
+      }
+      if (embedded.length > 0 && !sparseInvisible) {
         if (options?.ocr === "off") return embedded;
         // Fonts whose Devanagari already matched OCR on earlier pages are not checked again on
         // every page (see embeddedTextTrust.ts). KrutiDev conversions and pages with unmapped
@@ -807,11 +953,7 @@ async function readPageLines(
   if (pdfBytes && !options?.forceOcr && !(await pageMayShowText(pdfBytes, page.pageIndex))) return [];
   if (options?.allowPageOcr?.() === false) return [];
   const imaged = await withImage();
-  const [devanagariLines, latinLines] = await Promise.all([
-    recognizeWithLanguage(imaged.backgroundImageUri, "hin"),
-    recognizeWithLanguage(imaged.backgroundImageUri, "eng"),
-  ]);
-  return toOcrLines(mergeOcrLines(devanagariLines, latinLines), imaged);
+  return recognizeFullPage(imaged);
 }
 
 /** How one page is read (see {@link detectTextLines}). */

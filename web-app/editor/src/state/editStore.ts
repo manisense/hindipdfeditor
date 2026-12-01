@@ -90,6 +90,8 @@ export type OcrLine = {
   font?: FontHint;
   /** Read through a font whose text map was rebuilt from the font itself (web ADR 0022). */
   repaired?: true;
+  /** Clockwise degrees applied to the page image to read a sideways scan upright. */
+  rotation?: 90 | 270;
 };
 
 export type FontHint = {
@@ -119,6 +121,8 @@ export type PageState = {
   imagePxHeight: number;
   edits: Edit[];
   ocrLines: OcrLine[];
+  /** Text was found only sideways (a turned scan): the editor cannot replace it in place. */
+  sidewaysText?: true;
 };
 
 export type DocumentState = {
@@ -311,7 +315,15 @@ export function createEditStore(generateId: () => string = () => crypto.randomUU
       set({
         document: {
           ...document!,
-          pages: document!.pages.map((p, i) => (i === page ? { ...p, ocrLines: lines } : p)),
+          pages: document!.pages.map((p, i) => {
+            if (i !== page) return p;
+            // Replacements are drawn upright, so a sideways line would come out across it.
+            const upright = lines.filter((line) => line.rotation === undefined);
+            const next: PageState = { ...p, ocrLines: upright };
+            if (upright.length < lines.length) next.sidewaysText = true;
+            else delete next.sidewaysText;
+            return next;
+          }),
         },
       });
     },
