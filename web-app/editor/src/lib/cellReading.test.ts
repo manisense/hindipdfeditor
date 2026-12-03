@@ -1,6 +1,6 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { cleanCellReading } from './cellReading';
+import { cleanCellReading, mergeCellReadings } from './cellReading';
 
 it('drops unsure speckle words at the ends of a cell', () => {
   expect(cleanCellReading([
@@ -19,4 +19,28 @@ it('keeps sure short words and words in the middle', () => {
 it('returns null for a cell of speckle only', () => {
   expect(cleanCellReading([{ text: '०', confidence: 12 }, { text: ',', confidence: 50 }])).toBeNull();
   expect(cleanCellReading([])).toBeNull();
+});
+
+describe('mergeCellReadings', () => {
+  const known = new Set(['शनिवार', 'सोमवार', 'मंगलवार', 'परीक्षा']);
+  const isKnown = (word: string) => known.has(word);
+
+  it('takes numbers from the English reading and known Hindi words from the Hindi one', () => {
+    // A 100 dpi scan of a UPPSC exam calendar: Hindi drops the Latin "1", English makes the day junk.
+    expect(mergeCellReadings('4.03.2026 (शनिवार)', '14.03.2026 (2fFaw)', 'eng', isKnown)).toBe('14.03.2026 (शनिवार)');
+    expect(mergeCellReadings('30.03.2026 (सोमवार)', '30.03.2026 (THAR)', 'eng', isKnown)).toBe('30.03.2026 (सोमवार)');
+  });
+
+  it('keeps the winning reading for words neither model is sure of', () => {
+    expect(mergeCellReadings('परीक्षा एबीसी', 'Pariksha ABC', 'eng', isKnown)).toBe('परीक्षा ABC');
+    expect(mergeCellReadings('परीक्षा एबीसी', 'Pariksha ABC', 'hin', isKnown)).toBe('परीक्षा एबीसी');
+  });
+
+  it('keeps a real English cell English', () => {
+    expect(mergeCellReadings('लेवल 1', 'Level 1', 'eng', isKnown)).toBe('Level 1');
+  });
+
+  it('gives up when the readings split into different words', () => {
+    expect(mergeCellReadings('14.03.2026 (शनिवार)', '14.03.2026 ( 2fFaw)', 'eng', isKnown)).toBeNull();
+  });
 });

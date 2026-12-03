@@ -31,3 +31,40 @@ export function cleanCellReading(words: readonly CellWord[]): { text: string; co
     confidence: kept.reduce((sum, word) => sum + word.confidence, 0) / kept.length,
   };
 }
+
+/** A number, date or time with its punctuation: 14.03.2026, (2), 10:00, 45/2001. */
+const NUMBER_WORD = /^[([]?\p{Nd}[\p{Nd}.,:/-]*[)\].,:;]?$/u;
+const HINDI_LETTER = /[ऀ-ॣॱ-ॿ]/u;
+
+/**
+ * One scanned table cell from both OCR models, word by word. The Hindi model drops or misreads
+ * Latin digits (14 → 4) and the English model turns Hindi words into junk (सोमवार → THAR), so a
+ * cell holding both — a date and its weekday — is read wrong by either alone. When both readings
+ * split into the same words: numbers come from the English reading, Hindi words the dictionary
+ * knows come from the Hindi reading, and any other word from the reading that won the cell.
+ *
+ * @param hindi The Hindi model's reading.
+ * @param english The English model's reading.
+ * @param winner Which reading the whole-cell choice picked.
+ * @param isKnown Whether a Hindi word (without punctuation) is in the dictionary.
+ * @returns The merged text, or null when the readings split differently.
+ */
+export function mergeCellReadings(
+  hindi: string,
+  english: string,
+  winner: 'hin' | 'eng',
+  isKnown: (word: string) => boolean,
+): string | null {
+  const hindiWords = hindi.trim().split(/\s+/u);
+  const englishWords = english.trim().split(/\s+/u);
+  if (hindiWords.length !== englishWords.length) return null;
+  return hindiWords
+    .map((h, i) => {
+      const e = englishWords[i];
+      if (NUMBER_WORD.test(e)) return e;
+      const core = h.replace(/^[^\p{L}\p{M}]+|[^\p{L}\p{M}]+$/gu, '');
+      if (HINDI_LETTER.test(core) && isKnown(core)) return h;
+      return winner === 'hin' ? h : e;
+    })
+    .join(' ');
+}

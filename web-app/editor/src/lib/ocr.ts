@@ -11,7 +11,7 @@ import {
   ptSizeToImagePx,
   ptToImagePx,
 } from "./coordinateMath";
-import { cleanCellReading } from "./cellReading";
+import { cleanCellReading, mergeCellReadings } from "./cellReading";
 import { eraseCellBorders } from "./rasterRulings";
 import { aiApiClient } from "./aiApiClient";
 import { warmLanguageData } from "./ocrLanguageData";
@@ -763,8 +763,18 @@ async function readImageRows(
       const [hindi, english] = await Promise.all([read("hin", crop), read("eng", crop)]);
       if (!english.text) return hindi.text || null;
       if (!hindi.text) return english.text;
-      if (hasDevanagariLetters(hindi.text) && hindi.confidence >= english.confidence - 10) return hindi.text;
-      return english.confidence >= hindi.confidence ? english.text : hindi.text;
+      const winner =
+        (hasDevanagariLetters(hindi.text) && hindi.confidence >= english.confidence - 10) ||
+        hindi.confidence > english.confidence
+          ? "hin"
+          : "eng";
+      // A date with its weekday needs both: digits from English, the Hindi word from Hindi.
+      if (hasDevanagariLetters(hindi.text)) {
+        const speller = await loadHindiSpeller().catch(() => null);
+        const merged = mergeCellReadings(hindi.text, english.text, winner, (word) => speller?.isKnown(word) ?? false);
+        if (merged) return merged;
+      }
+      return winner === "hin" ? hindi.text : english.text;
     }),
   );
 }
