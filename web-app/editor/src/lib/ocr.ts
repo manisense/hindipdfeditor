@@ -11,7 +11,7 @@ import {
   ptSizeToImagePx,
   ptToImagePx,
 } from "./coordinateMath";
-import { cleanCellReading } from "./cellReading";
+import { cleanCellReading, mergeCellReadings, tidyCellDates } from "./cellReading";
 import { eraseCellBorders } from "./rasterRulings";
 import { aiApiClient } from "./aiApiClient";
 import { warmLanguageData } from "./ocrLanguageData";
@@ -739,14 +739,16 @@ async function readImageRows(
       raw = cleaned?.text ?? "";
       confidence = cleaned?.confidence ?? 0;
     }
-    const text = trimOcrBorderNoise(raw.replace(/[\u200c\u200d]/gu, "").replace(/\s+/gu, " ")).normalize("NFC").trim();
+    const plain = trimOcrBorderNoise(raw.replace(/[\u200c\u200d]/gu, "").replace(/\s+/gu, " ")).normalize("NFC").trim();
+    const text = bothLanguages ? tidyCellDates(plain) : plain;
     // Image rows are small and their own context: full-page noise rules reject good readings of
     // them (a quoted word at 54 % confidence). Keep any reading with letters or digits.
     // Latin-only readings need more confidence: signatures and logos read as stray Latin letters.
     const minimum = hasDevanagariLetters(text) ? MIN_TEXT_IMAGE_CONFIDENCE : MIN_LATIN_TEXT_IMAGE_CONFIDENCE;
     const readable = /[\p{L}\p{N}]/u.test(text) && confidence >= minimum;
-    return { text: readable ? text : "", confidence };
+    return { text: readable ? text : "", raw: text, confidence };
   };
+  const speller = bothLanguages ? await loadHindiSpeller().catch(() => null) : null;
   return Promise.all(
     crops.map(async (crop) => {
       if (!bothLanguages) {
@@ -761,10 +763,23 @@ async function readImageRows(
       // Devanagari digit), and the English one cannot read Hindi. Hindi wins when it found
       // Devanagari letters and is about as sure; otherwise the surer reading wins.
       const [hindi, english] = await Promise.all([read("hin", crop), read("eng", crop)]);
+      const winner =
+        (hasDevanagariLetters(hindi.raw) && hindi.confidence >= english.confidence - 10) ||
+        hindi.confidence > english.confidence
+          ? "hin"
+          : "eng";
+      // A date with its weekday needs both models: digits from English, the Hindi word from Hindi.
+      // Each is unsure of the whole cell, so the readings are merged before the confidence cut; a
+      // merge made only of numbers and dictionary words stands on its own.
+      const merged =
+        hasDevanagariLetters(hindi.raw) && english.raw
+          ? mergeCellReadings(hindi.raw, english.raw, winner, (word) => speller?.isKnown(word) ?? false)
+          : null;
+      if (merged?.sure) return merged.text;
       if (!english.text) return hindi.text || null;
       if (!hindi.text) return english.text;
-      if (hasDevanagariLetters(hindi.text) && hindi.confidence >= english.confidence - 10) return hindi.text;
-      return english.confidence >= hindi.confidence ? english.text : hindi.text;
+      if (merged) return merged.text;
+      return winner === "hin" ? hindi.text : english.text;
     }),
   );
 }

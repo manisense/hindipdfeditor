@@ -83,3 +83,11 @@ Copies `web-app/benchmark/notice-scanned.pdf` (our scanned Hindi notice) and add
 ```bash
 node web-app/scripts/make-invisible-ocr-fixture.mjs
 ```
+
+## scanned-calendar-fixture.pdf
+
+A Hindi exam calendar (a ruled table of exams with dates and their weekdays, like a UPPSC calendar), laid out and shaped by Chrome with the repo's Noto Sans Devanagari (digits fall back to a serif, as on many notices) and saved as a 150 dpi JPEG scan. Each date cell holds Latin digits and a Hindi word, which neither OCR model reads alone. Used by the web edit-quality gate (`scannedCalendarCase`) to check that scanned table cells are merged word by word from both models. Regenerate with:
+
+```bash
+NODE_PATH=<dir with playwright> node web-app/scripts/make-scanned-calendar-fixture.mjs
+```
