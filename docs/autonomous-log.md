@@ -2,6 +2,20 @@
 
 Running log of work done while the owner is away (from 27 November 2026). Newest at the top. Each entry: what, evidence, where it lives, what is left. Branches stay local unless stated.
 
+## 4 Dec 2026
+
+- **4 Dec: PR #144 merged and verified on production: the installed app works offline (brief item 11, web ADR 0026), and scanned cells keep serial numbers both OCR models agree on.**
+  - **Offline:** network first; the installed app keeps 319 files (about 16 MB) with per-file content hashes; after a deploy only changed files download again; website visitors keep nothing.
+  - **Evidence on hindipdfeditor.com:**
+    - `offlineAppCase`: 319 kept, 0 on a second launch; offline, Edit PDF exported the Devanagari fixture with no app file missing.
+    - `scannedCalendarCase`: 6/7 dates, 7/7 serial numbers (the "6" was dropped before).
+    - Smoke clean; RRB, CEN and both sample notices identical to the earlier production baseline.
+  - **Evidence on a local build:** full gate 30/30. A simulated deploy that changed one file downloaded exactly 1 file.
+  - **Gate fix:** the offline case's failed-request check now ignores analytics beacons (`/cdn-cgi/rum`, the tag gateway). They exist only on production and fail offline by design.
+  - **Left:**
+    - The owner's phone check: install, airplane mode, Edit PDF, export.
+    - On the 100 dpi calendar probe, one serial number is still missed (the two models read it differently).
+
 ## 3 Dec 2026
 
 - **3 Dec: not shipped: private-use glyphs in Hindi words (corpus rank 5a).** Tried marking a run for OCR checking when a private-use character touches Devanagari (Skia "Print to PDF" drops प्र/र्/क्ष that way). Unit cases passed, but the CEN 08/2024 regression check failed: after ADR 0022 font repair, that file's own font maps some glyphs to private use, dropping them was harmless (its Hindi was 100 %), and the rule sent a page to OCR, turning `rrb.help@csc.gov.in` and `0172-565-3333` into junk. Telling harmless repair-time private-use glyphs from lost letters needs the Prasar Bharati PDF (corpus `n16_prasar.pdf`, lost with an old scratchpad); ask the owner to re-supply it or re-download it.

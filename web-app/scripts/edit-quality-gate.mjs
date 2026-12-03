@@ -2118,8 +2118,11 @@ async function offlineAppCase(browser) {
   assert.equal(again.downloaded, 0, "a second launch downloads nothing: " + JSON.stringify(again));
 
   const failed = [];
+  // The app's own files and pages; analytics beacons (/cdn-cgi/rum, the tag gateway) may fail.
   page.on("requestfailed", (request) => {
-    if (new URL(request.url()).origin === new URL(baseUrl).origin) failed.push(request.url());
+    const url = new URL(request.url());
+    const own = request.isNavigationRequest() || /^\/(edit|assets)\//.test(url.pathname) || url.pathname === "/manifest.webmanifest";
+    if (url.origin === new URL(baseUrl).origin && own) failed.push(request.url());
   });
   await context.setOffline(true);
   await page.goto(baseUrl + "/?source=app", { waitUntil: "domcontentloaded" });
