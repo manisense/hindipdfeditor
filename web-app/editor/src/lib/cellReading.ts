@@ -34,6 +34,8 @@ export function cleanCellReading(words: readonly CellWord[]): { text: string; co
 
 /** A number, date or time with its punctuation: 14.03.2026, (2), 10:00, 45/2001. */
 const NUMBER_WORD = /^[([]?\p{Nd}[\p{Nd}.,:/-]*[)\].,:;]?$/u;
+/** Shortest dictionary word, in code points, that vouches for a merged cell. */
+const MIN_SURE_WORD_LENGTH = 3;
 const HINDI_LETTER = /[ऀ-ॣॱ-ॿ]/u;
 
 /**
@@ -47,24 +49,47 @@ const HINDI_LETTER = /[ऀ-ॣॱ-ॿ]/u;
  * @param english The English model's reading.
  * @param winner Which reading the whole-cell choice picked.
  * @param isKnown Whether a Hindi word (without punctuation) is in the dictionary.
- * @returns The merged text, or null when the readings split differently.
+ * @returns The merged text and whether it is `sure` (every word a number or a known Hindi word, at
+ *   least one such Hindi word), or null when the readings split differently.
  */
 export function mergeCellReadings(
   hindi: string,
   english: string,
   winner: 'hin' | 'eng',
   isKnown: (word: string) => boolean,
-): string | null {
+): { text: string; sure: boolean } | null {
   const hindiWords = hindi.trim().split(/\s+/u);
   const englishWords = english.trim().split(/\s+/u);
   if (hindiWords.length !== englishWords.length) return null;
-  return hindiWords
+  let sure = true;
+  let hindiWord = false;
+  const text = hindiWords
     .map((h, i) => {
       const e = englishWords[i];
       if (NUMBER_WORD.test(e)) return e;
       const core = h.replace(/^[^\p{L}\p{M}]+|[^\p{L}\p{M}]+$/gu, '');
-      if (HINDI_LETTER.test(core) && isKnown(core)) return h;
+      if (HINDI_LETTER.test(core) && isKnown(core)) {
+        // Speckle reads as short common words (का, से): only a longer word is evidence.
+        if ([...core].length < MIN_SURE_WORD_LENGTH) sure = false;
+        else hindiWord = true;
+        return h;
+      }
+      sure = false;
       return winner === 'hin' ? h : e;
     })
     .join(' ');
+  return { text, sure: sure && hindiWord };
+}
+
+/**
+ * A dd.mm.yyyy date in a cell with the spaces or lost dot OCR puts inside it joined back
+ * (22.03 2026 → 22.03.2026, 08.04 .2026 → 08.04.2026). Only digit groups of 2, 2 and 4 with at
+ * least one dot among them are joined, so other numbers stay as read.
+ */
+export function tidyCellDates(text: string): string {
+  return text.replace(
+    /(?<![\p{Nd}.])(\p{Nd}{2})( ?\. ?| )(\p{Nd}{2})( ?\. ?| )(\p{Nd}{4})(?![\p{Nd}.])/gu,
+    (date: string, day: string, first: string, month: string, second: string, year: string) =>
+      first.includes('.') || second.includes('.') ? `${day}.${month}.${year}` : date,
+  );
 }
