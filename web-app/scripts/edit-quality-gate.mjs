@@ -1375,6 +1375,37 @@ async function rotatedScanCase(browser) {
   }
 }
 
+// A scanned Hindi exam calendar: each date cell holds Latin digits and a Hindi weekday, which
+// neither OCR model reads alone (Hindi drops the 1 of 14, English turns सोमवार into THAR).
+async function scannedCalendarCase(browser) {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const { readOutput } = await import(path.join(here, "../benchmark/score.mjs"));
+  const pdfPath = path.join(fixtures, "scanned-calendar-fixture.pdf");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-"));
+  const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  try {
+    await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+    await page.locator("input[type=file]").first().setInputFiles(pdfPath);
+    const download = page.waitForEvent("download", { timeout: 180000 });
+    await page.getByRole("button", { name: /Convert & download Word/ }).click();
+    const docx = path.join(dir, "calendar.docx");
+    fs.copyFileSync(await (await download).path(), docx);
+    const text = await readOutput(docx);
+    const dates = [
+      "14.03.2026 (शनिवार)", "17.03.2026 (मंगलवार)", "22.03.2026 (रविवार)", "26.03.2026 (बृहस्पतिवार)",
+      "30.03.2026 (सोमवार)", "03.04.2026 (शुक्रवार)", "08.04.2026 (बुधवार)",
+    ];
+    const exact = dates.filter((date) => text.includes(date));
+    // 1 of 7 before word-by-word cell merging; the one left is Hindi OCR misreading बृहस्पतिवार.
+    assert.ok(exact.length >= 6, `expected >=6/7 date cells exact, got ${exact.length}: missing ${dates.filter((d) => !exact.includes(d)).join(", ")}`);
+    console.log(`SCANNED_CALENDAR_OK ${exact.length}/${dates.length} date cells exact on a 150 dpi scan`);
+  } finally {
+    await page.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // Sparse invisible (3 Tr) Devanagari layer over a full scan must fall back to OCR, while a full,
 // accurate invisible Devanagari layer over the same scan must be kept without full-page OCR.
 async function sparseInvisibleDevanagariCase(browser) {
@@ -2082,6 +2113,7 @@ try {
   if (wanted("wordStructureCase")) await wordStructureCase(browser);
   if (wanted("wordPictureCase")) await wordPictureCase(browser);
   if (wanted("scanTableCase")) await scanTableCase(browser);
+  if (wanted("scannedCalendarCase")) await scannedCalendarCase(browser);
   if (wanted("invisibleEnglishOcrCase")) await invisibleEnglishOcrCase(browser);
   if (wanted("rotatedScanCase")) await rotatedScanCase(browser);
   if (wanted("sparseInvisibleDevanagariCase")) await sparseInvisibleDevanagariCase(browser);
