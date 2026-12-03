@@ -4,6 +4,8 @@ Running log of work done while the owner is away (from 27 November 2026). Newest
 
 ## 3 Dec 2026
 
+- **3 Dec: not shipped: private-use glyphs in Hindi words (corpus rank 5a).** Tried marking a run for OCR checking when a private-use character touches Devanagari (Skia "Print to PDF" drops प्र/र्/क्ष that way). Unit cases passed, but the CEN 08/2024 regression check failed: after ADR 0022 font repair, that file's own font maps some glyphs to private use, dropping them was harmless (its Hindi was 100 %), and the rule sent a page to OCR, turning `rrb.help@csc.gov.in` and `0172-565-3333` into junk. Telling harmless repair-time private-use glyphs from lost letters needs the Prasar Bharati PDF (corpus `n16_prasar.pdf`, lost with an old scratchpad); ask the owner to re-supply it or re-download it.
+
 - **3 Dec: PR #140 merged and verified on production:** scanned table cells are merged word by word from both OCR models (numbers from English, dictionary Hindi words of 3+ letters from Hindi), before the confidence cut, and split dd.mm.yyyy dates are joined. New `scanned-calendar-fixture.pdf` (150 dpi) and gate case: 1/7 exact date cells on production before, 6/7 after (the miss is Hindi OCR reading बृहस्पतिवार as बुहस्पतिवार). The build now runs the pdf.js patch itself (npm 11 can block postinstall). Gate 29/29, Plan B 2/2, real files identical. A "title repeated at the page bottom" seen in a 100 dpi probe was a Chrome screenshot artifact in that probe, not an app bug; the committed fixture is clean. Left from rank 2: a bare serial number at English confidence 55 is still dropped (cut is 60).
 
 ## 1 Dec 2026
