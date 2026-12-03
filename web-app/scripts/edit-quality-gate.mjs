@@ -2084,6 +2084,63 @@ async function planBOwnFontCase(browser) {
   }
 }
 
+// The installed app offline (web ADR 0026): after the app keeps its files, with the network
+// off, Edit PDF opens, edits a digital Hindi page and exports a PDF that opens again.
+/** Sends what the page sends in the installed app, and returns the worker's report. */
+function keepOffline(page) {
+  return page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return new Promise((resolve) => {
+      navigator.serviceWorker.addEventListener("message", (event) => {
+        if (event.data?.type === "offline-kept") resolve(event.data);
+      });
+      registration.active.postMessage({ type: "keep-offline" });
+    });
+  });
+}
+
+async function offlineAppCase(browser) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
+  const page = await context.newPage();
+  await page.goto(baseUrl + "/tools/edit-hindi-pdf/", { waitUntil: "networkidle" });
+  // A website visit (worker running, page reloaded under its control) keeps nothing.
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload({ waitUntil: "networkidle" });
+  assert.equal(await page.evaluate(() => caches.has("hpe-offline")), false, "a website visitor gets no offline copy");
+  const kept = await keepOffline(page);
+  assert.equal(kept.failed, 0, "every offline file downloaded: " + JSON.stringify(kept));
+  assert.ok(kept.downloaded >= 50, "the editor's files were kept: " + JSON.stringify(kept));
+  const again = await keepOffline(page);
+  assert.equal(again.downloaded, 0, "a second launch downloads nothing: " + JSON.stringify(again));
+
+  const failed = [];
+  page.on("requestfailed", (request) => {
+    if (new URL(request.url()).origin === new URL(baseUrl).origin) failed.push(request.url());
+  });
+  await context.setOffline(true);
+  await page.goto(baseUrl + "/?source=app", { waitUntil: "domcontentloaded" });
+  await page.getByRole("link", { name: /Edit/ }).first().waitFor({ timeout: 30000 });
+  const file = path.join(fixtures, "devanagari-fixture.pdf");
+  await page.goto(baseUrl + "/tools/edit-hindi-pdf/", { waitUntil: "domcontentloaded" });
+  await page.locator("input[type=file]").setInputFiles(file);
+  await page.locator(".ocr-highlight-layer__box").first().waitFor({ timeout: 120000 });
+  await tapLine(page, 0);
+  await page.keyboard.press("End");
+  await page.keyboard.type(" नया");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  const exported = await exportPdf(page);
+  const original = new Uint8Array(await import("node:fs").then((fs) => fs.readFileSync(file)));
+  const reread = await pdfjs.getDocument({ data: exported.slice(), verbosity: 0 }).promise;
+  const source = await pdfjs.getDocument({ data: original.slice(), verbosity: 0 }).promise;
+  assert.equal(reread.numPages, source.numPages, "offline export opens with every page");
+  const share = changedShare(await pagePixels(original, 0), await pagePixels(exported, 0));
+  assert.ok(share > 0, "offline export carries the edit");
+  assert.deepEqual(failed, [], "no file of the site was missing offline");
+  console.log("OFFLINE_APP_OK kept", kept.downloaded, "files, second launch downloaded 0; offline export", exported.length, "bytes,", (share * 100).toFixed(2) + " % of page 1 changed");
+  await context.close();
+}
+
 // GATE_ONLY=fillFormCase,signCase runs only the named cases.
 const only = process.env.GATE_ONLY?.split(",");
 const wanted = (name) => !only || only.includes(name);
@@ -2118,6 +2175,7 @@ try {
   if (wanted("rotatedScanCase")) await rotatedScanCase(browser);
   if (wanted("sparseInvisibleDevanagariCase")) await sparseInvisibleDevanagariCase(browser);
   if (wanted("fillFormCase")) await fillFormCase(browser);
+  if (wanted("offlineAppCase")) await offlineAppCase(browser);
   if ((planB && !only) || only?.includes("planBDevanagariCase")) await planBDevanagariCase(browser);
   if ((planB && !only) || only?.includes("planBOwnFontCase")) await planBOwnFontCase(browser);
 } finally {
