@@ -109,6 +109,7 @@ Done for a problem = its **Done when** line holds on production, with the eviden
 - **State:** the service worker caches nothing, on purpose, so an installed app never runs a stale build.
 - **Hard part:** the editor's OCR and font files are megabytes; a cache must be versioned per deploy and evicted.
 - **Done when:** with the network off, an installed app opens Edit PDF and exports a digital Hindi PDF, and after a deploy the next launch runs the new build.
+- **Status (4 Dec 2026): done in Chrome, not on a phone.** Web ADR 0026: the installed app keeps a versioned copy (319 files, about 16 MB), network first, only changed files downloaded after a deploy. Gate case `offlineAppCase` edits and exports the Devanagari fixture with the network off; a simulated deploy downloaded exactly 1 changed file. Open: the owner's phone check (install, airplane mode, Edit PDF, export).
 
 ### 12. Smaller asks that need the owner
 

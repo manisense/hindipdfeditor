@@ -11,7 +11,7 @@ import {
   ptSizeToImagePx,
   ptToImagePx,
 } from "./coordinateMath";
-import { cleanCellReading, mergeCellReadings, tidyCellDates } from "./cellReading";
+import { agreedCellNumber, cleanCellReading, mergeCellReadings, tidyCellDates } from "./cellReading";
 import { eraseCellBorders } from "./rasterRulings";
 import { aiApiClient } from "./aiApiClient";
 import { warmLanguageData } from "./ocrLanguageData";
@@ -776,6 +776,8 @@ async function readImageRows(
           ? mergeCellReadings(hindi.raw, english.raw, winner, (word) => speller?.isKnown(word) ?? false)
           : null;
       if (merged?.sure) return merged.text;
+      const agreed = agreedCellNumber(hindi.raw, english.raw);
+      if (agreed) return agreed;
       if (!english.text) return hindi.text || null;
       if (!hindi.text) return english.text;
       if (merged) return merged.text;

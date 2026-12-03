@@ -10,6 +10,7 @@ import {
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import routes from "../tool-routes.json" with { type: "json" };
+import { buildOfflineManifest, withOfflineManifest } from "./offline-manifest.mjs";
 
 const webAppRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -225,6 +226,13 @@ if (!sitemap.includes("https://hindipdfeditor.com/hi/")) {
       "<url><loc>https://hindipdfeditor.com/hi/</loc></url></urlset>",
     ),
   );
+}
+// Last, once every kept file is in dist/: the installed app's offline list (web ADR 0026).
+{
+  const swPath = path.join(distDir, "sw.js");
+  const manifest = buildOfflineManifest(distDir, routes);
+  writeFileSync(swPath, withOfflineManifest(readFileSync(swPath, "utf8"), manifest));
+  console.log(`prepare-publish: offline list ${manifest.precache.length} files kept on install, ${Object.keys(manifest.revisions).length} known`);
 }
 const bytes = statSync(path.join(distDir, "index.html")).size;
 console.log(`prepare-publish: wrote ${distDir} (index.html ${bytes} bytes)`);

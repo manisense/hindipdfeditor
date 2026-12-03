@@ -1,8 +1,14 @@
 # Changelog
 
+## The installed app works offline, 4 December 2026
+
+### Added
+- The installed app (Add to Home screen) keeps the files it needs and opens without a network: the home page, every tool page, the editor, its fonts, PDF engine, dictionary and Hindi/English OCR data (319 files, about 16 MB, downloaded once on the first launch as an app). The network is always tried first, so an online launch runs the latest build; after a deploy only changed files are downloaded again, and old ones are deleted. Website visitors get no offline copy and download nothing extra. Gate case `offlineAppCase`; web ADR 0026. Not yet tried on a real phone.
+
 ## Scanned table cells with dates and Hindi words, 3 December 2026
 
 ### Fixed
+- A serial number alone in a scanned table cell is kept when both OCR models read the same digits, even if each is unsure of so short a reading (the calendar fixture's "6" was dropped at English confidence 55). The calendar fixture now gives all 7 serial numbers; the gate checks them. (4 December)
 - PDF to Word reads each scanned table cell with both OCR models and now merges them word by word: numbers from the English reading (the Hindi model reads 14.03.2026 as 4.03.2026), and Hindi words the dictionary knows from the Hindi reading (the English model reads सोमवार as THAR). The merge happens before the confidence cut, so a cell both models were unsure of as a whole is no longer dropped when every word is a number or a known Hindi word of three or more letters. Dates split by OCR (22.03 2026, 08.04 .2026) are joined back. Exact date cells on a scanned exam calendar: 1/7 → 6/7 at 150 dpi, 0/7 → 2/7 at 100 dpi; the remaining miss is a Hindi misreading. New fixture `scanned-calendar-fixture.pdf` and gate case `scannedCalendarCase`.
 - The editor build applies the pdf.js mark-test patch (ADR 0023) itself. npm 11 can block install scripts, which would have dropped the patch without an error.
 
