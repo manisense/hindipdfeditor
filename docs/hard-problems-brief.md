@@ -49,6 +49,7 @@ Done for a problem = its **Done when** line holds on production, with the eviden
 - **Approach:** install LibreOffice (or get Word exports from the owner) and add Word-style PDFs of `web-app/benchmark/notice.html` to the benchmark. Real samples now exist (owner, 27 Nov 2026, kept out of git in `pdfs-for-testing/`): a Railway Recruitment Board notice made in Word 2016 with Nirmala UI (its text layer turns "विस्तृत" into "ववस्तृत" and drops spaces), and a 135-page notice whose Hindi pages (from about page 68) extract as "अनुसूिचत" and lose र्, क्ष, श्र. The planned repair is voting glyph IDs against OCR across the document (`glyphRepair.ts` already does this for Skia files).
 - **Owner decision:** none.
 - **Done when:** the benchmark has a Word-made digital file scoring 100 % in PDF to Word, and a mis-mapped sample's text is repaired from the PDF itself, not OCR.
+- **Status (3 Dec 2026): done.** The Word 2016 RRB notice (`pdfs-for-testing/`, truth in `pdfs-for-testing/truth/rrb-word-p2.txt`) scores 100 % on production, repaired from its embedded font (ADR 0022, PR #82); Word 2021, Gazette and drawing-order maps followed (PRs #87–#131). Open: Word 365/LTSC Mangal subsets without GSUB still fall back to OCR (needs the owner's call on a Mangal glyph table).
 
 ### 4. PDF to Word layout fidelity
 
@@ -56,6 +57,7 @@ Done for a problem = its **Done when** line holds on production, with the eviden
 - **Approach:** add multi-column and header/footer detection; place pictures and text boxes by position where Word can (anchored frames); extend the benchmark with a two-column page and score structure, not only words.
 - **Owner decision:** none.
 - **Done when:** a two-column Hindi page and a page with header/footer come out in the right reading order and structure, checked by an extended scorer.
+- **Status (3 Dec 2026): done on a fixture.** Gate case `WORD_STRUCTURE_OK` (`two-column-structure-fixture.pdf`, PR #110): 100 % reading order (22/22), 100 % Hindi recall, header/footer kept out of the body, on production. Not yet checked on a real two-column government file; exact positions (anchored frames) are still not kept.
 
 ### 5. Legacy fonts beyond KrutiDev
 
