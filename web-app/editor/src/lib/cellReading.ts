@@ -93,3 +93,19 @@ export function tidyCellDates(text: string): string {
       first.includes('.') || second.includes('.') ? `${day}.${month}.${year}` : date,
   );
 }
+
+/** Digits only, with Devanagari digits as ASCII ones (६ → 6). */
+const digitsOf = (text: string): string =>
+  text.replace(/[०-९]/gu, (digit) => String(digit.charCodeAt(0) - 0x0966)).replace(/\D/gu, '');
+
+/**
+ * A cell both OCR models read as the same single number (a serial number, a year), in the
+ * English model's form, or null. Two models agreeing on its digits is trusted even when each is
+ * unsure of so short a reading on its own.
+ */
+export function agreedCellNumber(hindi: string, english: string): string | null {
+  const h = hindi.trim();
+  const e = english.trim();
+  if (!NUMBER_WORD.test(h) || !NUMBER_WORD.test(e)) return null;
+  return digitsOf(h) === digitsOf(e) ? e : null;
+}

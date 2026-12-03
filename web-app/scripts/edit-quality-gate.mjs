@@ -1399,7 +1399,11 @@ async function scannedCalendarCase(browser) {
     const exact = dates.filter((date) => text.includes(date));
     // 1 of 7 before word-by-word cell merging; the one left is Hindi OCR misreading बृहस्पतिवार.
     assert.ok(exact.length >= 6, `expected >=6/7 date cells exact, got ${exact.length}: missing ${dates.filter((d) => !exact.includes(d)).join(", ")}`);
-    console.log(`SCANNED_CALENDAR_OK ${exact.length}/${dates.length} date cells exact on a 150 dpi scan`);
+    // Serial numbers: each model alone was too unsure of "6"; both read it the same.
+    const lines = text.split("\n").map((line) => line.trim());
+    const serials = ["1", "2", "3", "4", "5", "6", "7"].filter((n) => lines.includes(n));
+    assert.equal(serials.length, 7, `expected serial numbers 1-7, got ${serials.join(",")}`);
+    console.log(`SCANNED_CALENDAR_OK ${exact.length}/${dates.length} date cells exact, ${serials.length}/7 serial numbers on a 150 dpi scan`);
   } finally {
     await page.close();
     fs.rmSync(dir, { recursive: true, force: true });

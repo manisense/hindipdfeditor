@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { cleanCellReading, mergeCellReadings, tidyCellDates } from './cellReading';
+import { agreedCellNumber, cleanCellReading, mergeCellReadings, tidyCellDates } from './cellReading';
 
 it('drops unsure speckle words at the ends of a cell', () => {
   expect(cleanCellReading([
@@ -61,5 +61,21 @@ describe('tidyCellDates', () => {
     expect(tidyCellDates('पद 12 2026 में')).toBe('पद 12 2026 में');
     expect(tidyCellDates('45/2001 03 मई 2000')).toBe('45/2001 03 मई 2000');
     expect(tidyCellDates('1.5 2026')).toBe('1.5 2026');
+  });
+});
+
+describe('agreedCellNumber', () => {
+  it('keeps a bare number both models read the same, in the English form', () => {
+    expect(agreedCellNumber('6', '6')).toBe('6');
+    expect(agreedCellNumber('२.', '2')).toBe('2');
+    expect(agreedCellNumber('(12)', '(12)')).toBe('(12)');
+  });
+
+  it('refuses readings that differ, are not one bare number, or are empty', () => {
+    expect(agreedCellNumber('8', '6')).toBeNull();
+    expect(agreedCellNumber('रथ', '4')).toBeNull();
+    expect(agreedCellNumber('6 7', '6 7')).toBeNull();
+    expect(agreedCellNumber('I', '1')).toBeNull();
+    expect(agreedCellNumber('', '')).toBeNull();
   });
 });
