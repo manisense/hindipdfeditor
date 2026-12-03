@@ -6,9 +6,6 @@
 - PDF to Word reads each scanned table cell with both OCR models and now merges them word by word: numbers from the English reading (the Hindi model reads 14.03.2026 as 4.03.2026), and Hindi words the dictionary knows from the Hindi reading (the English model reads सोमवार as THAR). The merge happens before the confidence cut, so a cell both models were unsure of as a whole is no longer dropped when every word is a number or a known Hindi word of three or more letters. Dates split by OCR (22.03 2026, 08.04 .2026) are joined back. Exact date cells on a scanned exam calendar: 1/7 → 6/7 at 150 dpi, 0/7 → 2/7 at 100 dpi; the remaining miss is a Hindi misreading. New fixture `scanned-calendar-fixture.pdf` and gate case `scannedCalendarCase`.
 - The editor build applies the pdf.js mark-test patch (ADR 0023) itself. npm 11 can block install scripts, which would have dropped the patch without an error.
 
-### Known
-- A scanned page's title and header row can come out a second time as junk at the end of the Word file (seen at 100 dpi on the calendar fixture, also on production before this change).
-
 ## Faux-bold text read once, 1 December 2026
 
 ### Fixed
