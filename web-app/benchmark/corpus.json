@@ -247,6 +247,7 @@
     "set": "fixture",
     "category": "two-column",
     "page": 1,
+    "lastPage": 3,
     "truth": "mobile-app/fixtures/two-column-structure-truth.txt",
     "truthBase": "repo",
     "path": "mobile-app/fixtures/two-column-structure-fixture.pdf"

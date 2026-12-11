@@ -33,6 +33,9 @@ export function validateEntry(entry) {
   }
   if (!Number.isInteger(entry.page) || entry.page < 1) problems.push("page must be a positive integer");
   if (!CATEGORIES.has(entry.category)) problems.push(`unknown category ${entry.category}`);
+  if (entry.lastPage !== undefined && !(Number.isInteger(entry.lastPage) && entry.lastPage > entry.page)) {
+    problems.push("lastPage must be an integer after page");
+  }
   return problems;
 }
 

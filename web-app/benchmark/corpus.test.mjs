@@ -39,3 +39,8 @@ test("page is a positive integer and category is known", () => {
 test("entry key joins id and page", () => {
   assert.equal(entryKey(good), "01_up_payscale-p1");
 });
+
+test("lastPage, when given, must come after page", () => {
+  assert.deepEqual(validateEntry({ ...good, lastPage: 3 }), []);
+  assert.deepEqual(validateEntry({ ...good, lastPage: 1 }), ["lastPage must be an integer after page"]);
+});

@@ -12,7 +12,8 @@ export async function runPdfToWord(browser, entry, { baseUrl }) {
     await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
     await page.locator("input[type=file]").first().setInputFiles(entryPath(entry));
     await page.getByRole("radio", { name: "Choose pages" }).click();
-    await page.locator("#pdf-to-word-pages").fill(String(entry.page));
+    // lastPage: entries whose truth covers several pages (the two-column fixture).
+    await page.locator("#pdf-to-word-pages").fill(entry.lastPage ? `${entry.page}-${entry.lastPage}` : String(entry.page));
     const started = performance.now();
     const download = page.waitForEvent("download", { timeout: 600000 });
     await page.getByRole("button", { name: /Convert & download Word/ }).click();
