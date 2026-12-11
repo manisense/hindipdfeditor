@@ -22,7 +22,12 @@ npm run check:publish   # verify the publish output
 npm run test:routing    # migration Worker redirects
 npm run test:content    # articles and content checks
 npm run test:edit-quality  # no-op and one-word edit gate (needs a running preview, Playwright, Chrome)
+npm run quality-index      # output quality on real PDFs against the baseline (benchmark/README.md)
 ```
+
+The PDF engine (reading, OCR, export, conversions) lives in `../packages/pdf-engine` and is imported as
+`@hindipdfeditor/pdf-engine/<module>`; `editor/src` holds the UI. `npm test` in `editor/` runs both
+(web ADR 0028).
 
 ## Deployment
 

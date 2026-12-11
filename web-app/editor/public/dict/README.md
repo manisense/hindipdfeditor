@@ -1,7 +1,7 @@
 # Hindi spell-check word list
 
 `hi-words.txt` holds about 19,700 Devanagari words, commonest first, used by the editor's Hindi spell
-check (`src/lib/hindiSpell.ts`). It is loaded only when the spell check runs and never leaves the
+check (`packages/pdf-engine/src/hindiSpell.ts`). It is loaded only when the spell check runs and never leaves the
 browser.
 
 Source: [FrequencyWords](https://github.com/hermitdave/FrequencyWords) by Hermit Dave,

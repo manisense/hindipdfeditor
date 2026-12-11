@@ -1,5 +1,10 @@
 # Changelog
 
+## Engine package, 12 December 2026
+
+### Changed
+- The PDF engine (169 files: reading, OCR, KrutiDev, export, PDF to Word and the other tools, with their tests) moved to `packages/pdf-engine` so the Android app can run the same code. Asset URLs go through one function whose root a host can set. Nothing visible changed: 623 unit tests and the edit-quality gate pass, the Quality Index matches the 12 December baseline, and the bundle differs by 55 bytes. Web ADR 0028.
+
 ## Quality Index, 12 December 2026
 
 ### Added
