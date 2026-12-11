@@ -213,7 +213,8 @@ export function isEmbeddedDevanagariCorrupted(
 /**
  * Builds the lines for a page whose embedded Devanagari is unreliable. Embedded lines with Latin
  * letters or digits and no Devanagari are kept (that text uses other fonts and its map is intact,
- * while Hindi OCR misreads it); OCR supplies the Devanagari lines that do not overlap them.
+ * while Hindi OCR misreads it); OCR supplies the Devanagari lines that do not overlap them. A Latin
+ * run less than half as wide as the OCR Hindi line it sits in (a list number) yields to that line.
  * Embedded Devanagari lines are dropped because their text is known to be wrong, and stray
  * punctuation runs are dropped so they cannot hide the Hindi line around them. Each OCR line takes
  * its top and height from the embedded Devanagari run it covers best: OCR boxes are about 1.25×
@@ -228,15 +229,17 @@ export function combineEmbeddedLatinWithOcr(
   embedded: readonly OcrLine[],
   ocr: readonly OcrLine[],
 ): OcrLine[] {
+  const ocrHindi = ocr.filter((line) => hasDevanagari(line.text));
+  // A Latin run much narrower than the OCR line around it (a list number "1." or a date at the
+  // start of a Hindi line) is part of that line: the line is kept and already reads it.
+  const insideLongerLine = (latin: OcrLine) =>
+    ocrHindi.some((line) => boxesOverlap(latin, line) && latin.wPt < line.wPt / 2);
   const latin = embedded.filter(
-    (line) => !hasDevanagari(line.text) && /[A-Za-z0-9]/u.test(line.text),
+    (line) => !hasDevanagari(line.text) && /[A-Za-z0-9]/u.test(line.text) && !insideLongerLine(line),
   );
   const embeddedHindi = embedded.filter((line) => hasDevanagari(line.text));
-  const hindi = ocr
-    .filter(
-      (line) =>
-        hasDevanagari(line.text) && !latin.some((kept) => boxesOverlap(kept, line)),
-    )
+  const hindi = ocrHindi
+    .filter((line) => !latin.some((kept) => boxesOverlap(kept, line)))
     .map((line) => alignToEmbeddedRun(line, embeddedHindi));
   return [...latin, ...hindi]
     .map((line) => ({ ...line, source: "embedded-degraded" as const }))
