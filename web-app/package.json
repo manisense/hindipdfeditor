@@ -13,7 +13,8 @@
     "refresh:content": "node scripts/seo-worker.mjs --refresh-published",
     "test:analytics": "node --test scripts/analytics.test.mjs",
     "check:fonts": "node scripts/check-fonts.mjs",
-    "test:edit-quality": "node scripts/edit-quality-gate.mjs"
+    "test:edit-quality": "node scripts/edit-quality-gate.mjs",
+    "quality-index": "node benchmark/quality-index.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.110.0"

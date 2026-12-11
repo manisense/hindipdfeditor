@@ -1,0 +1,273 @@
+[
+  {
+    "id": "01_up_payscale",
+    "set": "public",
+    "category": "digital-word",
+    "page": 1,
+    "truth": "truth/01_up_payscale-p1.txt",
+    "url": "https://www.library.up.gov.in/uploads/go/4.pdf",
+    "sha256": "8580131c226ed852b29717da04905df8e8b0fbaf8149db874617d0ba5f52fd7b"
+  },
+  {
+    "id": "04_up_rti",
+    "set": "public",
+    "category": "legacy",
+    "page": 1,
+    "truth": "truth/04_up_rti-p1.txt",
+    "url": "https://rtionline.up.gov.in/RTI-Rules-2015-Hindi.pdf",
+    "sha256": "68f066de465c73a1120f9f8e2eac63f1814e616d10bfb7363cd4abac36e61aad"
+  },
+  {
+    "id": "29_court_ahc",
+    "set": "public",
+    "category": "digital-word",
+    "page": 1,
+    "truth": "truth/29_court_ahc-p1.txt",
+    "url": "https://elegalix.allahabadhighcourt.in/elegalix/WebDownloadTranslatedHCJudgmentDocument.do?translatedJudgmentID=112617",
+    "sha256": "5a7d54228fc9ee4af07143f02613de6d47d0ea5a8b74f25d1ed26fc7309b90cf"
+  },
+  {
+    "id": "32_court_sci",
+    "set": "public",
+    "category": "digital-word",
+    "page": 1,
+    "truth": "truth/32_court_sci-p1.txt",
+    "url": "https://api.sci.gov.in/supremecourt_vernacular/2017/38298/38298_2017_6_42_11737_Judgement_25-Jan-2019_HIN.pdf",
+    "sha256": "18d0e6ed18c50f0426a06a9527ceb3626b2392ec4d38281db4ee5641011f875b"
+  },
+  {
+    "id": "30_court_hcraj",
+    "set": "public",
+    "category": "digital-other",
+    "page": 1,
+    "truth": "truth/30_court_hcraj-p1.txt",
+    "url": "https://hcraj.nic.in/rhcjodh240618/orders/2025/206800008072025_3_H.pdf",
+    "sha256": "7e10e4972451401357b54ebfa58db5acda1c8c79f45b6ca432d46bd7ba276d9a"
+  },
+  {
+    "id": "33_univ_du",
+    "set": "public",
+    "category": "legacy",
+    "page": 1,
+    "truth": "truth/33_univ_du-p1.txt",
+    "url": "https://www.du.ac.in/du/uploads/05062018_RTI_hindi.pdf",
+    "sha256": "e37c1f1c55fc962ca020f0fde77f6123de9099f89717e345cc3741688bdb2dbc"
+  },
+  {
+    "id": "37_bank_rbi",
+    "set": "public",
+    "category": "digital-other",
+    "page": 1,
+    "truth": "truth/37_bank_rbi-p1.txt",
+    "url": "https://www.rbi.org.in/hindi/Upload/content/PDFs/07MC_H25072013_V.pdf",
+    "sha256": "c4d31aa338173c253701d1e1f65e76622bb17d686d8cacb21d97eb250db148e1"
+  },
+  {
+    "id": "15_bpsc_2",
+    "set": "public",
+    "category": "digital-other",
+    "page": 1,
+    "truth": "truth/15_bpsc_2-p1.txt",
+    "url": "https://bpsc.bihar.gov.in/wp-content/uploads/BPSC_content/Notices/Advt-43-2025-LDC-Sub-Hindi-Final-answer-key_BPSC-20251121-rbw1ay.pdf",
+    "sha256": "32e4ad0db83be1dcafea74bc5a948e1dfa960aec242a1c534ec25f653da2a094"
+  },
+  {
+    "id": "16_uk_ucc",
+    "set": "public",
+    "category": "legacy",
+    "page": 3,
+    "truth": "truth/16_uk_ucc-p3.txt",
+    "url": "https://ucc.uk.gov.in/server/file/uploads/shared-files/ucc-rules-2025-hin.pdf",
+    "sha256": "6715c7cb77b6c02953ac7051c82f5f2e6f234a3b7f04090f91bc3ec3dd886163"
+  },
+  {
+    "id": "23_hp_gazette",
+    "set": "public",
+    "category": "legacy",
+    "page": 3,
+    "truth": "truth/23_hp_gazette-p3.txt",
+    "url": "https://rajpatra.hp.gov.in/OPENFILE1.aspx?ID=175/GAZETTE/2026-20/11/2026%20&etype=SPECIAL",
+    "sha256": "a8a04978994dcf17e5e93167043336d6c44a8fa65718aa9632d8a0362f5d51bb"
+  },
+  {
+    "id": "02_up_revenue",
+    "set": "public",
+    "category": "scan",
+    "page": 1,
+    "truth": "truth/02_up_revenue-p1.txt",
+    "url": "https://invest.up.gov.in/wp-content/uploads/2024/05/2023-08-03_230524.pdf",
+    "sha256": "2f962fc29b5c23078fe69827dde2aa1cc9cc20866b5fd59ed3abb7cf0ce2a28b"
+  },
+  {
+    "id": "05_mp_1",
+    "set": "public",
+    "category": "scan",
+    "page": 1,
+    "truth": "truth/05_mp_1-p1.txt",
+    "url": "https://eow.mp.gov.in/upload/files/915334571915.pdf",
+    "sha256": "e8c4a06a92b95c2c83df6d49c710862ccc8ced296c8fe0bf7bf273973b5c0ecb"
+  },
+  {
+    "id": "08_mp_4",
+    "set": "public",
+    "category": "scan",
+    "page": 1,
+    "truth": "truth/08_mp_4-p1.txt",
+    "url": "https://www.mptax.mp.gov.in/mpvatweb/download/home/ag-3.pdf",
+    "sha256": "10d77bb786ad5db51539f103953c0d98fd85db2a159e28a58fc20941b008a388"
+  },
+  {
+    "id": "10_rj_jda2",
+    "set": "public",
+    "category": "scan",
+    "page": 1,
+    "truth": "truth/10_rj_jda2-p1.txt",
+    "url": "https://jdaservice.rajasthan.gov.in/pdf/StandingOrder/e63ed6a6-ea45-43fb-b204-06777a70c1c8.pdf",
+    "sha256": "cc2eb61d37e42daf192df48f85228f4359e5495ae002b6348b8cd6aa1e61f343"
+  },
+  {
+    "id": "12_br_survey",
+    "set": "public",
+    "category": "scan",
+    "page": 1,
+    "truth": "truth/12_br_survey-p1.txt",
+    "url": "https://dlrs.bihar.gov.in/attachments/Rule/37.pdf",
+    "sha256": "457a131353927c912235a98d4f66404432ad740bf4c36496c0177a552cad4450"
+  },
+  {
+    "id": "13_br_sec",
+    "set": "public",
+    "category": "scan",
+    "page": 1,
+    "truth": "truth/13_br_sec-p1.txt",
+    "url": "https://sec.bihar.gov.in/Documents/Notice/202602121328534607.pdf",
+    "sha256": "9010436125d2c8d77282a3a16cc80717107402097724b562d346f7fb0c6dac6c"
+  },
+  {
+    "id": "14_bpsc_1",
+    "set": "public",
+    "category": "scan",
+    "page": 1,
+    "truth": "truth/14_bpsc_1-p1.txt",
+    "url": "https://bpsc.bihar.gov.in/wp-content/uploads/BPSC_content/Notices/Final-Results-412025-MVI_BPSC-20260128-9jqix8.pdf",
+    "sha256": "8b93a1fe7a0a47615381593ebd56d92b42b76a4c006ed4638b844858f862f955"
+  },
+  {
+    "id": "18_uk_holiday",
+    "set": "public",
+    "category": "scan",
+    "page": 1,
+    "truth": "truth/18_uk_holiday-p1.txt",
+    "url": "https://eservices.uk.gov.in/docs/holidays-list.pdf",
+    "sha256": "fdaa8bc9c3cd9c45ac74b41478f1fc333e95985a527a5fef93b06f9eddea1477"
+  },
+  {
+    "id": "24_hp_health",
+    "set": "public",
+    "category": "scan",
+    "page": 1,
+    "truth": "truth/24_hp_health-p1.txt",
+    "url": "https://dhsr.hp.gov.in/Files/R%20&%20P%20Rule%20Deputy%20PubicAnalyst%20(Hindi).pdf",
+    "sha256": "c8e6b7b4a19e17500490074173b8b1ed7092018340606a65e1d4d674bae75782"
+  },
+  {
+    "id": "27_dist_darbhanga",
+    "set": "public",
+    "category": "scan",
+    "page": 1,
+    "truth": "truth/27_dist_darbhanga-p1.txt",
+    "url": "https://cdn.s3waas.gov.in/s3beed13602b9b0e6ecb5b568ff5058f07/uploads/2024/09/2024090259.pdf",
+    "sha256": "f2384b148cc9e6225344faaf3ead176d4bb097ba258ea11898de5ddd7adc1947"
+  },
+  {
+    "id": "36_univ_bhu",
+    "set": "public",
+    "category": "scan",
+    "page": 1,
+    "truth": "truth/36_univ_bhu-p1.txt",
+    "url": "https://www.bhu.ac.in/Images/files/Ph_Dcounsellingform.pdf",
+    "sha256": "4b15ff99d2ffb621c9fc6390ae8ed17344bb795297147a76178e07d9b6ba8c58"
+  },
+  {
+    "id": "03_uppsc_cal",
+    "set": "public",
+    "category": "scan-invisible-english",
+    "page": 1,
+    "truth": "truth/03_uppsc_cal-p1.txt",
+    "url": "https://uppsc.up.nic.in/CMS/Examination/EC.pdf",
+    "sha256": "69daf15ebcf840ffbe57abd5999481c5d0b2cf130b2a644f20157d6bcf1f705f"
+  },
+  {
+    "id": "28_dist_gbnagar",
+    "set": "public",
+    "category": "scan-invisible-english",
+    "page": 1,
+    "truth": "truth/28_dist_gbnagar-p1.txt",
+    "url": "https://cdn.s3waas.gov.in/s30e01938fc48a2cfb5f2217fbfb00722d/uploads/2026/01/17672492347758.pdf",
+    "sha256": "35902713949c351bee879366f970dddeff24af75e113b33d47a0f16daced4fab"
+  },
+  {
+    "id": "25_dist_ghazipur",
+    "set": "public",
+    "category": "scan-rotated",
+    "page": 1,
+    "truth": "truth/25_dist_ghazipur-p1.txt",
+    "url": "https://cdn.s3waas.gov.in/s3f2fc990265c712c49d51a18a32b39f0c/uploads/2026/11/17953349369706.pdf",
+    "sha256": "3341ad4f17782c57b0d1ab1d3e6b2ec2720017f3825c9e69013c2246ecd290b5"
+  },
+  {
+    "id": "06_mp_2",
+    "set": "public",
+    "category": "hybrid",
+    "page": 5,
+    "truth": "truth/06_mp_2-p5.txt",
+    "url": "https://mptax.mp.gov.in/mpvatweb/download/home/ACTO_Transfer_Order.pdf",
+    "sha256": "74ff6d69bf483dd44db614d923b1140686253d14064043750e977ec8c0ebbd06"
+  },
+  {
+    "id": "notice-digital",
+    "set": "fixture",
+    "category": "digital-other",
+    "page": 1,
+    "truth": "web-app/benchmark/ground-truth.txt",
+    "truthBase": "repo",
+    "path": "web-app/benchmark/notice-digital.pdf"
+  },
+  {
+    "id": "notice-scanned",
+    "set": "fixture",
+    "category": "scan",
+    "page": 1,
+    "truth": "web-app/benchmark/ground-truth.txt",
+    "truthBase": "repo",
+    "path": "web-app/benchmark/notice-scanned.pdf"
+  },
+  {
+    "id": "two-column",
+    "set": "fixture",
+    "category": "two-column",
+    "page": 1,
+    "lastPage": 3,
+    "truth": "mobile-app/fixtures/two-column-structure-truth.txt",
+    "truthBase": "repo",
+    "path": "mobile-app/fixtures/two-column-structure-fixture.pdf"
+  },
+  {
+    "id": "rrb-word",
+    "set": "private",
+    "category": "digital-word",
+    "page": 2,
+    "truth": "pdfs-for-testing/truth/rrb-word-p2.txt",
+    "truthBase": "repo",
+    "path": "pdfs-for-testing/1778752343.pdf"
+  },
+  {
+    "id": "cen-08-2024",
+    "set": "private",
+    "category": "digital-other",
+    "page": 70,
+    "truth": "pdfs-for-testing/truth/cen-p70-full.txt",
+    "truthBase": "repo",
+    "path": "pdfs-for-testing/Notification-CEN-08_2024-English-and-Hindi.pdf"
+  }
+]

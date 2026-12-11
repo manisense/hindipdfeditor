@@ -1,0 +1,431 @@
+{
+  "date": "2026-12-12",
+  "baseUrl": "http://127.0.0.1:8788",
+  "android": "not measured in Phase 0 (no engine client yet)",
+  "exportChecks": null,
+  "summary": {
+    "hpe": {
+      "overall": {
+        "pages": 28,
+        "hindiRecall": 0.8890865312026672,
+        "englishRecall": 0.7207868513258961,
+        "numberRecall": 0.8069403854404397,
+        "readingOrder": 0.7423134985177609,
+        "dictionaryMissRate": 0.24288653336644941,
+        "secondsPerPage": 7.813466613071427
+      },
+      "byCategory": {
+        "digital-word": {
+          "pages": 3,
+          "hindiRecall": 0.9968847352024922,
+          "englishRecall": 1,
+          "numberRecall": 1,
+          "readingOrder": 0.9555555555555556,
+          "dictionaryMissRate": 0.16643531892130023,
+          "secondsPerPage": 3.9627567776666677
+        },
+        "legacy": {
+          "pages": 4,
+          "hindiRecall": 0.9818413275259263,
+          "englishRecall": 1,
+          "numberRecall": 0.990506329113924,
+          "readingOrder": 0.9549676329862089,
+          "dictionaryMissRate": 0.18794927103954656,
+          "secondsPerPage": 5.065442906249999
+        },
+        "digital-other": {
+          "pages": 4,
+          "hindiRecall": 0.8957316161817457,
+          "englishRecall": 0.9375,
+          "numberRecall": 0.8527462121212122,
+          "readingOrder": 0.8589285714285715,
+          "dictionaryMissRate": 0.17552613632759223,
+          "secondsPerPage": 4.754033979249998
+        },
+        "scan": {
+          "pages": 12,
+          "hindiRecall": 0.9056825129329668,
+          "englishRecall": 0.46954607046070457,
+          "numberRecall": 0.7093274435869953,
+          "readingOrder": 0.6561694721805426,
+          "dictionaryMissRate": 0.2856713200283742,
+          "secondsPerPage": 8.477005788083337
+        },
+        "scan-invisible-english": {
+          "pages": 2,
+          "hindiRecall": 0.31970858641176275,
+          "englishRecall": 0.5714285714285714,
+          "numberRecall": 0.5213623188405797,
+          "readingOrder": 0.16219512195121952,
+          "dictionaryMissRate": 0.31823027718550106,
+          "secondsPerPage": 20.683308749999995
+        },
+        "scan-rotated": {
+          "pages": 1,
+          "hindiRecall": 1,
+          "englishRecall": 0.9117647058823529,
+          "numberRecall": 1,
+          "readingOrder": 0.9,
+          "dictionaryMissRate": 0.4482758620689655,
+          "secondsPerPage": 11.001801374999982
+        },
+        "hybrid": {
+          "pages": 1,
+          "hindiRecall": 0.8858695652173914,
+          "englishRecall": 0.7428571428571429,
+          "numberRecall": 0.6666666666666666,
+          "readingOrder": 0.5641025641025641,
+          "dictionaryMissRate": 0.2681564245810056,
+          "secondsPerPage": 11.537231
+        },
+        "two-column": {
+          "pages": 1,
+          "hindiRecall": 1,
+          "englishRecall": 1,
+          "numberRecall": 1,
+          "readingOrder": 1,
+          "dictionaryMissRate": 0.06666666666666667,
+          "secondsPerPage": 1.981167958999984
+        }
+      }
+    }
+  },
+  "rows": [
+    {
+      "key": "01_up_payscale-p1",
+      "set": "public",
+      "category": "digital-word",
+      "tool": "hpe",
+      "hindiRecall": 0.9906542056074766,
+      "englishRecall": 1,
+      "numberRecall": 1,
+      "readingOrder": 1,
+      "dictionaryMissRate": 0.19158878504672897,
+      "seconds": 5.126559707999999
+    },
+    {
+      "key": "04_up_rti-p1",
+      "set": "public",
+      "category": "legacy",
+      "tool": "hpe",
+      "hindiRecall": 0.9808917197452229,
+      "englishRecall": 1,
+      "numberRecall": 1,
+      "readingOrder": 0.9545454545454546,
+      "dictionaryMissRate": 0.10191082802547771,
+      "seconds": 2.3693851670000003
+    },
+    {
+      "key": "29_court_ahc-p1",
+      "set": "public",
+      "category": "digital-word",
+      "tool": "hpe",
+      "hindiRecall": 1,
+      "englishRecall": 1,
+      "numberRecall": 1,
+      "readingOrder": 0.8666666666666667,
+      "dictionaryMissRate": 0.1717171717171717,
+      "seconds": 3.3870450420000013
+    },
+    {
+      "key": "32_court_sci-p1",
+      "set": "public",
+      "category": "digital-word",
+      "tool": "hpe",
+      "hindiRecall": 1,
+      "englishRecall": 1,
+      "numberRecall": 1,
+      "readingOrder": 1,
+      "dictionaryMissRate": 0.136,
+      "seconds": 3.374665583000002
+    },
+    {
+      "key": "30_court_hcraj-p1",
+      "set": "public",
+      "category": "digital-other",
+      "tool": "hpe",
+      "hindiRecall": 0.616580310880829,
+      "englishRecall": 0.75,
+      "numberRecall": 0.6818181818181818,
+      "readingOrder": 0.5357142857142857,
+      "dictionaryMissRate": 0.20161290322580644,
+      "seconds": 8.203150416999996
+    },
+    {
+      "key": "33_univ_du-p1",
+      "set": "public",
+      "category": "legacy",
+      "tool": "hpe",
+      "hindiRecall": 1,
+      "englishRecall": 1,
+      "numberRecall": 1,
+      "readingOrder": 0.9705882352941176,
+      "dictionaryMissRate": 0.10091743119266056,
+      "seconds": 2.6843467079999974
+    },
+    {
+      "key": "37_bank_rbi-p1",
+      "set": "public",
+      "category": "digital-other",
+      "tool": "hpe",
+      "hindiRecall": 0.9663461538461539,
+      "englishRecall": 1,
+      "numberRecall": 0.7291666666666666,
+      "readingOrder": 0.9,
+      "dictionaryMissRate": 0.3893805309734513,
+      "seconds": 7.511581875000004
+    },
+    {
+      "key": "15_bpsc_2-p1",
+      "set": "public",
+      "category": "digital-other",
+      "tool": "hpe",
+      "hindiRecall": 1,
+      "englishRecall": 1,
+      "numberRecall": 1,
+      "readingOrder": 1,
+      "dictionaryMissRate": 0,
+      "seconds": 1.3383198750000012
+    },
+    {
+      "key": "16_uk_ucc-p3",
+      "set": "public",
+      "category": "legacy",
+      "tool": "hpe",
+      "hindiRecall": 0.9892086330935251,
+      "englishRecall": 1,
+      "numberRecall": 1,
+      "readingOrder": 1,
+      "dictionaryMissRate": 0.1223021582733813,
+      "seconds": 3.172084124999994
+    },
+    {
+      "key": "23_hp_gazette-p3",
+      "set": "public",
+      "category": "legacy",
+      "tool": "hpe",
+      "hindiRecall": 0.9572649572649573,
+      "englishRecall": 1,
+      "numberRecall": 0.9620253164556962,
+      "readingOrder": 0.8947368421052632,
+      "dictionaryMissRate": 0.4266666666666667,
+      "seconds": 12.035955625000001
+    },
+    {
+      "key": "02_up_revenue-p1",
+      "set": "public",
+      "category": "scan",
+      "tool": "hpe",
+      "hindiRecall": 0.9586776859504132,
+      "englishRecall": 1,
+      "numberRecall": 0.43243243243243246,
+      "readingOrder": 0.6285714285714286,
+      "dictionaryMissRate": 0.26506024096385544,
+      "seconds": 5.543168000000005
+    },
+    {
+      "key": "05_mp_1-p1",
+      "set": "public",
+      "category": "scan",
+      "tool": "hpe",
+      "hindiRecall": 0.9514563106796117,
+      "englishRecall": 1,
+      "numberRecall": 0.5405405405405406,
+      "readingOrder": 1,
+      "dictionaryMissRate": 0.32075471698113206,
+      "seconds": 10.567229166000004
+    },
+    {
+      "key": "08_mp_4-p1",
+      "set": "public",
+      "category": "scan",
+      "tool": "hpe",
+      "hindiRecall": 0.9419354838709677,
+      "englishRecall": 1,
+      "numberRecall": 0.7692307692307693,
+      "readingOrder": 0.9130434782608695,
+      "dictionaryMissRate": 0.32386363636363635,
+      "seconds": 5.93102066699999
+    },
+    {
+      "key": "10_rj_jda2-p1",
+      "set": "public",
+      "category": "scan",
+      "tool": "hpe",
+      "hindiRecall": 0.9358288770053476,
+      "englishRecall": 0,
+      "numberRecall": 0.6666666666666666,
+      "readingOrder": 0.6785714285714286,
+      "dictionaryMissRate": 0.3397129186602871,
+      "seconds": 6.057076124999992
+    },
+    {
+      "key": "12_br_survey-p1",
+      "set": "public",
+      "category": "scan",
+      "tool": "hpe",
+      "hindiRecall": 0.9414893617021277,
+      "englishRecall": 0.1,
+      "numberRecall": 0.6896551724137931,
+      "readingOrder": 0.7777777777777778,
+      "dictionaryMissRate": 0.2623762376237624,
+      "seconds": 4.329557665999993
+    },
+    {
+      "key": "13_br_sec-p1",
+      "set": "public",
+      "category": "scan",
+      "tool": "hpe",
+      "hindiRecall": 0.9551282051282052,
+      "englishRecall": 0.16666666666666666,
+      "numberRecall": 0.8,
+      "readingOrder": 0.5,
+      "dictionaryMissRate": 0.24242424242424243,
+      "seconds": 8.31669266700001
+    },
+    {
+      "key": "14_bpsc_1-p1",
+      "set": "public",
+      "category": "scan",
+      "tool": "hpe",
+      "hindiRecall": 0.9734848484848485,
+      "englishRecall": 0.7708333333333334,
+      "numberRecall": 0.78125,
+      "readingOrder": 0.5918367346938775,
+      "dictionaryMissRate": 0.17793594306049823,
+      "seconds": 10.442948208000002
+    },
+    {
+      "key": "18_uk_holiday-p1",
+      "set": "public",
+      "category": "scan",
+      "tool": "hpe",
+      "hindiRecall": 0.6780487804878049,
+      "englishRecall": 0,
+      "numberRecall": 0.7112676056338029,
+      "readingOrder": 0.2894736842105263,
+      "dictionaryMissRate": 0.39896373056994816,
+      "seconds": 7.091252917000006
+    },
+    {
+      "key": "24_hp_health-p1",
+      "set": "public",
+      "category": "scan",
+      "tool": "hpe",
+      "hindiRecall": 0.771689497716895,
+      "englishRecall": 1,
+      "numberRecall": 0.6666666666666666,
+      "readingOrder": 0.6206896551724138,
+      "dictionaryMissRate": 0.26256983240223464,
+      "seconds": 14.677016208000015
+    },
+    {
+      "key": "27_dist_darbhanga-p1",
+      "set": "public",
+      "category": "scan",
+      "tool": "hpe",
+      "hindiRecall": 0.9289340101522843,
+      "englishRecall": 0.3125,
+      "numberRecall": 0.8969072164948454,
+      "readingOrder": 0.75,
+      "dictionaryMissRate": 0.2743589743589744,
+      "seconds": 14.936102541
+    },
+    {
+      "key": "36_univ_bhu-p1",
+      "set": "public",
+      "category": "scan",
+      "tool": "hpe",
+      "hindiRecall": 0.8384615384615385,
+      "englishRecall": 0.2845528455284553,
+      "numberRecall": 0.7391304347826086,
+      "readingOrder": 0.3548387096774194,
+      "dictionaryMissRate": 0.4358974358974359,
+      "seconds": 8.696891084000002
+    },
+    {
+      "key": "03_uppsc_cal-p1",
+      "set": "public",
+      "category": "scan-invisible-english",
+      "tool": "hpe",
+      "hindiRecall": 0.46586345381526106,
+      "englishRecall": 1,
+      "numberRecall": 0.717391304347826,
+      "readingOrder": 0.3,
+      "dictionaryMissRate": 0.2857142857142857,
+      "seconds": 19.95114749999999
+    },
+    {
+      "key": "28_dist_gbnagar-p1",
+      "set": "public",
+      "category": "scan-invisible-english",
+      "tool": "hpe",
+      "hindiRecall": 0.17355371900826447,
+      "englishRecall": 0.14285714285714285,
+      "numberRecall": 0.3253333333333333,
+      "readingOrder": 0.024390243902439025,
+      "dictionaryMissRate": 0.35074626865671643,
+      "seconds": 21.415470000000003
+    },
+    {
+      "key": "25_dist_ghazipur-p1",
+      "set": "public",
+      "category": "scan-rotated",
+      "tool": "hpe",
+      "hindiRecall": 1,
+      "englishRecall": 0.9117647058823529,
+      "numberRecall": 1,
+      "readingOrder": 0.9,
+      "dictionaryMissRate": 0.4482758620689655,
+      "seconds": 11.001801374999982
+    },
+    {
+      "key": "06_mp_2-p5",
+      "set": "public",
+      "category": "hybrid",
+      "tool": "hpe",
+      "hindiRecall": 0.8858695652173914,
+      "englishRecall": 0.7428571428571429,
+      "numberRecall": 0.6666666666666666,
+      "readingOrder": 0.5641025641025641,
+      "dictionaryMissRate": 0.2681564245810056,
+      "seconds": 11.537231
+    },
+    {
+      "key": "notice-digital-p1",
+      "set": "fixture",
+      "category": "digital-other",
+      "tool": "hpe",
+      "hindiRecall": 1,
+      "englishRecall": 1,
+      "numberRecall": 1,
+      "readingOrder": 1,
+      "dictionaryMissRate": 0.1111111111111111,
+      "seconds": 1.9630837499999907
+    },
+    {
+      "key": "notice-scanned-p1",
+      "set": "fixture",
+      "category": "scan",
+      "tool": "hpe",
+      "hindiRecall": 0.9930555555555556,
+      "englishRecall": 0,
+      "numberRecall": 0.8181818181818182,
+      "readingOrder": 0.7692307692307693,
+      "dictionaryMissRate": 0.12413793103448276,
+      "seconds": 5.135114208000013
+    },
+    {
+      "key": "two-column-p1",
+      "set": "fixture",
+      "category": "two-column",
+      "tool": "hpe",
+      "hindiRecall": 1,
+      "englishRecall": 1,
+      "numberRecall": 1,
+      "readingOrder": 1,
+      "dictionaryMissRate": 0.06666666666666667,
+      "seconds": 1.981167958999984
+    }
+  ]
+}
