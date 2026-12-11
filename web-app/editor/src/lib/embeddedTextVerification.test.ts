@@ -16,7 +16,7 @@ import {
   trimOcrBorderNoise,
   verificationSample,
 } from "./embeddedTextVerification";
-import type { OcrLine } from "../state/editStore";
+import type { OcrLine } from './model';
 
 function line(text: string, yPt: number, source: OcrLine["source"]): OcrLine {
   return { id: `${source}-${yPt}`, text, xPt: 100, yPt, wPt: 300, hPt: 12, source };

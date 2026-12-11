@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { detectRunningHeadersFooters, normalizeRunningText } from './runningHeaders';
-import type { OcrLine } from '../state/editStore';
+import type { OcrLine } from './model';
 
 const line = (text: string, xPt: number, yPt: number, wPt = 200, hPt = 10): OcrLine => ({
   id: `${text}@${xPt},${yPt}`,

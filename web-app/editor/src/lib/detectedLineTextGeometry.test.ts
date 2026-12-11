@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { OcrLine } from '../state/editStore';
+import type { OcrLine } from './model';
 import { fitFontSizeToLineWidth, fitToOriginalWidth, textGeometryForDetectedLine } from './detectedLineTextGeometry';
 
 function detectedLine(overrides: Partial<OcrLine> = {}): OcrLine {

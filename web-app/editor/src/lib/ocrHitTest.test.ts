@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { OcrLine } from '../state/editStore';
+import type { OcrLine } from './model';
 import { findOcrLineAt, findTextEditAt } from './ocrHitTest';
 
 function line(id: string, xPt: number, wPt: number): OcrLine {

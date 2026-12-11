@@ -4,7 +4,7 @@ import {
   TEXT_RENDER_PX_PER_PT,
   textEditFragmentHtml,
 } from './htmlCompositor';
-import type { TextEdit } from '../state/editStore';
+import type { TextEdit } from './model';
 import { cssWeight } from './fontWeight';
 
 /**

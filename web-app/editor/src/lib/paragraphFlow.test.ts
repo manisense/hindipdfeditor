@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { flowIntoParagraph, nextParagraphLine, wrappedLineCount } from './paragraphFlow';
-import type { OcrLine } from '../state/editStore';
+import type { OcrLine } from './model';
 
 /** 1 pt per character, so widths are easy to reason about. */
 const measure = (text: string) => text.length;

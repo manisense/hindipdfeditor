@@ -2,7 +2,7 @@ import { autoFontSizePt, fitFontSizePt, fitWrappedFontSizePt, FIELD_PADDING_PT, 
 import type { AppearanceRequest } from './pdfFormFill';
 import { TEXT_FRAGMENT_PAD_RATIO, TEXT_RENDER_PX_PER_PT } from './htmlCompositor';
 import { rasteriseTextEdits, type RasterisedText } from './textRaster';
-import type { TextEdit } from '../state/editStore';
+import type { TextEdit } from './model';
 
 async function rasterise(request: AppearanceRequest, fontSizePt: number): Promise<RasterisedText | undefined> {
   const edit: TextEdit = {

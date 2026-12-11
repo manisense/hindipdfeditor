@@ -1,6 +1,6 @@
 import type { DetectedTable } from './tableDetect';
 import { xyCutRegions, type LayoutBox } from './xyCut';
-import type { OcrLine } from '../state/editStore';
+import type { OcrLine } from './model';
 
 /** A paragraph for the Word document, with its look taken from the PDF lines it came from. */
 export type WordParagraph = {

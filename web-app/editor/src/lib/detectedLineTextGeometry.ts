@@ -1,4 +1,4 @@
-import type { OcrLine } from '../state/editStore';
+import type { OcrLine } from './model';
 
 const EMBEDDED_FONT_HEIGHT_RATIO = 1;
 const OCR_INK_HEIGHT_TO_FONT_SIZE_RATIO = 1.08;

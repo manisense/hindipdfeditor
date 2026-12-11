@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { linesToCheck } from './linesToCheck';
-import type { OcrLine } from '../state/editStore';
+import type { OcrLine } from './model';
 
 const line = (id: string, yPt: number, extra: Partial<OcrLine>): OcrLine => ({ id, text: id, xPt: 10, yPt, wPt: 100, hPt: 10, ...extra });
 

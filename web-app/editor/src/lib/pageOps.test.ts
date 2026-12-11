@@ -2,7 +2,7 @@ import { PDFDocument, PDFName, degrees } from '@cantoo/pdf-lib';
 import { describe, expect, it } from 'vitest';
 
 import { applyPagePlan, newIndexOf, pagePlan, remapDocument } from './pageOps';
-import type { DocumentState, PageState } from '../state/editStore';
+import type { DocumentState, PageState } from './model';
 
 const page = (pageIndex: number, extra: Partial<PageState> = {}): PageState => ({
   pageIndex, widthPt: 600, heightPt: 800, backgroundImageUri: `img${pageIndex}`, imagePxWidth: 1200,

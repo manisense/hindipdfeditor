@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { applyChangedSpans, changedSpan } from './changedSpan';
-import type { Edit } from '../state/editStore';
+import type { Edit } from './model';
 
 // 1 pt per spacing character; Devanagari vowel signs and the virama take no width of their own,
 // as in a real font. Lines are drawn at x=100 with their natural width.

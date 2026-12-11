@@ -11,7 +11,7 @@ import {
   type PDFPage,
 } from '@cantoo/pdf-lib';
 
-import type { DocumentState, PageState } from '../state/editStore';
+import type { DocumentState, PageState } from './model';
 
 /** A change to the document's pages, by zero-based page index. */
 export type PageOp =

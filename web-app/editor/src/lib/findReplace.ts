@@ -1,4 +1,4 @@
-import type { OcrLine, PageState, TextEdit } from '../state/editStore';
+import type { OcrLine, PageState, TextEdit } from './model';
 
 /** Exact match after Unicode normalisation (Devanagari has several encodings of the same text). */
 function normalise(text: string): string {

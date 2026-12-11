@@ -5,7 +5,7 @@
  */
 
 import type { DetectedTable, TableCell } from './tableDetect';
-import type { OcrLine } from '../state/editStore';
+import type { OcrLine } from './model';
 
 /** A gap at least this many line heights wide separates two cells. */
 const CELL_GAP_LINES = 1;

@@ -1,4 +1,4 @@
-import type { DocumentState, Edit, OcrLine, PageState } from '../state/editStore';
+import type { DocumentState, Edit, OcrLine, PageState } from './model';
 
 /** Link between a replacement edit and what it took over, kept so deleting it restores the line. */
 export type DraftPairing = { maskId?: string; ocrLine?: OcrLine; absorbed?: OcrLine[] };

@@ -4,7 +4,7 @@
  * contain OCR slips; redrawing the whole line would copy them into words the user never edited.
  */
 
-import type { Edit, MaskEdit, TextEdit } from '../state/editStore';
+import type { Edit, MaskEdit, TextEdit } from './model';
 
 /** New text may be this much wider than the words it replaces before the rest of the line is redrawn. */
 const GROWTH_TOLERANCE = 1.1;

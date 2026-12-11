@@ -12,7 +12,7 @@ import { replacementFontFor } from './fontMatch';
 import { readImageRegion } from './imageColor';
 import { sampleTextColor } from './pdfToImages';
 import { closestWeight, fauxBoldWeight, medianInkRunPx, type WeightSample } from './strokeWeight';
-import type { OcrLine, PageState } from '../state/editStore';
+import type { OcrLine, PageState } from './model';
 import { cssWeight, type FontWeight } from './fontWeight';
 
 /** Editable width as a multiple of the detected line width, so a slightly longer edit does not wrap. */

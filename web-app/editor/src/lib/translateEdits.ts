@@ -1,4 +1,4 @@
-import type { OcrLine } from '../state/editStore';
+import type { OcrLine } from './model';
 import { textGeometryForDetectedLine } from './detectedLineTextGeometry';
 
 const MASK_EXPAND_PT = 3;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { detectAlignedTables } from './alignedTables';
 import type { DetectedTable } from './tableDetect';
-import type { OcrLine } from '../state/editStore';
+import type { OcrLine } from './model';
 
 /** A line of text 12 pt tall at (x, y), about 5 pt per character. */
 const line = (text: string, xPt: number, yPt: number, wPt = text.length * 5): OcrLine => ({

@@ -1,4 +1,4 @@
-import type { OcrLine } from '../state/editStore';
+import type { OcrLine } from './model';
 
 /**
  * Left edges of lines in one paragraph differ by at most this share of the line height (OCR

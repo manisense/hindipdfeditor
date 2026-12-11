@@ -9,7 +9,7 @@
  */
 
 import type { DetectedTable } from './tableDetect';
-import type { OcrLine } from '../state/editStore';
+import type { OcrLine } from './model';
 
 export type RunningRun = { kind: 'text'; text: string } | { kind: 'pageNumber' };
 

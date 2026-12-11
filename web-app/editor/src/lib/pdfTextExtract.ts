@@ -19,7 +19,7 @@ import {
 import { pageContents } from './pdfPageContents';
 import { rulingsFromOperators, type Ruling } from './pdfRulings';
 import { strokeEmPerItem, strokeRunsFromOperators } from './textStroke';
-import type { FontHint, OcrLine } from '../state/editStore';
+import type { FontHint, OcrLine } from './model';
 
 export type EmbeddedTextRun = {
   text: string;

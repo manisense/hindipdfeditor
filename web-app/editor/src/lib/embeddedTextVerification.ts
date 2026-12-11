@@ -9,7 +9,7 @@
  * cancels out how good OCR happens to be on that page.
  */
 
-import type { OcrLine } from "../state/editStore";
+import type { OcrLine } from './model';
 
 const DEVANAGARI = /[\u0900-\u097F]/u;
 /** Devanagari letters and signs (excluding digits and dandas) for token script-mixing checks. */

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { DocumentState } from "../state/editStore";
+import type { DocumentState } from './model';
 import { editSnapshot, hasUnexportedChanges } from "./unsavedChanges";
 const doc: DocumentState = {
   id: 'doc-test',

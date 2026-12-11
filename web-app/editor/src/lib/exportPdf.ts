@@ -25,7 +25,7 @@ import { removePageText } from './pdfTextRemoval';
 import { measureTextEditLayouts, rasteriseMeasuredLayouts, rasteriseTextEdits } from './textRaster';
 import { isVectorTextEnabled } from './vectorTextFlag';
 import { inkColumns, nearestGap } from './wordGaps';
-import type { DocumentState, MaskEdit, PageState, TextEdit } from '../state/editStore';
+import type { DocumentState, MaskEdit, PageState, TextEdit } from './model';
 
 /** Raster scale (px per pt) for cleaned patches over scans or text the remover could not reach. */
 const PATCH_PX_PER_PT = 3;

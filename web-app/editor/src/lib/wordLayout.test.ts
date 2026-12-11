@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { DetectedTable } from './tableDetect';
 import { pageBlocks, paragraphsFromLines } from './wordLayout';
-import type { OcrLine } from '../state/editStore';
+import type { OcrLine } from './model';
 
 const line = (text: string, xPt: number, yPt: number, wPt: number, hPt = 12, bold = false): OcrLine => ({
   id: text, text, xPt, yPt, wPt, hPt, baselineYPt: yPt + hPt * 0.8, font: { serif: false, bold, italic: false },

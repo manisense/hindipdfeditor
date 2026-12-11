@@ -1,4 +1,4 @@
-import type { OcrLine } from '../state/editStore';
+import type { OcrLine } from './model';
 import {
   fitFontSizeToMeasuredWidth,
   geometryForTranslatedLine,

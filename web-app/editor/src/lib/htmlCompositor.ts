@@ -1,6 +1,6 @@
 import { cssFontStack } from './fontAsset';
 import { TEXT_LINE_HEIGHT, TEXT_OVERFLOW_WRAP } from './textLayout';
-import type { TextEdit } from '../state/editStore';
+import type { TextEdit } from './model';
 import { cssWeight } from './fontWeight';
 
 /** CSS px per PDF point used when rasterising edited text: sharp, and far above any browser minimum font size. */

@@ -1,6 +1,6 @@
 import type { TranslationLine } from "@hindipdfeditor/translation-contract";
 
-import type { OcrLine } from "../state/editStore";
+import type { OcrLine } from './model';
 
 type ContextSourceLine = Pick<OcrLine, "id" | "text">;
 

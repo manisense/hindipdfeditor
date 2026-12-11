@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { HIGHLIGHT_COLOR, isHighlight, isWhiteout, linesOutsideWhiteouts, patchesBackground, removesTextUnder } from './maskKinds';
-import type { MaskEdit, OcrLine } from '../state/editStore';
+import type { MaskEdit, OcrLine } from './model';
 
 const mask = (kind?: MaskEdit['kind']): MaskEdit => ({
   type: 'mask', id: 'm', page: 0, xPt: 0, yPt: 0, wPt: 10, hPt: 10, color: '#fff', kind,

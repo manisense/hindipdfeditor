@@ -24,7 +24,7 @@ import { missingGlyphPagesOf, sharedPdfDocument } from './sharedPdfDocument';
 import { OPS, Util } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { detectTables, type DetectedTable } from './tableDetect';
 import { pageBlocks, type WordPicture } from './wordLayout';
-import type { OcrLine, PageState } from '../state/editStore';
+import type { OcrLine, PageState } from './model';
 
 /** Scale pages are rendered at for reading, in px per PDF point (as the editor uses). */
 const READ_PX_PER_PT = 2;

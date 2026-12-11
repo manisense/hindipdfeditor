@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { textEditFragmentHtml } from './htmlCompositor';
-import type { TextEdit } from '../state/editStore';
+import type { TextEdit } from './model';
 
 const edit: TextEdit = {
   id: 'text-1',

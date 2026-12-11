@@ -1,5 +1,5 @@
 import type { EditFontFamily, MatchedFontFamily } from './fontAsset';
-import type { FontHint } from '../state/editStore';
+import type { FontHint } from './model';
 
 const BOLD = /bold|black|heavy|semibold|demibold|extrabold|ultrabold/i;
 const ITALIC = /italic|oblique|slanted/i;

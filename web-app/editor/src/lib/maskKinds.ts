@@ -1,4 +1,4 @@
-import type { Edit, MaskEdit, OcrLine } from '../state/editStore';
+import type { Edit, MaskEdit, OcrLine } from './model';
 
 /** Fill colour of the Highlight tool, painted with a multiply blend so text under it stays dark. */
 export const HIGHLIGHT_COLOR = '#ffe066';

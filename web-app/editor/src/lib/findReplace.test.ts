@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 
 import { findInDocument, replaceAllIn } from './findReplace';
-import type { PageState } from '../state/editStore';
+import type { PageState } from './model';
 
 it('replaces every occurrence and matches across Unicode encodings', () => {
   expect(replaceAllIn('राम ने राम को देखा', 'राम', 'श्याम')).toBe('श्याम ने श्याम को देखा');

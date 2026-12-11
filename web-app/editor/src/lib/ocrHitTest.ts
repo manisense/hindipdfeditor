@@ -1,4 +1,4 @@
-import type { OcrLine } from '../state/editStore';
+import type { OcrLine } from './model';
 
 /**
  * Pure hit-testing for OCR-assisted tap-to-edit: given where the user tapped (PDF points,

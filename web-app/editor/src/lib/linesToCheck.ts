@@ -1,4 +1,4 @@
-import type { OcrLine } from '../state/editStore';
+import type { OcrLine } from './model';
 
 /** Why a line is worth a look: where its text came from. */
 export type CheckReason = 'ocr' | 'degraded';

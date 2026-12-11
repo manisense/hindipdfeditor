@@ -1,5 +1,5 @@
 import { exportPdf } from './exportPdf';
-import type { DocumentState, ImageEdit, PageState } from '../state/editStore';
+import type { DocumentState, ImageEdit, PageState } from './model';
 
 /** One placed signature: a page (zero-based) and a box on it, in PDF points (top-left origin). */
 export type SignaturePlacement = { page: number; xPt: number; yPt: number; wPt: number; hPt: number };

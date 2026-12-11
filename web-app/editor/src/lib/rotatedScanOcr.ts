@@ -8,7 +8,7 @@
  * clockwise and adopt a rotated reading when it is decisively stronger.
  */
 
-import type { OcrLine } from '../state/editStore';
+import type { OcrLine } from './model';
 import type { PtBox } from './pdfImageRects';
 import type { RecognizedLine } from './recognizedLine';
 

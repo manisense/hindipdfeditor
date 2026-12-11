@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { DocumentState } from "../state/editStore";
+import type { DocumentState } from './model';
 
 /** Snapshot only authoring changes, excluding OCR cache and viewport state. */
 export function editSnapshot(document: DocumentState): string {

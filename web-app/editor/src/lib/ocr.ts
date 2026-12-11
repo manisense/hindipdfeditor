@@ -74,7 +74,7 @@ import {
   shouldTryRotatedOcr,
   type OcrRotation,
 } from "./rotatedScanOcr";
-import type { OcrLine, PageState } from "../state/editStore";
+import type { OcrLine, PageState } from './model';
 
 /**
  * OCR engine, worker and language data are served from this site (copied from pinned npm
