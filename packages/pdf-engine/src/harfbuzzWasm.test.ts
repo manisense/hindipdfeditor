@@ -10,8 +10,8 @@ import {
 } from './harfbuzzWasm';
 import { parseTtfMetrics } from './ttfMetrics';
 
-const HB_DIR = path.resolve(__dirname, '../../node_modules/harfbuzzjs/dist');
-const NOTO_SANS_PATH = path.resolve(__dirname, '../../public/fonts/NotoSansDevanagari-Variable.ttf');
+const HB_DIR = path.resolve(__dirname, '../../../web-app/editor/node_modules/harfbuzzjs/dist');
+const NOTO_SANS_PATH = path.resolve(__dirname, '../../../web-app/editor/public/fonts/NotoSansDevanagari-Variable.ttf');
 
 async function loadTestEngine() {
   return instantiateHarfBuzz({

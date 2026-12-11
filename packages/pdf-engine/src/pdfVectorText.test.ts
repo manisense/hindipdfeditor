@@ -17,8 +17,8 @@ import {
   parseCssColorRgb,
 } from './pdfVectorText';
 
-const HB_DIR = path.resolve(__dirname, '../../node_modules/harfbuzzjs/dist');
-const NOTO_SANS_PATH = path.resolve(__dirname, '../../public/fonts/NotoSansDevanagari-Variable.ttf');
+const HB_DIR = path.resolve(__dirname, '../../../web-app/editor/node_modules/harfbuzzjs/dist');
+const NOTO_SANS_PATH = path.resolve(__dirname, '../../../web-app/editor/public/fonts/NotoSansDevanagari-Variable.ttf');
 
 function hasPopplerTools(): boolean {
   try {
@@ -279,7 +279,7 @@ describe('drawVectorTextEdits end-to-end with Poppler and pdf.js', () => {
       subsetWasm: new Uint8Array(readFileSync(path.join(HB_DIR, 'harfbuzz-subset.wasm'))),
     });
     const notoBytes = new Uint8Array(readFileSync(NOTO_SANS_PATH));
-    const fixturePath = path.resolve(__dirname, '../../../../mobile-app/fixtures/devanagari-fixture.pdf');
+    const fixturePath = path.resolve(__dirname, '../../../mobile-app/fixtures/devanagari-fixture.pdf');
     const pdfDoc = await PDFDocument.load(readFileSync(fixturePath));
     const page = pdfDoc.getPage(0);
     const { removePageText } = await import('./pdfTextRemoval');

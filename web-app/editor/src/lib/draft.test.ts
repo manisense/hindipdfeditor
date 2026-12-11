@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { applyDraft, draftEditCount, draftOf } from './draft';
-import type { DocumentState, Edit, OcrLine, PageState } from './model';
+import type { DocumentState, Edit, OcrLine, PageState } from '@hindipdfeditor/pdf-engine/model';
 
 const line = (id: string): OcrLine => ({ id, text: id, xPt: 0, yPt: 0, wPt: 10, hPt: 10 });
 const page = (pageIndex: number, edits: Edit[] = [], ocrLines: OcrLine[] = []): PageState => ({

@@ -47,7 +47,7 @@ async function boxesPdf(glyphZero = '0905'): Promise<Uint8Array> {
         Descent: -300,
         CapHeight: 700,
         StemV: 80,
-        FontFile2: ctx.register(ctx.flateStream(readFileSync(path.join(__dirname, '../../public/fonts/NotoSansDevanagari-Variable.ttf')))),
+        FontFile2: ctx.register(ctx.flateStream(readFileSync(path.join(__dirname, '../../../web-app/editor/public/fonts/NotoSansDevanagari-Variable.ttf')))),
       }),
     ),
   });

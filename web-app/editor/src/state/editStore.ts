@@ -1,8 +1,8 @@
 import { create } from 'zustand';
 
-import type { DocumentState, Edit, ImageEdit, MaskEdit, OcrLine, PageState, TextEdit } from '../lib/model';
+import type { DocumentState, Edit, ImageEdit, MaskEdit, OcrLine, PageState, TextEdit } from '@hindipdfeditor/pdf-engine/model';
 
-export type { DocumentState, Edit, FontHint, ImageEdit, MaskEdit, OcrLine, PageState, TextEdit } from '../lib/model';
+export type { DocumentState, Edit, FontHint, ImageEdit, MaskEdit, OcrLine, PageState, TextEdit } from '@hindipdfeditor/pdf-engine/model';
 
 type NewTextEditInput = Omit<TextEdit, 'id' | 'type' | 'page'>;
 type NewMaskEditInput = Omit<MaskEdit, 'id' | 'type' | 'page'>;

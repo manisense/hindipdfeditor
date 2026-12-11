@@ -1,4 +1,4 @@
-import replacementFonts from '../../public/fonts/replacement/manifest.json';
+import replacementFonts from '../../../web-app/editor/public/fonts/replacement/manifest.json';
 import { cssWeight, type FontWeight } from './fontWeight';
 import { engineAssetUrl } from './engineAssets';
 
@@ -7,7 +7,7 @@ export type DevanagariFontFamily = 'NotoSansDevanagari' | 'NotoSerifDevanagari';
 
 /**
  * Families bundled to match a document's original typeface (pinned in
- * `public/fonts/replacement/manifest.json`): Hind exactly, and metric-compatible substitutes for
+ * `web-app/editor/public/fonts/replacement/manifest.json`): Hind exactly, and metric-compatible substitutes for
  * Times (Tinos), Arial/Helvetica (Arimo), Calibri (Carlito) and Cambria (Caladea).
  */
 export type MatchedFontFamily = 'Hind' | 'Tinos' | 'Arimo' | 'Carlito' | 'Caladea';

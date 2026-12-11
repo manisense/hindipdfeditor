@@ -28,7 +28,7 @@ import { extractEmbeddedTextLines } from './pdfTextExtract';
 import type { RecognizedLine } from './recognizedLine';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const rotatedFixturePath = path.resolve(here, '../../../../mobile-app/fixtures/rotated-scanned-fixture.pdf');
+const rotatedFixturePath = path.resolve(here, '../../../mobile-app/fixtures/rotated-scanned-fixture.pdf');
 
 // Minimal valid 1x1 white JPEG for synthetic scan PDFs in tests.
 const WHITE_JPEG = Uint8Array.from(

@@ -1,4 +1,4 @@
-import type { WordPage } from './pdfToWord';
+import type { WordPage } from '@hindipdfeditor/pdf-engine/pdfToWord';
 
 /**
  * Pages of an unfinished PDF to Word conversion, kept in this browser (IndexedDB) so a conversion

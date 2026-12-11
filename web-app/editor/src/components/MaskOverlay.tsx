@@ -1,7 +1,7 @@
 import { X } from 'lucide-react';
 import { Fragment, useRef, useState } from 'react';
 
-import { dpSizeToPt, dpToPt, ptSizeToDp, ptToDp } from '../lib/coordinateMath';
+import { dpSizeToPt, dpToPt, ptSizeToDp, ptToDp } from '@hindipdfeditor/pdf-engine/coordinateMath';
 import { isBoxDrag } from '../lib/dragIntent';
 import type { MaskEdit } from '../state/editStore';
 import './MaskOverlay.css';

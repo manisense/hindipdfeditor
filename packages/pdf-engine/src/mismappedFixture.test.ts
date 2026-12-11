@@ -7,7 +7,7 @@ import { repairMisMappedToUnicode } from './pdfToUnicodeRepair';
 
 /** Built by web-app/scripts/make-mismapped-fixture.mjs (web ADR 0022). */
 const fixture = new Uint8Array(
-  readFileSync(path.join(__dirname, '../../../../mobile-app/fixtures/mismapped-tounicode-fixture.pdf')),
+  readFileSync(path.join(__dirname, '../../../mobile-app/fixtures/mismapped-tounicode-fixture.pdf')),
 );
 /**
  * What the repair must recover: reph, conjuncts, pre-base ि and swapped consonants, with every

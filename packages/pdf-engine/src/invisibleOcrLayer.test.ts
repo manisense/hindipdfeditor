@@ -37,17 +37,17 @@ import {
 import { extractEmbeddedTextLines } from './pdfTextExtract';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const fixturePath = path.resolve(here, '../../../../mobile-app/fixtures/invisible-english-ocr-fixture.pdf');
+const fixturePath = path.resolve(here, '../../../mobile-app/fixtures/invisible-english-ocr-fixture.pdf');
 const sparseDevaFixturePath = path.resolve(
   here,
-  '../../../../mobile-app/fixtures/sparse-invisible-devanagari-fixture.pdf',
+  '../../../mobile-app/fixtures/sparse-invisible-devanagari-fixture.pdf',
 );
 const fullDevaFixturePath = path.resolve(
   here,
-  '../../../../mobile-app/fixtures/full-invisible-devanagari-fixture.pdf',
+  '../../../mobile-app/fixtures/full-invisible-devanagari-fixture.pdf',
 );
-const noticeDigitalPath = path.resolve(here, '../../../benchmark/notice-digital.pdf');
-const noticeScannedPath = path.resolve(here, '../../../benchmark/notice-scanned.pdf');
+const noticeDigitalPath = path.resolve(here, '../../../web-app/benchmark/notice-digital.pdf');
+const noticeScannedPath = path.resolve(here, '../../../web-app/benchmark/notice-scanned.pdf');
 
 // Minimal valid 1x1 white JPEG for synthetic scan PDFs in tests.
 const WHITE_JPEG = Uint8Array.from(

@@ -2,7 +2,7 @@ import { PDFDocument } from "@cantoo/pdf-lib";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { pdfjsDocumentParams } from './pdfjsParams';
 
-import { validatePdfBytes } from "@hindipdfeditor/pdf-engine/pdfValidation";
+import { validatePdfBytes } from "./pdfValidation";
 import { downloadPdfBlob } from "./exportPdf";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(

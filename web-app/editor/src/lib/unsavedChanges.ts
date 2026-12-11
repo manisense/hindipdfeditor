@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { DocumentState } from './model';
+import type { DocumentState } from '@hindipdfeditor/pdf-engine/model';
 
 /** Snapshot only authoring changes, excluding OCR cache and viewport state. */
 export function editSnapshot(document: DocumentState): string {

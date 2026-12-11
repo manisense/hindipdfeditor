@@ -13,7 +13,7 @@ const imageMocks = vi.hoisted(() => ({
   sampleTextColor: vi.fn<() => Promise<string>>(),
 }));
 
-vi.mock('../lib/fontAsset', () => ({
+vi.mock('@hindipdfeditor/pdf-engine/fontAsset', () => ({
   baselineOffsetRatio: vi.fn(async () => undefined),
   cssFontStack: (family: string) => `'${family}', sans-serif`,
   isSerifFamily: () => false,
@@ -21,11 +21,11 @@ vi.mock('../lib/fontAsset', () => ({
   ensureFontsLoaded: vi.fn(),
 }));
 
-vi.mock('../lib/maskPreview', () => ({
+vi.mock('@hindipdfeditor/pdf-engine/maskPreview', () => ({
   cleanedRegionPreview: vi.fn(async () => 'data:image/png;base64,'),
 }));
 
-vi.mock('../lib/pdfToImages', () => ({
+vi.mock('@hindipdfeditor/pdf-engine/pdfToImages', () => ({
   getPageCount: vi.fn(async () => 1),
   getPdfBase64: vi.fn(async () => ''),
   getPdfBytes: vi.fn(() => new Uint8Array()),

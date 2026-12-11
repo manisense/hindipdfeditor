@@ -30,7 +30,7 @@ import { DropZone } from "../components/DropZone";
 import { EditableTextOverlay } from "../components/EditableTextOverlay";
 import { EditToolbar } from "../components/EditToolbar";
 import { SpellingPanel } from "../components/SpellingPanel";
-import { replaceWord } from "../lib/hindiSpell";
+import { replaceWord } from "@hindipdfeditor/pdf-engine/hindiSpell";
 import { ImageEditOverlay } from "../components/ImageEditOverlay";
 import { SignaturePad, type DrawnSignature } from "../components/SignaturePad";
 import { FindReplacePanel } from "../components/FindReplacePanel";
@@ -38,37 +38,37 @@ import { LegacyFontWarning } from "../components/LegacyFontWarning";
 import { MaskOverlay, type DrawnMaskRect } from "../components/MaskOverlay";
 import { LineCheckPanel } from "../components/LineCheckPanel";
 import { OcrHighlightLayer } from "../components/OcrHighlightLayer";
-import { linesToCheck } from "../lib/linesToCheck";
+import { linesToCheck } from "@hindipdfeditor/pdf-engine/linesToCheck";
 import { PdfPageViewer } from "../components/PdfPageViewer";
 import { ToolShell } from "../components/ToolShell";
 import { TurnstileWidget } from "../components/TurnstileWidget";
-import { aiApiClient } from "../lib/aiApiClient";
+import { aiApiClient } from "@hindipdfeditor/pdf-engine/aiApiClient";
 import { trackToolEvent } from "../lib/analytics";
 import {
   editSnapshot,
   hasUnexportedChanges,
   useUnsavedChanges,
 } from "../lib/unsavedChanges";
-import { ptSizeToImagePx, ptToImagePx } from "../lib/coordinateMath";
-import { downloadPdfBlob, exportPdf } from "../lib/exportPdf";
+import { ptSizeToImagePx, ptToImagePx } from "@hindipdfeditor/pdf-engine/coordinateMath";
+import { downloadPdfBlob, exportPdf } from "@hindipdfeditor/pdf-engine/exportPdf";
 import {
   ensureFontsLoaded,
   type EditFontFamily,
   isSerifFamily,
   measureTextWidthPt,
   normalLineHeightRatio,
-} from "../lib/fontAsset";
+} from "@hindipdfeditor/pdf-engine/fontAsset";
 import type { TranslationDirection } from "@hindipdfeditor/translation-contract";
 
-import { translateOcrLines } from "../lib/geminiTranslate";
-import { detectLegacyFonts, isConvertibleLegacyFont } from "../lib/legacyFontDetector";
+import { translateOcrLines } from "@hindipdfeditor/pdf-engine/geminiTranslate";
+import { detectLegacyFonts, isConvertibleLegacyFont } from "@hindipdfeditor/pdf-engine/legacyFontDetector";
 import { shouldDismissFocusedEdit } from "../lib/editPointerIntent";
-import { findInDocument } from "../lib/findReplace";
-import { flowIntoParagraph } from "../lib/paragraphFlow";
-import { applyPagePlan, newIndexOf, pagePlan, remapDocument, type PageOp } from "../lib/pageOps";
+import { findInDocument } from "@hindipdfeditor/pdf-engine/findReplace";
+import { flowIntoParagraph } from "@hindipdfeditor/pdf-engine/paragraphFlow";
+import { applyPagePlan, newIndexOf, pagePlan, remapDocument, type PageOp } from "@hindipdfeditor/pdf-engine/pageOps";
 import { PagesPanel } from "../components/PagesPanel";
-import { lineReplacementFor } from "../lib/lineReplacement";
-import { cleanedRegionPreview } from "../lib/maskPreview";
+import { lineReplacementFor } from "@hindipdfeditor/pdf-engine/lineReplacement";
+import { cleanedRegionPreview } from "@hindipdfeditor/pdf-engine/maskPreview";
 import {
   type Bilingual,
   exportFailureMessage,
@@ -76,9 +76,9 @@ import {
   openFailureMessage,
   tooManyPagesMessage,
 } from "../lib/userMessages";
-import { detectTextImageLines, detectTextLines, detectTextLinesWithGemini, ocrPoolSize, onOcrUnavailable } from "../lib/ocr";
-import { nextOcrPage } from "../lib/ocrQueue";
-import { findOcrTargetAt, findTextEditAt } from "../lib/ocrHitTest";
+import { detectTextImageLines, detectTextLines, detectTextLinesWithGemini, ocrPoolSize, onOcrUnavailable } from "@hindipdfeditor/pdf-engine/ocr";
+import { nextOcrPage } from "@hindipdfeditor/pdf-engine/ocrQueue";
+import { findOcrTargetAt, findTextEditAt } from "@hindipdfeditor/pdf-engine/ocrHitTest";
 import {
   getPageCount,
   getPdfBase64,
@@ -90,11 +90,11 @@ import {
   samplePagePaperColor,
   sampleTextColor,
   setPdfBytes,
-} from "../lib/pdfToImages";
+} from "@hindipdfeditor/pdf-engine/pdfToImages";
 import { getTool, readEditModeFromLocation, type EditMode } from "../lib/tools";
-import { HIGHLIGHT_COLOR, linesOutsideWhiteouts } from "../lib/maskKinds";
-import { IMAGE_ACCEPT, ImageImportError, readImageFile, type ImportedImage } from "../lib/imageImport";
-import { clampToPage, placeImage, visiblePageCentre } from "../lib/imagePlacement";
+import { HIGHLIGHT_COLOR, linesOutsideWhiteouts } from "@hindipdfeditor/pdf-engine/maskKinds";
+import { IMAGE_ACCEPT, ImageImportError, readImageFile, type ImportedImage } from "@hindipdfeditor/pdf-engine/imageImport";
+import { clampToPage, placeImage, visiblePageCentre } from "@hindipdfeditor/pdf-engine/imagePlacement";
 import { applyDraft, type Draft } from "../lib/draft";
 import { useDraftAutosave } from "../hooks/useDraftAutosave";
 import { KeptDraftPrompt } from "../components/KeptDraftPrompt";
@@ -102,9 +102,9 @@ import {
   detectTranslationDirection,
   isTranslatableEnglishLine,
   isTranslatableHindiLine,
-} from "../lib/translationSource";
-import { buildTranslationLinesWithContext } from "../lib/translationContext";
-import { geometryForTranslatedLine } from "../lib/translateEdits";
+} from "@hindipdfeditor/pdf-engine/translationSource";
+import { buildTranslationLinesWithContext } from "@hindipdfeditor/pdf-engine/translationContext";
+import { geometryForTranslatedLine } from "@hindipdfeditor/pdf-engine/translateEdits";
 import {
   useEditStore,
   type DocumentState,
@@ -115,7 +115,7 @@ import {
   type TextEdit,
 } from "../state/editStore";
 import "./EditPdfTool.css";
-import { isBoldWeight, type FontWeight } from "../lib/fontWeight";
+import { isBoldWeight, type FontWeight } from "@hindipdfeditor/pdf-engine/fontWeight";
 
 
 const UNKNOWN_ENCODING_FONT_NAME = "unknown (font inspection failed)";

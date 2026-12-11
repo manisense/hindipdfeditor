@@ -23,7 +23,7 @@ import {
 } from '@cantoo/pdf-lib';
 
 import { changedFields, isLatinOnly, normaliseRect, sameRect, type FormValue, type FormWidget } from './pdfForm';
-import { validatePdfBytes } from '@hindipdfeditor/pdf-engine/pdfValidation';
+import { validatePdfBytes } from './pdfValidation';
 
 /** What a field's answer should look like, for {@link AppearanceRenderer}. */
 export type AppearanceRequest = {

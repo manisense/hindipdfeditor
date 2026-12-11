@@ -119,7 +119,7 @@ describe('repairedToUnicode', () => {
   });
 
   it('repairs backwards rakar in a real PDF while keeping real reph glyphs in reading order', async () => {
-    const noto = new Uint8Array(readFileSync(path.join(__dirname, '../../public/fonts/NotoSansDevanagari-Variable.ttf')));
+    const noto = new Uint8Array(readFileSync(path.join(__dirname, '../../../web-app/editor/public/fonts/NotoSansDevanagari-Variable.ttf')));
     const reading = fontGlyphText(noto).text;
     const gidOf = (ch: string) => {
       const found = [...reading.entries()].find(([, text]) => text === ch);
@@ -253,7 +253,7 @@ describe('repairedToUnicode', () => {
   });
 
   it('repairs a small bold subset alongside a mis-mapped regular sibling in a PDF while leaving a right sibling untouched', async () => {
-    const noto = new Uint8Array(readFileSync(path.join(__dirname, '../../public/fonts/NotoSansDevanagari-Variable.ttf')));
+    const noto = new Uint8Array(readFileSync(path.join(__dirname, '../../../web-app/editor/public/fonts/NotoSansDevanagari-Variable.ttf')));
     const reading = fontGlyphText(noto).text;
     const gidOf = (ch: string) => {
       const found = [...reading.entries()].find(([, text]) => text === ch);
@@ -339,7 +339,7 @@ describe('repairedToUnicode', () => {
   }, 30000);
 
   it('keeps Word 2021 िं and ां attached when CIDToGIDMap maps non-space Devanagari filler CIDs to space', async () => {
-    const noto = new Uint8Array(readFileSync(path.join(__dirname, '../../public/fonts/NotoSansDevanagari-Variable.ttf')));
+    const noto = new Uint8Array(readFileSync(path.join(__dirname, '../../../web-app/editor/public/fonts/NotoSansDevanagari-Variable.ttf')));
     const reading = fontGlyphText(noto).text;
     const gidOf = (ch: string) => {
       const found = [...reading.entries()].find(([, text]) => text === ch);

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { AppButton } from './AppButton';
 import { AppPopup } from './AppPopup';
-import { inkBounds } from '../lib/imagePlacement';
+import { inkBounds } from '@hindipdfeditor/pdf-engine/imagePlacement';
 import { useTx } from '../lib/i18n';
 import './SignaturePad.css';
 

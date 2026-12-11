@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { fontGlyphText, PRE_BASE_MARK, REPH_MARK } from './fontGlyphText';
 
-const noto = new Uint8Array(readFileSync(path.join(__dirname, '../../public/fonts/NotoSansDevanagari-Variable.ttf')));
+const noto = new Uint8Array(readFileSync(path.join(__dirname, '../../../web-app/editor/public/fonts/NotoSansDevanagari-Variable.ttf')));
 
 describe('fontGlyphText', () => {
   const reading = fontGlyphText(noto);

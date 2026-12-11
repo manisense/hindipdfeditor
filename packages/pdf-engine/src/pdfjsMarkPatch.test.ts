@@ -12,7 +12,7 @@ import { sharedPdfDocument } from './sharedPdfDocument';
  */
 describe('pdf.js mark test (scripts/patch-pdfjs.mjs)', () => {
   it('measures conjunct glyphs, so no Devanagari text item is zero width', async () => {
-    const bytes = new Uint8Array(readFileSync(path.join(__dirname, '../../../../mobile-app/fixtures/mismapped-tounicode-fixture.pdf')));
+    const bytes = new Uint8Array(readFileSync(path.join(__dirname, '../../../mobile-app/fixtures/mismapped-tounicode-fixture.pdf')));
     const page = await (await sharedPdfDocument(bytes)).getPage(1);
     const items = (await page.getTextContent()).items.filter((item) => 'str' in item && /[क-ह]/u.test(item.str));
     expect(items.length).toBeGreaterThan(0);

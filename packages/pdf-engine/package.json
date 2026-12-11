@@ -7,6 +7,17 @@
     "./*": "./src/*.ts"
   },
   "peerDependencies": {
-    "@cantoo/pdf-lib": "*"
+    "@anthro-ai/krutidev-unicode": "*",
+    "@cantoo/pdf-lib": "*",
+    "@hindipdfeditor/translation-contract": "*",
+    "@napi-rs/canvas": "*",
+    "docx": "*",
+    "docx-preview": "*",
+    "fflate": "*",
+    "harfbuzzjs": "*",
+    "html-to-image": "*",
+    "jszip": "*",
+    "pdfjs-dist": "*",
+    "tesseract.js": "*"
   }
 }

@@ -177,7 +177,7 @@ describe('applyActualText', () => {
   });
 
   it('applies /ActualText spans nested inside a #XX-escaped BDC tag in a real PDF', async () => {
-    const noto = new Uint8Array(readFileSync(path.join(__dirname, '../../public/fonts/NotoSansDevanagari-Variable.ttf')));
+    const noto = new Uint8Array(readFileSync(path.join(__dirname, '../../../web-app/editor/public/fonts/NotoSansDevanagari-Variable.ttf')));
     const reading = fontGlyphText(noto).text;
     const gidOf = (ch: string) => {
       const found = [...reading.entries()].find(([, text]) => text === ch);

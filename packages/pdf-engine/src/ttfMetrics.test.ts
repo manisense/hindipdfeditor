@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { parseTtfMetrics } from './ttfMetrics';
 
-const NOTO_SANS_PATH = path.resolve(__dirname, '../../public/fonts/NotoSansDevanagari-Variable.ttf');
+const NOTO_SANS_PATH = path.resolve(__dirname, '../../../web-app/editor/public/fonts/NotoSansDevanagari-Variable.ttf');
 
 describe('parseTtfMetrics', () => {
   it('reads metrics and advance widths from NotoSansDevanagari-Variable.ttf', () => {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
-import { addOwnWord, loadHindiSpeller } from '../lib/hindiDictionary';
-import type { HindiSpeller } from '../lib/hindiSpell';
+import { addOwnWord, loadHindiSpeller } from '@hindipdfeditor/pdf-engine/hindiDictionary';
+import type { HindiSpeller } from '@hindipdfeditor/pdf-engine/hindiSpell';
 import { useTx } from '../lib/i18n';
 import './SpellingPanel.css';
 

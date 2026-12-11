@@ -9,7 +9,7 @@ import { ToolShell } from "../components/ToolShell";
 import { trackToolEvent } from "../lib/analytics";
 import { downloadBlob } from "../lib/downloadBlob";
 import { useTx } from "../lib/i18n";
-import { cmToPx, resizeImage, type FitMode, type ResizeResult } from "../lib/resizeImage";
+import { cmToPx, resizeImage, type FitMode, type ResizeResult } from "@hindipdfeditor/pdf-engine/resizeImage";
 import { getTool } from "../lib/tools";
 import "./UtilityTool.css";
 import "./ResizeImageTool.css";
