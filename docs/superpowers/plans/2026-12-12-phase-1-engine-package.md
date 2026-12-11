@@ -31,7 +31,7 @@ The spec was written before the folder was read file by file. Four of its assump
 
 Two probes on 12 December 2026, using a throwaway package that imported `@cantoo/pdf-lib`, confirmed the approach:
 - Vitest from `web-app/editor` failed with `Failed to resolve import "@cantoo/pdf-lib"` until `resolve.dedupe` listed the dependency. It also failed with `Cannot find module '/@fs/…'` until `server.fs.allow` listed `../../packages`.
-- tsc failed with `TS2307: Cannot find module '@cantoo/pdf-lib'` until `paths: { "*": ["./node_modules/*", "./node_modules/@types/*"] }` was added.
+- tsc failed with `TS2307: Cannot find module '@cantoo/pdf-lib'` until `paths: { "*": ["./node_modules/@types/*", "./node_modules/*"] }` was added.
 
 ## File structure
 
@@ -136,11 +136,11 @@ In `web-app/editor/tsconfig.json` `compilerOptions`, add:
 
 ```json
 "paths": {
-  "*": ["./node_modules/*", "./node_modules/@types/*"]
+  "*": ["./node_modules/@types/*", "./node_modules/*"]
 }
 ```
 
-In `web-app/editor/vite.config.ts`, add `searchForWorkspaceRoot` to the `vitest/config` import line (`import { defineConfig, searchForWorkspaceRoot, type Plugin } from "vitest/config";`). Then, below `siteAssetsDir`, add:
+In `web-app/editor/vite.config.ts`, add `import { searchForWorkspaceRoot } from "vite";` (`vitest/config` does not export it; `@types` must come first in `paths`, or tsc picks `react/index.js` over `@types/react`). Then, below `siteAssetsDir`, add:
 
 ```ts
 const engineDir = path.resolve(rootDir, "../../packages/pdf-engine");

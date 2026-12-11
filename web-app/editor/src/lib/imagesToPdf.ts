@@ -1,6 +1,6 @@
 import { PDFDocument } from "@cantoo/pdf-lib";
 
-import { validatePdfBytes } from "./pdfValidation";
+import { validatePdfBytes } from "@hindipdfeditor/pdf-engine/pdfValidation";
 
 /** A4 in PDF points. */
 const A4_PT = { width: 595.28, height: 841.89 };

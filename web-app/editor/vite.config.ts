@@ -4,10 +4,20 @@ import { fileURLToPath } from "node:url";
 
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { searchForWorkspaceRoot } from "vite";
 import { defineConfig, type Plugin } from "vitest/config";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 const siteAssetsDir = path.resolve(rootDir, "../assets");
+const engineDir = path.resolve(rootDir, "../../packages/pdf-engine");
+// The engine package has no node_modules of its own; resolve its imports from this app's.
+const engineDeps = Object.keys(
+  (
+    JSON.parse(fs.readFileSync(path.join(engineDir, "package.json"), "utf8")) as {
+      peerDependencies?: Record<string, string>;
+    }
+  ).peerDependencies ?? {},
+);
 
 /** Serves `web-app/assets` at `/assets/*` during `vite` so hub images resolve like production. */
 function serveSiteAssets(): Plugin {
@@ -67,12 +77,15 @@ export default defineConfig({
       },
     },
   },
+  resolve: { dedupe: engineDeps },
+  ssr: { noExternal: ["@hindipdfeditor/pdf-engine"] },
   server: {
     port: 5173,
+    fs: { allow: [searchForWorkspaceRoot(rootDir), engineDir] },
   },
   test: {
     environment: "happy-dom",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "../../packages/pdf-engine/src/**/*.test.ts"],
     globals: true,
     setupFiles: ["src/test/setupCanvas.ts"],
   },
