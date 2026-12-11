@@ -85,6 +85,27 @@ export function score(outputText, truthText) {
   return { correct, total: truth.length, recall: truth.length > 0 ? correct / truth.length : 1, extra };
 }
 
+/** English words: tokens of two or more Latin letters, lowercase NFC. */
+export function englishWords(text) {
+  return allWords(text).filter((word) => /^[a-z][a-z'’]+$/u.test(word));
+}
+
+/** Returns { correct, total, recall } for English words, counted as a multiset. */
+export function englishScore(outputText, truthText) {
+  const remaining = new Map();
+  const truth = englishWords(truthText);
+  for (const word of truth) remaining.set(word, (remaining.get(word) ?? 0) + 1);
+  let correct = 0;
+  for (const word of englishWords(outputText)) {
+    const left = remaining.get(word) ?? 0;
+    if (left > 0) {
+      remaining.set(word, left - 1);
+      correct += 1;
+    }
+  }
+  return { correct, total: truth.length, recall: truth.length > 0 ? correct / truth.length : 1 };
+}
+
 function findBestSpan(lineWords, outWords, positionsByWord, claimed, anchorPos) {
   const m = lineWords.length;
   const need = new Map();

@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  englishScore,
   headerFooterLeakage,
   hindiWords,
   parseCliArgs,
@@ -167,4 +168,13 @@ test("CLI outputs word recall, readingOrder, and optional leakage with --repeate
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("englishScore counts Latin words as a multiset, case-insensitive", () => {
+  const result = englishScore("The Notice the notice 2026", "The notice, the NOTICE dated 2026.");
+  assert.deepEqual(result, { correct: 4, total: 5, recall: 0.8 });
+});
+
+test("englishScore ignores Devanagari and bare numbers", () => {
+  assert.deepEqual(englishScore("सूचना 12", "सूचना 12"), { correct: 0, total: 0, recall: 1 });
 });
