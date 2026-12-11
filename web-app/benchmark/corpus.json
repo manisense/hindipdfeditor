@@ -11,7 +11,7 @@
   {
     "id": "04_up_rti",
     "set": "public",
-    "category": "digital-word",
+    "category": "legacy",
     "page": 1,
     "truth": "truth/04_up_rti-p1.txt",
     "url": "https://rtionline.up.gov.in/RTI-Rules-2015-Hindi.pdf",
@@ -47,7 +47,7 @@
   {
     "id": "33_univ_du",
     "set": "public",
-    "category": "digital-other",
+    "category": "legacy",
     "page": 1,
     "truth": "truth/33_univ_du-p1.txt",
     "url": "https://www.du.ac.in/du/uploads/05062018_RTI_hindi.pdf",
@@ -68,15 +68,6 @@
     "category": "digital-other",
     "page": 1,
     "truth": "truth/15_bpsc_2-p1.txt",
-    "url": "https://bpsc.bihar.gov.in/wp-content/uploads/BPSC_content/Notices/Advt-43-2025-LDC-Sub-Hindi-Final-answer-key_BPSC-20251121-rbw1ay.pdf",
-    "sha256": "32e4ad0db83be1dcafea74bc5a948e1dfa960aec242a1c534ec25f653da2a094"
-  },
-  {
-    "id": "15_bpsc_2",
-    "set": "public",
-    "category": "legacy",
-    "page": 3,
-    "truth": "truth/15_bpsc_2-p3.txt",
     "url": "https://bpsc.bihar.gov.in/wp-content/uploads/BPSC_content/Notices/Advt-43-2025-LDC-Sub-Hindi-Final-answer-key_BPSC-20251121-rbw1ay.pdf",
     "sha256": "32e4ad0db83be1dcafea74bc5a948e1dfa960aec242a1c534ec25f653da2a094"
   },
