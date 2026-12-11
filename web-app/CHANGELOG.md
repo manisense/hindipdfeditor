@@ -1,5 +1,10 @@
 # Changelog
 
+## English words and numbers on scans, 12 December 2026
+
+### Fixed
+- On scanned pages, English words, numbers and dates inside Hindi lines now take the English OCR model's reading when it is more confident (the Hindi model read "WhatsApp" as "४५02:5/#00", 43210 as 43270 and 12/11/2026 as 2//2026). This already worked for PDFs with a text layer; full-page scans in Edit PDF and PDF to Word now get it too, upright and rotated. A Hindi word is replaced only by a sure (80+) English reading with Latin letters, so codes like स्वास्थ्य-सी-ए(3)6/2020 keep their Hindi, and an English word covering two Hindi fragments is written once. Quality Index (28 pages): English words 72.1 % → 86.6 % (scans 47.0 % → 80.8 %), numbers 80.7 % → 85.2 %, reading order 74.2 % → 76.8 %, Hindi words unchanged at 88.9 %; no page worse on any measure. New baseline accepted.
+
 ## Engine package, 12 December 2026
 
 ### Changed

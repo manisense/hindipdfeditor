@@ -353,13 +353,6 @@ async function recognizePage(
   return data;
 }
 
-async function recognizeWithLanguage(
-  imageUri: string,
-  language: "hin" | "eng",
-): Promise<RecognizedLine[]> {
-  return tesseractPageToRecognized(await recognizePage(imageUri, language));
-}
-
 /**
  * Hindi OCR text of an area of the page image, a little larger than the area so edge letters
  * are whole.
@@ -811,12 +804,25 @@ async function loadImageCanvas(imageUri: string): Promise<HTMLCanvasElement> {
  * do we retry at 90° and 270° clockwise, adopt the winning orientation if decisively stronger, and
  * map its boxes back to the page's own coordinates.
  */
+/**
+ * Lines of a page image read by both models: Hindi-model lines carry the English model's reading of
+ * their English words, numbers and dates (`mergeWordReadings`), then the two line lists merge
+ * (`mergeOcrLines`). Boxes in image px.
+ */
+function mergePageReadings(hindiPage: TesseractPage, latinPage: TesseractPage): RecognizedLine[] {
+  return mergeOcrLines(
+    tesseractPageToRecognized(hindiPage, tesseractPageWords(latinPage)),
+    tesseractPageToRecognized(latinPage),
+  );
+}
+
 async function recognizeFullPage(imaged: PageState): Promise<OcrLine[]> {
-  const [devanagariLines, latinLines] = await Promise.all([
-    recognizeWithLanguage(imaged.backgroundImageUri, "hin"),
-    recognizeWithLanguage(imaged.backgroundImageUri, "eng"),
+  const [hindiPage, latinPage] = await Promise.all([
+    recognizePage(imaged.backgroundImageUri, "hin"),
+    recognizePage(imaged.backgroundImageUri, "eng"),
   ]);
-  const uprightMerged = mergeOcrLines(devanagariLines, latinLines);
+  const devanagariLines = tesseractPageToRecognized(hindiPage);
+  const uprightMerged = mergePageReadings(hindiPage, latinPage);
   if (!shouldTryRotatedOcr(uprightMerged)) {
     return toOcrLines(uprightMerged, imaged);
   }
@@ -832,31 +838,33 @@ async function recognizeFullPage(imaged: PageState): Promise<OcrLine[]> {
 
     const uri90 = rotateCanvas(sourceCanvas, 90).toDataURL("image/jpeg", 0.92);
     const uri270 = rotateCanvas(sourceCanvas, 270).toDataURL("image/jpeg", 0.92);
-    const [hin90, hin270] = await Promise.all([
-      recognizeWithLanguage(uri90, "hin"),
-      recognizeWithLanguage(uri270, "hin"),
+    const [hinPage90, hinPage270] = await Promise.all([
+      recognizePage(uri90, "hin"),
+      recognizePage(uri270, "hin"),
     ]);
+    const hin90 = tesseractPageToRecognized(hinPage90);
+    const hin270 = tesseractPageToRecognized(hinPage270);
 
     const score90 = scoreOcrReading(hin90);
     const score270 = scoreOcrReading(hin270);
     const bestHinAngle: OcrRotation = score90 >= score270 ? 90 : 270;
     const bestHinLines = bestHinAngle === 90 ? hin90 : hin270;
+    const bestHinPage = bestHinAngle === 90 ? hinPage90 : hinPage270;
     const bestHinUri = bestHinAngle === 90 ? uri90 : uri270;
 
     let winnerAngle: OcrRotation;
     let winnerMerged: RecognizedLine[];
     if (isBetterOrientation(bestHinLines, devanagariLines)) {
-      const engBest = await recognizeWithLanguage(bestHinUri, "eng");
       winnerAngle = bestHinAngle;
-      winnerMerged = mergeOcrLines(bestHinLines, engBest);
+      winnerMerged = mergePageReadings(bestHinPage, await recognizePage(bestHinUri, "eng"));
     } else {
       // Pure-English rotated scans may score poorly in the Hindi model alone: check English on both.
-      const [eng90, eng270] = await Promise.all([
-        recognizeWithLanguage(uri90, "eng"),
-        recognizeWithLanguage(uri270, "eng"),
+      const [engPage90, engPage270] = await Promise.all([
+        recognizePage(uri90, "eng"),
+        recognizePage(uri270, "eng"),
       ]);
-      const merged90 = mergeOcrLines(hin90, eng90);
-      const merged270 = mergeOcrLines(hin270, eng270);
+      const merged90 = mergePageReadings(hinPage90, engPage90);
+      const merged270 = mergePageReadings(hinPage270, engPage270);
       if (scoreOcrReading(merged90) >= scoreOcrReading(merged270)) {
         winnerAngle = 90;
         winnerMerged = merged90;
