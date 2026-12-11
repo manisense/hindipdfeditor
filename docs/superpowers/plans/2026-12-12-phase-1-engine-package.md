@@ -370,7 +370,7 @@ import { expect, test } from "vitest";
 const src = path.dirname(fileURLToPath(import.meta.url));
 // UI libraries and app state stay in web-app/editor.
 const FORBIDDEN_PACKAGES = ["react", "react-dom", "zustand", "lucide-react", "motion", "clsx", "tailwind-merge"];
-const SPECIFIER = /(?:from\s+|import\s*\(\s*|vi\.mock\(\s*)["']([^"']+)["']/gu;
+const SPECIFIER = /(?:from\s+|import\s+|import\s*\(\s*|vi\.mock\(\s*)["']([^"']+)["']/gu;
 
 function sources(): string[] {
   return readdirSync(src).filter((f) => /\.(ts|tsx)$/u.test(f));
