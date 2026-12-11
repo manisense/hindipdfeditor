@@ -12,7 +12,7 @@ import { dictionaryMiss, loadDictionary } from "./dictionaryMiss.mjs";
 import { runExportChecks } from "./exportChecks.mjs";
 import { compare, summarize } from "./qualityIndex.mjs";
 import { runPdfToWord } from "./runHpe.mjs";
-import { englishScore, readOutput, readingOrder, score } from "./score.mjs";
+import { englishScore, numberScore, readOutput, readingOrder, score } from "./score.mjs";
 
 const require = createRequire(import.meta.url);
 const args = process.argv.slice(2);
@@ -63,6 +63,7 @@ for (const tool of tools) {
       tool,
       hindiRecall: score(text, truth).recall,
       englishRecall: englishScore(text, truth).recall,
+      numberRecall: numberScore(text, truth).recall,
       readingOrder: readingOrder(text, truth).order,
       dictionaryMissRate: dictionaryMiss(text, dictionary).rate,
       seconds: tool === "hpe" ? (seconds.get(key) ?? NaN) : NaN,
@@ -91,16 +92,16 @@ for (const [prefix, group] of groups) {
     lines.push(
       `## ${tool}`,
       "",
-      "| Scope | Pages | Hindi words | English words | Reading order | Dictionary miss | Seconds/page |",
-      "|---|---:|---:|---:|---:|---:|---:|",
+      "| Scope | Pages | Hindi words | English words | Numbers | Reading order | Dictionary miss | Seconds/page |",
+      "|---|---:|---:|---:|---:|---:|---:|---:|",
     );
     for (const [scope, m] of [["overall", overall], ...Object.entries(byCategory)]) {
       const speed = Number.isNaN(m.secondsPerPage) ? "—" : m.secondsPerPage.toFixed(1);
-      lines.push(`| ${scope} | ${m.pages} | ${pct(m.hindiRecall)} | ${pct(m.englishRecall)} | ${pct(m.readingOrder)} | ${pct(m.dictionaryMissRate)} | ${speed} |`);
+      lines.push(`| ${scope} | ${m.pages} | ${pct(m.hindiRecall)} | ${pct(m.englishRecall)} | ${pct(m.numberRecall)} | ${pct(m.readingOrder)} | ${pct(m.dictionaryMissRate)} | ${speed} |`);
     }
-    lines.push("", "| Page | Hindi words | English words | Reading order | Dictionary miss |", "|---|---:|---:|---:|---:|");
+    lines.push("", "| Page | Hindi words | English words | Numbers | Reading order | Dictionary miss |", "|---|---:|---:|---:|---:|---:|");
     for (const r of group.filter((row) => row.tool === tool)) {
-      lines.push(`| ${r.key} | ${pct(r.hindiRecall)} | ${pct(r.englishRecall)} | ${pct(r.readingOrder)} | ${pct(r.dictionaryMissRate)} |`);
+      lines.push(`| ${r.key} | ${pct(r.hindiRecall)} | ${pct(r.englishRecall)} | ${pct(r.numberRecall)} | ${pct(r.readingOrder)} | ${pct(r.dictionaryMissRate)} |`);
     }
     lines.push("");
   }

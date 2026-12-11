@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 
 import {
   englishScore,
+  numberScore,
+  numberTokens,
   headerFooterLeakage,
   hindiWords,
   parseCliArgs,
@@ -177,4 +179,18 @@ test("englishScore counts Latin words as a multiset, case-insensitive", () => {
 
 test("englishScore ignores Devanagari and bare numbers", () => {
   assert.deepEqual(englishScore("सूचना 12", "सूचना 12"), { correct: 0, total: 0, recall: 1 });
+});
+
+test("numberTokens keeps dates and codes whole and maps Devanagari digits", () => {
+  assert.deepEqual(numberTokens("दिनांक 15-06-2025, क्रमांक 1/1/4/0013 और ४५ पद (3)."), [
+    "15-06-2025",
+    "1/1/4/0013",
+    "45",
+    "3",
+  ]);
+});
+
+test("numberScore counts number tokens as a multiset; a wrong digit misses the whole token", () => {
+  assert.deepEqual(numberScore("15 जुलाई 204 और 12", "15 जुलाई 2024 और 12 12"), { correct: 2, total: 4, recall: 0.5 });
+  assert.deepEqual(numberScore("सूचना", "सूचना"), { correct: 0, total: 0, recall: 1 });
 });

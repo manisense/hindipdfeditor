@@ -1,5 +1,5 @@
 // Pure aggregation and baseline comparison for the Quality Index.
-const HIGHER_IS_BETTER = ["hindiRecall", "englishRecall", "readingOrder"];
+const HIGHER_IS_BETTER = ["hindiRecall", "englishRecall", "numberRecall", "readingOrder"];
 const LOWER_IS_BETTER = ["dictionaryMissRate"];
 
 function measures(rows) {
@@ -8,6 +8,7 @@ function measures(rows) {
     pages: rows.length,
     hindiRecall: mean("hindiRecall"),
     englishRecall: mean("englishRecall"),
+    numberRecall: mean("numberRecall"),
     readingOrder: mean("readingOrder"),
     dictionaryMissRate: mean("dictionaryMissRate"),
     // NaN when any row has no time (outputs collected by hand from other tools).

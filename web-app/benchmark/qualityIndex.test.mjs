@@ -9,6 +9,7 @@ const row = (over) => ({
   tool: "hpe",
   hindiRecall: 0.9,
   englishRecall: 1,
+  numberRecall: 1,
   readingOrder: 1,
   dictionaryMissRate: 0.1,
   seconds: 10,
@@ -44,4 +45,13 @@ test("missing seconds (competitor rows) do not poison the speed mean", () => {
   const summary = summarize([row({ tool: "ilovepdf", seconds: NaN })]);
   assert.ok(Number.isNaN(summary.ilovepdf.overall.secondsPerPage));
   assert.equal(summary.ilovepdf.overall.hindiRecall, 0.9);
+});
+
+test("a lower number recall is a regression", () => {
+  const base = summarize([row({})]);
+  assert.equal(base.hpe.overall.numberRecall, 1);
+  assert.deepEqual(compare(summarize([row({ numberRecall: 0.9 })]), base), [
+    "hpe overall numberRecall 100.0% → 90.0%",
+    "hpe scan numberRecall 100.0% → 90.0%",
+  ]);
 });

@@ -106,6 +106,31 @@ export function englishScore(outputText, truthText) {
   return { correct, total: truth.length, recall: truth.length > 0 ? correct / truth.length : 1 };
 }
 
+const NUMBER = /[0-9\u0966-\u096F]+(?:[./:-][0-9\u0966-\u096F]+)*/gu;
+
+/** Number tokens (dates, codes, amounts) with Devanagari digits mapped to ASCII. */
+export function numberTokens(text) {
+  return (text.normalize("NFC").match(NUMBER) ?? []).map((token) =>
+    token.replace(/[\u0966-\u096F]/gu, (d) => String(d.codePointAt(0) - 0x0966)),
+  );
+}
+
+/** Returns { correct, total, recall } for number tokens, counted as a multiset. */
+export function numberScore(outputText, truthText) {
+  const remaining = new Map();
+  const truth = numberTokens(truthText);
+  for (const token of truth) remaining.set(token, (remaining.get(token) ?? 0) + 1);
+  let correct = 0;
+  for (const token of numberTokens(outputText)) {
+    const left = remaining.get(token) ?? 0;
+    if (left > 0) {
+      remaining.set(token, left - 1);
+      correct += 1;
+    }
+  }
+  return { correct, total: truth.length, recall: truth.length > 0 ? correct / truth.length : 1 };
+}
+
 function findBestSpan(lineWords, outWords, positionsByWord, claimed, anchorPos) {
   const m = lineWords.length;
   const need = new Map();
