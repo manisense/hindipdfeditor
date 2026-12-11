@@ -1,5 +1,6 @@
 import replacementFonts from '../../public/fonts/replacement/manifest.json';
 import { cssWeight, type FontWeight } from './fontWeight';
+import { engineAssetUrl } from './engineAssets';
 
 /** Bundled Noto families: full Devanagari and Latin coverage. */
 export type DevanagariFontFamily = 'NotoSansDevanagari' | 'NotoSerifDevanagari';
@@ -13,9 +14,9 @@ export type MatchedFontFamily = 'Hind' | 'Tinos' | 'Arimo' | 'Carlito' | 'Calade
 
 export type EditFontFamily = DevanagariFontFamily | MatchedFontFamily;
 
-const NOTO_URLS: Record<DevanagariFontFamily, string> = {
-  NotoSansDevanagari: '/edit/fonts/NotoSansDevanagari-Variable.ttf',
-  NotoSerifDevanagari: '/edit/fonts/NotoSerifDevanagari-Variable.ttf',
+const NOTO_PATHS: Record<DevanagariFontFamily, string> = {
+  NotoSansDevanagari: 'fonts/NotoSansDevanagari-Variable.ttf',
+  NotoSerifDevanagari: 'fonts/NotoSerifDevanagari-Variable.ttf',
 };
 
 const SERIF_FAMILIES = new Set<string>(['NotoSerifDevanagari', 'Tinos', 'Caladea']);
@@ -30,7 +31,7 @@ export function isSerifFamily(family: string): boolean {
  * Noto faces are variable fonts; matched families ship the weights listed in the manifest.
  */
 export function availableWeights(family: string): number[] {
-  if (family in NOTO_URLS) return [300, 400, 500, 600, 700];
+  if (family in NOTO_PATHS) return [300, 400, 500, 600, 700];
   const weights = new Set<number>();
   for (const font of replacementFonts) {
     if (font.family !== family || font.style !== 'normal') continue;
@@ -56,17 +57,17 @@ export function ensureFontsLoaded(): void {
   const styleId = 'hindi-pdf-editor-fonts';
   if (document.getElementById(styleId)) return;
 
-  const noto = (Object.entries(NOTO_URLS) as [DevanagariFontFamily, string][]).map(
-    ([family, url]) => `@font-face {
+  const noto = (Object.entries(NOTO_PATHS) as [DevanagariFontFamily, string][]).map(
+    ([family, assetPath]) => `@font-face {
       font-family: '${family}';
-      src: url('${url}') format('truetype');
+      src: url('${engineAssetUrl(assetPath)}') format('truetype');
       font-weight: 100 900;
     }`,
   );
   const matched = replacementFonts.map(
     (font) => `@font-face {
       font-family: '${font.family}';
-      src: url('/edit/fonts/replacement/${font.file}') format('woff2');
+      src: url('${engineAssetUrl(`fonts/replacement/${font.file}`)}') format('woff2');
       font-style: ${font.style};
       font-weight: ${font.weight};
       unicode-range: ${font.unicodeRange};

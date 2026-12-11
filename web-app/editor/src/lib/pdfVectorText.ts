@@ -53,6 +53,7 @@ import {
   type OwnFontProgramInfo,
 } from './ownFont';
 import { parseTtfMetrics, type TtfMetrics } from './ttfMetrics';
+import { engineAssetUrl } from './engineAssets';
 
 /** Positioned single line of text in editor space (PDF points, top-left origin). */
 export type PositionedLine = {
@@ -91,9 +92,9 @@ export type VectorTextDeps = {
   loadFontBytes?: (family: string) => Promise<Uint8Array | null>;
 };
 
-const BUNDLED_TTF_URLS: Record<string, string> = {
-  NotoSansDevanagari: '/edit/fonts/NotoSansDevanagari-Variable.ttf',
-  NotoSerifDevanagari: '/edit/fonts/NotoSerifDevanagari-Variable.ttf',
+const BUNDLED_TTF_PATHS: Record<string, string> = {
+  NotoSansDevanagari: 'fonts/NotoSansDevanagari-Variable.ttf',
+  NotoSerifDevanagari: 'fonts/NotoSerifDevanagari-Variable.ttf',
 };
 
 const SYNTHETIC_ITALIC_SHEAR = 0.25;
@@ -103,12 +104,13 @@ const fontBytesCache = new Map<string, Promise<Uint8Array>>();
 
 /** Returns whether a font family has a bundled raw TrueType binary supported by Plan B. */
 export function hasBundledTrueTypeFont(family: string): boolean {
-  return family in BUNDLED_TTF_URLS;
+  return family in BUNDLED_TTF_PATHS;
 }
 
 async function defaultLoadFontBytes(family: string): Promise<Uint8Array | null> {
-  const url = BUNDLED_TTF_URLS[family];
-  if (!url) return null;
+  const assetPath = BUNDLED_TTF_PATHS[family];
+  if (!assetPath) return null;
+  const url = engineAssetUrl(assetPath);
   let pending = fontBytesCache.get(url);
   if (!pending) {
     pending = fetch(url)

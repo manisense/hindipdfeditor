@@ -1,4 +1,5 @@
 import { HindiSpeller } from './hindiSpell';
+import { engineAssetUrl } from './engineAssets';
 
 /** Words the user added, kept in this browser only. */
 const OWN_WORDS_KEY = 'hpe-hindi-own-words';
@@ -20,7 +21,7 @@ function ownWords(): Set<string> {
  */
 export function loadHindiSpeller(): Promise<HindiSpeller> {
   if (!speller) {
-    speller = fetch('/edit/dict/hi-words.txt')
+    speller = fetch(engineAssetUrl('dict/hi-words.txt'))
       .then((response) => {
         if (!response.ok) throw new Error(`word list: HTTP ${response.status}`);
         return response.text();

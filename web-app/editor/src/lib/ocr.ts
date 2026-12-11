@@ -75,6 +75,7 @@ import {
   type OcrRotation,
 } from "./rotatedScanOcr";
 import type { OcrLine, PageState } from './model';
+import { engineAssetUrl } from "./engineAssets";
 
 /**
  * OCR engine, worker and language data are served from this site (copied from pinned npm
@@ -82,7 +83,7 @@ import type { OcrLine, PageState } from './model';
  * Absolute URLs: the worker runs from a blob URL, where relative paths do not resolve.
  */
 function ocrAssetOptions() {
-  const base = new URL("/edit/ocr/", window.location.origin).href;
+  const base = new URL(engineAssetUrl("ocr/"), window.location.origin).href;
   return {
     workerPath: `${base}worker.min.js`,
     corePath: `${base}core`,

@@ -1,3 +1,5 @@
+import { engineAssetUrl } from './engineAssets';
+
 /**
  * Parameters for `pdfjs.getDocument` that point pdf.js at the runtime data this site serves from
  * `/edit/pdfjs/` (copied from pdfjs-dist by `scripts/copy-pdfjs-assets.mjs`): character maps,
@@ -8,7 +10,7 @@
  */
 export function pdfjsDocumentParams(data: Uint8Array) {
   if (typeof window === 'undefined') return { data };
-  const base = new URL('/edit/pdfjs/', window.location.origin).href;
+  const base = new URL(engineAssetUrl('pdfjs/'), window.location.origin).href;
   return {
     data,
     cMapUrl: `${base}cmaps/`,
