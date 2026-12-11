@@ -80,6 +80,7 @@ Done for a problem = its **Done when** line holds on production, with the eviden
 - **Approach:** when the owner sends competitor outputs for `notice-digital.pdf` and `notice-scanned.pdf`, score them with `score.mjs`, then build a dated `/benchmark/` page with method, files and screenshots. Re-run quarterly.
 - **Owner decision:** granted for publishing measured results; waiting for the owner's manual runs.
 - **Done when:** `/benchmark/` is live with dated, reproducible scores for at least iLovePDF, Smallpdf, Sejda and Acrobat.
+- **Status (12 December 2026):** Quality Index v1 built (`web-app/benchmark/README.md`, web ADR 0027) with a baseline on 25 public pages and 3 fixtures; waiting for competitor outputs (owner decision #8).
 
 ### 8. AI features: Sarvam, live test, paying for them
 

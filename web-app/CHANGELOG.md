@@ -1,5 +1,12 @@
 # Changelog
 
+## Quality Index, 12 December 2026
+
+### Added
+- `npm run quality-index` scores our PDF to Word on 25 pinned public government, court, university and bank pages plus the three repo fixtures (and two private pages, locally only), against hand-checked truth: Hindi words, English words, numbers, reading order, dictionary miss, seconds per page, and an export check. It writes dated results and fails on any drop of more than half a point against the baseline. Web ADR 0027; `benchmark/README.md`.
+- Baseline (28 pages): Hindi words 88.9 %, English words 72.1 %, numbers 80.7 %, reading order 74.2 %, 7.8 s per page. Digital and KrutiDev pages score about 99 %.
+- Gaps it found: English on scans is mostly lost (47 % on plain scans; 0 % on the scanned notice fixture); ruled tables and dense posters on scans fall apart (Uttarakhand holiday list 68 % Hindi words, UPPSC calendar 47 %, Gautam Buddh Nagar poster 17 %); numbers on scans are often wrong (71 %); one Rajasthan High Court page drops whole lines (62 %); in an export the edited word is not searchable. Android is not measured yet.
+
 ## The installed app works offline, 4 December 2026
 
 ### Added
