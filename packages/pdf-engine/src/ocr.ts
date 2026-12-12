@@ -69,6 +69,7 @@ import {
   hasPageInk,
   isBetterOrientation,
   mapRotatedLinesToPage,
+  deskewCanvas,
   rotateCanvas,
   scoreOcrReading,
   shouldTryRotatedOcr,
@@ -660,14 +661,17 @@ export async function detectTextImageLines(page: PageState, lines: readonly OcrL
  * Devanagari): table cells of a scanned page, where full-page OCR runs rows across cells.
  *
  * @param areas Areas, in pt (top-left origin), already inside any borders.
+ * @param skewDegrees The page image's skew (see `pageSkew.ts`); areas are in the image turned
+ *   level by it.
  * @returns Each area's text, or null when nothing readable was found.
  */
 export function readAreas(
   pageIndex: number,
   areas: ImageBox[],
   rotation?: OcrRotation,
+  skewDegrees = 0,
 ): Promise<(string | null)[]> {
-  return areas.length > 0 ? readImageRows(pageIndex, areas, true, rotation) : Promise.resolve([]);
+  return areas.length > 0 ? readImageRows(pageIndex, areas, true, rotation, skewDegrees) : Promise.resolve([]);
 }
 
 /** Whether text has Devanagari letters or signs (not just Devanagari digits or dandas). */
@@ -698,9 +702,11 @@ async function readImageRows(
   rows: ImageBox[],
   bothLanguages = false,
   rotation?: OcrRotation,
+  skewDegrees = 0,
 ): Promise<(string | null)[]> {
   const renderedCanvas = await renderPageCanvas(pageIndex, TEXT_IMAGE_PX_PER_PT);
-  const pageCanvas = rotation ? rotateCanvas(renderedCanvas, rotation) : renderedCanvas;
+  const turnedCanvas = rotation ? rotateCanvas(renderedCanvas, rotation) : renderedCanvas;
+  const pageCanvas = skewDegrees ? deskewCanvas(turnedCanvas, skewDegrees) : turnedCanvas;
   const { strips } = stackStrips(rows, { widthPx: pageCanvas.width, heightPx: pageCanvas.height }, TEXT_IMAGE_PX_PER_PT, 2);
   const crops = strips.map((strip) => {
     const margin = 12;

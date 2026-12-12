@@ -61,6 +61,25 @@ function covered(lines: readonly Ruling[], at: number, from: number, to: number)
   return total >= BORDER_COVERAGE * (to - from);
 }
 
+/** Farthest (pt) a scanned vertical line may end from a horizontal line and still meet it. */
+const END_SNAP_PT = 2.5;
+
+/**
+ * Rulings found in a page image without the vertical runs that end inside a row. Letter stems on
+ * neighbouring rows of a tight table touch the line between them and read as one vertical run
+ * (stem, line, stem) that splits columns into slivers; a real column line starts and ends on a
+ * horizontal line.
+ *
+ * @param rulings Ruling segments in editor space (pt, top-left origin).
+ */
+export function withoutFloatingVerticals(rulings: readonly Ruling[]): Ruling[] {
+  const lines = mergeCollinear(rulings);
+  const horizontals = lines.filter((l) => l.horizontal);
+  const meets = (v: Ruling, y: number) =>
+    horizontals.some((h) => Math.abs(h.at - y) <= END_SNAP_PT && v.at >= h.from - SNAP_PT && v.at <= h.to + SNAP_PT);
+  return lines.filter((l) => l.horizontal || (meets(l, l.from) && meets(l, l.to)));
+}
+
 /**
  * Ruled tables on a page.
  *

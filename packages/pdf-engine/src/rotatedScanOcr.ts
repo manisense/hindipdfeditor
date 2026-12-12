@@ -232,6 +232,26 @@ export function rotateCanvas(src: HTMLCanvasElement, rotation: OcrRotation): HTM
 }
 
 /**
+ * A copy of a page image turned back by a small skew so its lines are level (see `pageSkew.ts`),
+ * the same size, the uncovered corners white.
+ *
+ * @param degrees The page's skew, in degrees (positive: lines fall to the right).
+ */
+export function deskewCanvas(src: HTMLCanvasElement, degrees: number): HTMLCanvasElement {
+  const dst = document.createElement('canvas');
+  dst.width = src.width;
+  dst.height = src.height;
+  const ctx = dst.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context unavailable');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, dst.width, dst.height);
+  ctx.translate(dst.width / 2, dst.height / 2);
+  ctx.rotate((-degrees * Math.PI) / 180);
+  ctx.drawImage(src, -src.width / 2, -src.height / 2);
+  return dst;
+}
+
+/**
  * Drops picture boxes that represent the scanned page image itself on an OCR'd page. Without this,
  * a scan covering 60–84% of the page (below `MAX_PICTURE_PAGE_SHARE`) becomes a Word picture
  * anchor whose vertical span swallows every OCR text line painted over it.

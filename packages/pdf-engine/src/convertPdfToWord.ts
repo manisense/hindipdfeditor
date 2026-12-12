@@ -16,13 +16,15 @@ import { rulingsFromImage } from './rasterRulings';
 import {
   filterScanPictures,
   mapPageBoxToUpright,
+  deskewCanvas,
   rotateCanvas,
   type OcrRotation,
 } from './rotatedScanOcr';
 import { detectRunningHeadersFooters } from './runningHeaders';
 import { missingGlyphPagesOf, sharedPdfDocument } from './sharedPdfDocument';
 import { OPS, Util } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { detectTables, type DetectedTable } from './tableDetect';
+import { estimateSkewDegrees } from './pageSkew';
+import { detectTables, withoutFloatingVerticals, type DetectedTable } from './tableDetect';
 import { pageBlocks, type WordPicture } from './wordLayout';
 import type { OcrLine, PageState } from './model';
 
@@ -185,9 +187,9 @@ export async function convertPdfToWord(
     // A scan has no drawn lines to read: find its tables in the page image and read each cell.
     if (tables.length === 0 && pageLines.length > 0 && pageLines.every((line) => line.source === 'ocr')) {
       const scanned = await scannedTables(pageIndex, rotation);
-      if (scanned.length > 0) {
-        tables = scanned;
-        pageLines = await withCellText(pageIndex, pageLines, scanned, rotation);
+      if (scanned.tables.length > 0) {
+        tables = scanned.tables;
+        pageLines = await withCellText(pageIndex, pageLines, scanned.tables, rotation, scanned.skew);
       }
     }
     // Tables without drawn lines, found from how their text lines up.
@@ -312,14 +314,23 @@ async function isScannedPage(bytes: Uint8Array, pageIndex: number): Promise<bool
   return isPureScanImageLayout(operators.fnArray, operators.argsArray, page.getViewport({ scale: 1 }), OPS);
 }
 
-/** Ruled tables found in the page image (for scans). */
-async function scannedTables(pageIndex: number, rotation?: OcrRotation): Promise<DetectedTable[]> {
+/**
+ * Ruled tables found in the page image (for scans), and the image's skew in degrees. A turned
+ * photo is read level (its tables' boxes are in the image turned level by the skew), and vertical
+ * runs that end inside a row (letter stems) are not column lines.
+ */
+async function scannedTables(pageIndex: number, rotation?: OcrRotation): Promise<{ tables: DetectedTable[]; skew: number }> {
   const rendered = await renderPageCanvas(pageIndex, SCAN_RULING_PX_PER_PT);
-  const canvas = rotation ? rotateCanvas(rendered, rotation) : rendered;
-  const context = canvas.getContext('2d');
-  if (!context) return [];
-  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-  return detectTables(rulingsFromImage(data, canvas.width, canvas.height, SCAN_RULING_PX_PER_PT));
+  const turned = rotation ? rotateCanvas(rendered, rotation) : rendered;
+  const pixelsOf = (canvas: HTMLCanvasElement) => canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data;
+  const turnedPixels = pixelsOf(turned);
+  if (!turnedPixels) return { tables: [], skew: 0 };
+  const skew = estimateSkewDegrees(turnedPixels, turned.width, turned.height);
+  const canvas = skew ? deskewCanvas(turned, skew) : turned;
+  const data = skew ? pixelsOf(canvas) : turnedPixels;
+  if (!data) return { tables: [], skew: 0 };
+  const rulings = withoutFloatingVerticals(rulingsFromImage(data, canvas.width, canvas.height, SCAN_RULING_PX_PER_PT));
+  return { tables: detectTables(rulings), skew };
 }
 
 /**
@@ -331,6 +342,7 @@ async function withCellText(
   lines: readonly OcrLine[],
   tables: readonly DetectedTable[],
   rotation?: OcrRotation,
+  skewDegrees = 0,
 ): Promise<OcrLine[]> {
   const cells = tables.flatMap((table) => table.cells);
   const inside = (line: OcrLine) => {
@@ -344,7 +356,7 @@ async function withCellText(
     wPt: Math.max(1, cell.wPt - 2 * CELL_INSET_PT),
     hPt: Math.max(1, cell.hPt - 2 * CELL_INSET_PT),
   }));
-  const texts = await readAreas(pageIndex, areas, rotation);
+  const texts = await readAreas(pageIndex, areas, rotation, skewDegrees);
   const cellLines: OcrLine[] = [];
   areas.forEach((area, i) => {
     const text = texts[i]?.trim();

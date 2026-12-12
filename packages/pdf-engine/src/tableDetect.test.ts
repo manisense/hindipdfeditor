@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Ruling } from './pdfRulings';
-import { detectTables } from './tableDetect';
+import { detectTables, withoutFloatingVerticals } from './tableDetect';
 
 const h = (at: number, from: number, to: number): Ruling => ({ horizontal: true, at, from, to });
 const v = (at: number, from: number, to: number): Ruling => ({ horizontal: false, at, from, to });
@@ -54,5 +54,14 @@ describe('detectTables', () => {
   it('keeps separate tables apart, top to bottom', () => {
     const tables = detectTables([...grid([50, 100, 150], [400, 420]), ...grid([50, 100, 150], [100, 120])]);
     expect(tables.map((t) => t.yPt)).toEqual([100, 400]);
+  });
+});
+
+describe('withoutFloatingVerticals', () => {
+  it('drops a vertical run that ends inside rows (letter stems across a line) and keeps column lines', () => {
+    const h = (at: number) => ({ horizontal: true, at, from: 100, to: 300 });
+    const v = (at: number, from: number, to: number) => ({ horizontal: false, at, from, to });
+    const rulings = [h(100), h(110), h(120), h(130), v(100, 100, 130), v(300, 100, 130), v(150, 104, 126), v(200, 110, 130)];
+    expect(withoutFloatingVerticals(rulings).filter((r) => !r.horizontal).map((r) => r.at)).toEqual([100, 200, 300]);
   });
 });
