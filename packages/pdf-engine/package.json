@@ -1,0 +1,23 @@
+{
+  "name": "@hindipdfeditor/pdf-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "peerDependencies": {
+    "@anthro-ai/krutidev-unicode": "*",
+    "@cantoo/pdf-lib": "*",
+    "@hindipdfeditor/translation-contract": "*",
+    "@napi-rs/canvas": "*",
+    "docx": "*",
+    "docx-preview": "*",
+    "fflate": "*",
+    "harfbuzzjs": "*",
+    "html-to-image": "*",
+    "jszip": "*",
+    "pdfjs-dist": "*",
+    "tesseract.js": "*"
+  }
+}

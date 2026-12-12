@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { draftOf, type Draft, type DraftPairing } from '../lib/draft';
 import { clearDraft, loadDraft, loadDraftPdf, saveDraft } from '../lib/draftStorage';
-import { getPdfBytes } from '../lib/pdfToImages';
+import { getPdfBytes } from '@hindipdfeditor/pdf-engine/pdfToImages';
 import type { DocumentState } from '../state/editStore';
 
 /** Wait after the last change before keeping the draft, in ms. */

@@ -1,6 +1,6 @@
 import { AppButton } from './AppButton';
 import { Check, Trash2 } from 'lucide-react';
-import type { DevanagariFontFamily } from '../lib/fontAsset';
+import type { DevanagariFontFamily } from '@hindipdfeditor/pdf-engine/fontAsset';
 import { useTx } from '../lib/i18n';
 import './EditToolbar.css';
 

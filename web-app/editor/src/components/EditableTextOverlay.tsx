@@ -1,16 +1,16 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
-import { ptSizeToDp, ptToDp } from '../lib/coordinateMath';
-import { cssFontStack } from '../lib/fontAsset';
-import { transliterateBeforeCaret } from '../lib/romanToHindi';
+import { ptSizeToDp, ptToDp } from '@hindipdfeditor/pdf-engine/coordinateMath';
+import { cssFontStack } from '@hindipdfeditor/pdf-engine/fontAsset';
+import { transliterateBeforeCaret } from '@hindipdfeditor/pdf-engine/romanToHindi';
 import {
   resizeTextAreaToContent,
   TEXT_LINE_HEIGHT,
   TEXT_OVERFLOW_WRAP,
-} from '../lib/textLayout';
+} from '@hindipdfeditor/pdf-engine/textLayout';
 import type { TextEdit } from '../state/editStore';
 import './EditableTextOverlay.css';
-import { cssWeight } from '../lib/fontWeight';
+import { cssWeight } from '@hindipdfeditor/pdf-engine/fontWeight';
 
 type Props = {
   edit: TextEdit;

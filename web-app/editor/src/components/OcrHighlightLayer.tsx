@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-import { ptSizeToDp, ptToDp } from '../lib/coordinateMath';
+import { ptSizeToDp, ptToDp } from '@hindipdfeditor/pdf-engine/coordinateMath';
 import type { OcrLine } from '../state/editStore';
 import './OcrHighlightLayer.css';
 

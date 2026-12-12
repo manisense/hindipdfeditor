@@ -1,4 +1,4 @@
-import { inspectFontsOrBlock } from "../lib/fontInspectionPolicy";
+import { inspectFontsOrBlock } from "@hindipdfeditor/pdf-engine/fontInspectionPolicy";
 import { trackToolEvent } from "../lib/analytics";
 import { useRef, useState } from "react";
 import { useTx } from "../lib/i18n";
@@ -14,20 +14,20 @@ import { DropZone } from "../components/DropZone";
 import { SelectedFileSummary } from "../components/SelectedFileSummary";
 import { ToolShell } from "../components/ToolShell";
 import { TurnstileWidget } from "../components/TurnstileWidget";
-import { aiApiClient } from "../lib/aiApiClient";
-import { ptSizeToImagePx, ptToImagePx } from "../lib/coordinateMath";
-import { downloadPdfBlob, exportPdf } from "../lib/exportPdf";
-import { ensureFontsLoaded } from "../lib/fontAsset";
+import { aiApiClient } from "@hindipdfeditor/pdf-engine/aiApiClient";
+import { ptSizeToImagePx, ptToImagePx } from "@hindipdfeditor/pdf-engine/coordinateMath";
+import { downloadPdfBlob, exportPdf } from "@hindipdfeditor/pdf-engine/exportPdf";
+import { ensureFontsLoaded } from "@hindipdfeditor/pdf-engine/fontAsset";
 import {
   containsDevanagari,
   detectTranslationDirection,
   isTranslatableEnglishLine,
   isTranslatableHindiLine,
-} from "../lib/translationSource";
-import { buildTranslationLinesWithContext } from "../lib/translationContext";
-import { detectLegacyFonts } from "../lib/legacyFontDetector";
-import { detectTextLines, detectTextLinesWithGemini } from "../lib/ocr";
-import { extractEmbeddedTextLines } from "../lib/pdfTextExtract";
+} from "@hindipdfeditor/pdf-engine/translationSource";
+import { buildTranslationLinesWithContext } from "@hindipdfeditor/pdf-engine/translationContext";
+import { detectLegacyFonts } from "@hindipdfeditor/pdf-engine/legacyFontDetector";
+import { detectTextLines, detectTextLinesWithGemini } from "@hindipdfeditor/pdf-engine/ocr";
+import { extractEmbeddedTextLines } from "@hindipdfeditor/pdf-engine/pdfTextExtract";
 import {
   getPageCount,
   getPdfBase64,
@@ -37,9 +37,9 @@ import {
   samplePagePaperColor,
   sampleTextColor,
   setPdfBytes,
-} from "../lib/pdfToImages";
+} from "@hindipdfeditor/pdf-engine/pdfToImages";
 import { getTool } from "../lib/tools";
-import { geometryForTranslatedLine } from "../lib/translateEdits";
+import { geometryForTranslatedLine } from "@hindipdfeditor/pdf-engine/translateEdits";
 import type {
   DocumentState,
   Edit,

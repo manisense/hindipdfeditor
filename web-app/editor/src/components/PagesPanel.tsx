@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight, FilePlus2, RotateCcw, RotateCw, Trash2, X } 
 import { useEffect, useRef, useState } from 'react';
 
 import { useTx } from '../lib/i18n';
-import type { PageOp } from '../lib/pageOps';
+import type { PageOp } from '@hindipdfeditor/pdf-engine/pageOps';
 import './PagesPanel.css';
 
 /** Width thumbnails are rendered at, in px (shown at about half that on high-density screens). */

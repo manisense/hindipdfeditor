@@ -1,8 +1,8 @@
 import { Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 
-import { ptSizeToDp, ptToDp } from '../lib/coordinateMath';
-import { clampToPage, resizeKeepingAspect, type PageRect } from '../lib/imagePlacement';
+import { ptSizeToDp, ptToDp } from '@hindipdfeditor/pdf-engine/coordinateMath';
+import { clampToPage, resizeKeepingAspect, type PageRect } from '@hindipdfeditor/pdf-engine/imagePlacement';
 import type { ImageEdit } from '../state/editStore';
 import './ImageEditOverlay.css';
 

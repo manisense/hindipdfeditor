@@ -12,12 +12,12 @@ import {
   NotDocxError,
   UNICODE_HINDI_FONT,
   type DocxConversionDirection,
-} from "../lib/docxFontConversion";
+} from "@hindipdfeditor/pdf-engine/docxFontConversion";
 import { downloadBlob } from "../lib/downloadBlob";
 import { useLanguage, useTx } from "../lib/i18n";
-import { krutiDevToUnicode } from "../lib/krutiDev";
+import { krutiDevToUnicode } from "@hindipdfeditor/pdf-engine/krutiDev";
 import { getTool, toolHref } from "../lib/tools";
-import { unicodeToKrutiDev } from "../lib/unicodeToKrutiDev";
+import { unicodeToKrutiDev } from "@hindipdfeditor/pdf-engine/unicodeToKrutiDev";
 import "./UtilityTool.css";
 import "./FontConverterTool.css";
 

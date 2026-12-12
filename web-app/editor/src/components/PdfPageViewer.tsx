@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { dpToPt } from '../lib/coordinateMath';
+import { dpToPt } from '@hindipdfeditor/pdf-engine/coordinateMath';
 import { pointerTargetsEditableText } from '../lib/editPointerIntent';
 import type { PageState } from '../state/editStore';
 import './PdfPageViewer.css';

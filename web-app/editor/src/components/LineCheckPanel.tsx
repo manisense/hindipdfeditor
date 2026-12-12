@@ -1,4 +1,4 @@
-import type { LineToCheck } from '../lib/linesToCheck';
+import type { LineToCheck } from '@hindipdfeditor/pdf-engine/linesToCheck';
 import { useTx } from '../lib/i18n';
 import { AppButton } from './AppButton';
 import './LineCheckPanel.css';

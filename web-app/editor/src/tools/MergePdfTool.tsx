@@ -8,7 +8,7 @@ import { AppStatus } from "../components/AppStatus";
 import { DropZone } from "../components/DropZone";
 import { SelectedFileSummary } from "../components/SelectedFileSummary";
 import { ToolShell } from "../components/ToolShell";
-import { downloadPdfBytes, mergePdfFiles } from "../lib/pdfOps";
+import { downloadPdfBytes, mergePdfFiles } from "@hindipdfeditor/pdf-engine/pdfOps";
 import { moveItem } from "../lib/moveItem";
 import { getTool } from "../lib/tools";
 import { openFailureMessage, type Bilingual } from "../lib/userMessages";

@@ -21,9 +21,9 @@ Why: it brings the web's text-layer quality to Android in one move, every later 
 
 ### Packages
 
-- `packages/pdf-engine`: the engine code moved from `web-app/editor/src/lib`, with its assets (pdf.js 3.3 MB, OCR data 12 MB, fonts 1.7 MB, dictionary 0.36 MB). One public entry, `engine.ts`, with typed requests and replies. Only `unsavedChanges.ts` imports React; it stays in the web app.
+- `packages/pdf-engine` (`@hindipdfeditor/pdf-engine`, done in Phase 1, web ADR 0028): the engine code moved from `web-app/editor/src/lib`; 18 web-only modules (React i18n, routing, SEO, analytics, browser storage and similar) stay in the editor. The editor imports engine modules by subpath; the single public entry `engine.ts`, with typed requests and replies, is built in Phase 2 with the Android host. Assets (pdf.js 3.3 MB, OCR data 12 MB, fonts 1.7 MB, dictionary 0.36 MB) are still served from `web-app/editor/public` through `engineAssetUrl()` and move into the package in Phase 2.
 - `packages/translation-contract`: unchanged.
-- `web-app/editor`: imports `@hpe/pdf-engine` directly. Its UI and `editStore` stay where they are.
+- `web-app/editor`: imports `@hindipdfeditor/pdf-engine` directly. Its UI and `editStore` stay where they are.
 - `mobile-app/src/engine/`: the hidden engine host and a typed client, `engineClient.ts`, that native screens call. Android's own reading, OCR-only editing and flattening export are deleted once their engine replacements pass the gate.
 
 ### Message API
@@ -51,7 +51,7 @@ Android moves from flattening every page to the web's export: unedited pages are
 
 ### Testing
 
-- Engine unit tests and the benchmark run once, in `packages/pdf-engine`.
+- Engine unit tests live in `packages/pdf-engine` and run through the editor's Vitest; the benchmark runs once, in `web-app/benchmark`.
 - `web-app/scripts/edit-quality-gate.mjs` keeps testing the web.
 - A new Android gate runs on an emulator: it opens each fixture through `engineClient` and checks the output against the same truth files, so web and Android must agree word for word.
 - Checks on a real 2–3 GB phone stay manual and are reported as unverified until the owner runs them.
