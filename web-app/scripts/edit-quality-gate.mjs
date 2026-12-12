@@ -21,11 +21,25 @@ const { createCanvas } = require(path.join(editorModules, "@napi-rs/canvas"));
 
 const baseUrl = process.env.SMOKE_BASE_URL || "http://127.0.0.1:8788";
 const planB = process.env.PLAN_B === "1";
+// The local preview goes quiet once a page has loaded. The live site keeps analytics requests
+// open, so against a remote base the gate waits for the load event, with more time to fetch.
+const isLocal = /^http:\/\/(127\.0\.0\.1|localhost)[:/]/u.test(baseUrl);
+const NAVIGATION = isLocal ? { waitUntil: "networkidle" } : { waitUntil: "load", timeout: 90000 };
+
+/** Waits until a text field has focus after a click on a line (slow devices and remote sites). */
+async function waitForTextField(page) {
+  await page
+    .waitForFunction(() => {
+      const field = document.activeElement;
+      return field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement;
+    }, null, { timeout: 20000 })
+    .catch(() => {});
+}
 const fixtures = path.join(here, "../../mobile-app/fixtures");
 const MAX_CHANGED_PIXELS = 0.001;
 
 async function openPdf(page, file, pageIndex) {
-  await page.goto(baseUrl + "/tools/edit-hindi-pdf/" + (planB ? "?planB=1" : ""), { waitUntil: "networkidle" });
+  await page.goto(baseUrl + "/tools/edit-hindi-pdf/" + (planB ? "?planB=1" : ""), NAVIGATION);
   await page.locator("input[type=file]").setInputFiles(file);
   await page.getByText("Edit text — click a highlighted line").waitFor({ timeout: 120000 });
   for (let i = 0; i < pageIndex; i++) await page.getByRole("button", { name: "Next page" }).click();
@@ -38,6 +52,7 @@ async function tapLine(page, index) {
   const box = await page.locator(".ocr-highlight-layer__box").nth(index).boundingBox();
   assert.ok(box, "detected line " + index + " exists");
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await waitForTextField(page);
   await page.waitForTimeout(700);
 }
 
@@ -375,7 +390,7 @@ async function autosaveCase(browser) {
   await dragBox(page, line.screen);
   await page.getByText("Edits kept in this browser").waitFor({ timeout: 10000 });
 
-  await page.reload({ waitUntil: "networkidle" });
+  await page.reload(NAVIGATION);
   await page.getByText("Continue where you left off?").waitFor({ timeout: 10000 });
   await page.getByRole("button", { name: "Restore edits" }).click();
   await page.locator(".mask-overlay__mask--whiteout").waitFor({ timeout: 120000 });
@@ -383,7 +398,7 @@ async function autosaveCase(browser) {
   // The restored editor opens on the edited (second) page, where the whiteout is.
   assert.ok(!squash(await pageText(exported, 1)).includes(squash(line.text)), "restored whiteout still deletes its text");
 
-  await page.reload({ waitUntil: "networkidle" });
+  await page.reload(NAVIGATION);
   await page.waitForTimeout(1500);
   assert.equal(await page.getByText("Continue where you left off?").count(), 0, "an exported draft is not offered again");
   console.log("AUTOSAVE_OK whiteout kept across a reload, restored and exported; draft dropped after export");
@@ -445,6 +460,7 @@ async function fauxBoldCase(browser) {
   // stems compare like for like.
   for (const box of boxes.slice(1, 3)) {
     await page.mouse.click(box.x, box.y);
+    await waitForTextField(page);
     await page.waitForTimeout(800);
     const last = await page.evaluate(() => {
       const field = document.activeElement;
@@ -545,6 +561,7 @@ async function paragraphFlowCase(browser) {
     h: second.share.y + second.share.h * 1.5 - (first.share.y - first.share.h * 0.5),
   };
   await page.mouse.click(first.screen.x + first.screen.w / 2, first.screen.y + first.screen.h / 2);
+  await waitForTextField(page);
   await page.waitForTimeout(800);
   await page.evaluate(() => {
     const field = document.activeElement;
@@ -755,7 +772,7 @@ async function lineCheckCase(browser) {
 async function signCase(browser) {
   const file = path.join(fixtures, "multipage-fixture.pdf");
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  await page.goto(baseUrl + "/tools/sign-pdf/", { waitUntil: "networkidle" });
+  await page.goto(baseUrl + "/tools/sign-pdf/", NAVIGATION);
   await page.locator("input[type=file]").first().setInputFiles(file);
   await page.getByRole("button", { name: "Type", exact: true }).click();
   await page.getByLabel("Your name (Hindi or English)").fill("मनीष शर्मा");
@@ -795,7 +812,7 @@ async function signCase(browser) {
 async function signPositionsCase(browser) {
   const file = path.join(fixtures, "multipage-fixture.pdf");
   const page = await browser.newPage({ viewport: { width: 1280, height: 1800 } });
-  await page.goto(baseUrl + "/tools/sign-pdf/", { waitUntil: "networkidle" });
+  await page.goto(baseUrl + "/tools/sign-pdf/", NAVIGATION);
   await page.locator("input[type=file]").first().setInputFiles(file);
   await page.getByRole("button", { name: "Type", exact: true }).click();
   await page.getByLabel("Your name (Hindi or English)").fill("मनीष शर्मा");
@@ -872,7 +889,7 @@ async function krutiDevMixedCase(browser) {
   const pdfPath = path.join(dir, "krutidev-mixed.pdf");
   fs.writeFileSync(pdfPath, await named.save({ useObjectStreams: false }));
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+  await page.goto(baseUrl + "/tools/pdf-to-word/", NAVIGATION);
   await page.locator("input[type=file]").first().setInputFiles(pdfPath);
   const download = page.waitForEvent("download", { timeout: 120000 });
   await page.getByRole("button", { name: /Convert & download Word/ }).click();
@@ -894,7 +911,7 @@ async function textImageCase(browser) {
   const { unzipSync, strFromU8 } = require(path.join(editorModules, "fflate"));
   const { PDFDocument, StandardFonts } = await import(path.join(editorModules, "@cantoo/pdf-lib/es/index.js"));
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+  await page.goto(baseUrl + "/tools/pdf-to-word/", NAVIGATION);
   // The browser shapes the Devanagari; the image is about 600 ppi, like Word's.
   const pngBase64 = await page.evaluate(async () => {
     const face = new FontFace("GateNoto", "url(/edit/fonts/NotoSansDevanagari-Variable.ttf)");
@@ -952,7 +969,7 @@ async function wordTableCase(browser) {
   const pdfPath = path.join(dir, "table.pdf");
   fs.writeFileSync(pdfPath, await doc.save());
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+  await page.goto(baseUrl + "/tools/pdf-to-word/", NAVIGATION);
   await page.locator("input[type=file]").first().setInputFiles(pdfPath);
   const download = page.waitForEvent("download", { timeout: 120000 });
   await page.getByRole("button", { name: /Convert & download Word/ }).click();
@@ -989,7 +1006,7 @@ async function wordAlignedTableCase(browser) {
   const pdfPath = path.join(dir, "aligned-table.pdf");
   fs.writeFileSync(pdfPath, await doc.save());
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+  await page.goto(baseUrl + "/tools/pdf-to-word/", NAVIGATION);
   await page.locator("input[type=file]").first().setInputFiles(pdfPath);
   const download = page.waitForEvent("download", { timeout: 120000 });
   await page.getByRole("button", { name: /Convert & download Word/ }).click();
@@ -1023,7 +1040,7 @@ async function wordStructureCase(browser) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-"));
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
   try {
-    await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+    await page.goto(baseUrl + "/tools/pdf-to-word/", NAVIGATION);
     await page.locator("input[type=file]").first().setInputFiles(pdfPath);
     const download = page.waitForEvent("download", { timeout: 120000 });
     await page.getByRole("button", { name: /Convert & download Word/ }).click();
@@ -1100,7 +1117,7 @@ async function editTextImageCase(browser) {
   const os = await import("node:os");
   const { PDFDocument, StandardFonts } = await import(path.join(editorModules, "@cantoo/pdf-lib/es/index.js"));
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  await page.goto(baseUrl + "/tools/edit-hindi-pdf/", { waitUntil: "networkidle" });
+  await page.goto(baseUrl + "/tools/edit-hindi-pdf/", NAVIGATION);
   const pngBase64 = await page.evaluate(async () => {
     const face = new FontFace("GateNoto", "url(/edit/fonts/NotoSansDevanagari-Variable.ttf)");
     document.fonts.add(await face.load());
@@ -1176,7 +1193,7 @@ async function wordPictureCase(browser) {
   const { unzipSync, strFromU8 } = require(path.join(editorModules, "fflate"));
   const { PDFDocument, StandardFonts } = await import(path.join(editorModules, "@cantoo/pdf-lib/es/index.js"));
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+  await page.goto(baseUrl + "/tools/pdf-to-word/", NAVIGATION);
   const png = async (color) =>
     Buffer.from(
       (await page.evaluate((c) => {
@@ -1258,7 +1275,7 @@ async function scanTableCase(browser) {
   const pdfPath = path.join(dir, "scan-table.pdf");
   fs.writeFileSync(pdfPath, await scan.save());
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+  await page.goto(baseUrl + "/tools/pdf-to-word/", NAVIGATION);
   await page.locator("input[type=file]").first().setInputFiles(pdfPath);
   const download = page.waitForEvent("download", { timeout: 180000 });
   await page.getByRole("button", { name: /Convert & download Word/ }).click();
@@ -1286,7 +1303,7 @@ async function invisibleEnglishOcrCase(browser) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-"));
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
   try {
-    await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+    await page.goto(baseUrl + "/tools/pdf-to-word/", NAVIGATION);
     await page.locator("input[type=file]").first().setInputFiles(pdfPath);
     // A locator, not waitForFunction: the site's CSP forbids evaluating code in the page.
     await page.locator(".utility-tool__note", { hasText: /1 of 1 pages look scanned/ }).waitFor({ timeout: 15000 });
@@ -1324,7 +1341,7 @@ async function rotatedScanCase(browser) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
   try {
     // 1. PDF to Word
-    await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+    await page.goto(baseUrl + "/tools/pdf-to-word/", NAVIGATION);
     await page.locator("input[type=file]").first().setInputFiles(pdfPath);
     await page.locator(".utility-tool__note", { hasText: /1 of 1 pages look scanned/ }).waitFor({ timeout: 15000 });
     const download = page.waitForEvent("download", { timeout: 180000 });
@@ -1344,7 +1361,7 @@ async function rotatedScanCase(browser) {
 
     // 2. Editor: sideways lines are not offered for editing (a replacement would be drawn
     // upright across them); the page says to turn it, and once turned it reads upright.
-    await page.goto(baseUrl + "/tools/edit-hindi-pdf/" + (planB ? "?planB=1" : ""), { waitUntil: "networkidle" });
+    await page.goto(baseUrl + "/tools/edit-hindi-pdf/" + (planB ? "?planB=1" : ""), NAVIGATION);
     await page.locator("input[type=file]").setInputFiles(pdfPath);
     await page.getByText("This page's text is sideways").waitFor({ timeout: 180000 });
     const sidewaysBoxes = await page.locator(".ocr-highlight-layer__box").count();
@@ -1385,7 +1402,7 @@ async function scannedCalendarCase(browser) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gate-"));
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
   try {
-    await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+    await page.goto(baseUrl + "/tools/pdf-to-word/", NAVIGATION);
     await page.locator("input[type=file]").first().setInputFiles(pdfPath);
     const download = page.waitForEvent("download", { timeout: 180000 });
     await page.getByRole("button", { name: /Convert & download Word/ }).click();
@@ -1423,7 +1440,7 @@ async function sparseInvisibleDevanagariCase(browser) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
   try {
     // 1. Sparse invisible Devanagari -> PDF to Word runs OCR and recovers the notice
-    await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+    await page.goto(baseUrl + "/tools/pdf-to-word/", NAVIGATION);
     await page.locator("input[type=file]").first().setInputFiles(sparsePath);
     await page.locator(".utility-tool__note", { hasText: /1 of 1 pages look scanned/ }).waitFor({ timeout: 15000 });
     const sparseDownload = page.waitForEvent("download", { timeout: 180000 });
@@ -1443,7 +1460,7 @@ async function sparseInvisibleDevanagariCase(browser) {
     assert.ok(editorBoxes >= 12, `expected >=12 lines in editor after rejecting 2-line sparse layer, got ${editorBoxes}`);
 
     // 3. Full invisible Devanagari -> PDF to Word keeps the layer (not marked scanned) and gets 100%
-    await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+    await page.goto(baseUrl + "/tools/pdf-to-word/", NAVIGATION);
     await page.locator("input[type=file]").first().setInputFiles(fullPath);
     await page.getByRole("button", { name: /Convert & download Word/ }).waitFor({ timeout: 15000 });
     const scannedNoteCount = await page.locator(".utility-tool__note", { hasText: /pages look scanned/ }).count();
@@ -1474,7 +1491,7 @@ async function convertersCase(browser) {
   const os = await import("node:os");
   const { unzipSync, strFromU8 } = require(path.join(editorModules, "fflate"));
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  await page.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+  await page.goto(baseUrl + "/tools/pdf-to-word/", NAVIGATION);
   await page.locator("input[type=file]").first().setInputFiles(path.join(fixtures, "devanagari-fixture.pdf"));
   let download = page.waitForEvent("download", { timeout: 240000 });
   await page.getByRole("button", { name: /Convert & download Word/ }).click();
@@ -1485,7 +1502,7 @@ async function convertersCase(browser) {
   for (const line of ["धर्म और क्षेत्र में गुरुजी ने ज्ञान दिया।", "विद्यालय में सूर्य की रोशनी आती है।", "धर्म → reph (र्) | क्षेत्र → क्ष"]) {
     assert.ok(text.includes(line), "the Word file has the PDF's text: " + line);
   }
-  await page.goto(baseUrl + "/tools/word-to-pdf/", { waitUntil: "networkidle" });
+  await page.goto(baseUrl + "/tools/word-to-pdf/", NAVIGATION);
   await page.locator("input[type=file]").first().setInputFiles(docxPath);
   await page.locator(".word-to-pdf__preview section.docx").first().waitFor({ timeout: 60000 });
   download = page.waitForEvent("download", { timeout: 240000 });
@@ -1507,7 +1524,7 @@ async function fillFormCase(browser) {
   const { PDFDocument, PDFName } = await import(path.join(editorModules, "@cantoo/pdf-lib/es/index.js"));
   const file = path.join(fixtures, "form-fixture.pdf");
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  await page.goto(baseUrl + "/tools/fill-pdf-form/", { waitUntil: "networkidle" });
+  await page.goto(baseUrl + "/tools/fill-pdf-form/", NAVIGATION);
   await page.locator("input[type=file]").first().setInputFiles(file);
   const side = page.locator(".fill-form__list");
   await side.getByLabel("Full name").fill("मनीष शर्मा");
@@ -1725,7 +1742,7 @@ async function planBDevanagariCase(browser) {
     // 6. Editor's PDF to Word on the exported Plan B PDF must contain both exact edited lines.
     const wordPage = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
     try {
-      await wordPage.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+      await wordPage.goto(baseUrl + "/tools/pdf-to-word/", NAVIGATION);
       await wordPage.locator("input[type=file]").first().setInputFiles(pdfPath);
       const wordDownload = wordPage.waitForEvent("download", { timeout: 240000 });
       await wordPage.getByRole("button", { name: /Convert & download Word/ }).click();
@@ -1872,7 +1889,7 @@ async function planBOwnFontCase(browser) {
   const readTextViaPdfToWord = async (pdfPath, docxPath) => {
     const wordPage = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
     try {
-      await wordPage.goto(baseUrl + "/tools/pdf-to-word/", { waitUntil: "networkidle" });
+      await wordPage.goto(baseUrl + "/tools/pdf-to-word/", NAVIGATION);
       await wordPage.locator("input[type=file]").first().setInputFiles(pdfPath);
       const wordDownload = wordPage.waitForEvent("download", { timeout: 240000 });
       await wordPage.getByRole("button", { name: /Convert & download Word/ }).click();
@@ -1887,7 +1904,7 @@ async function planBOwnFontCase(browser) {
   const editTargetLine = async (file, matchPrefix, newText, usePlanBFlag) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
     try {
-      await page.goto(baseUrl + "/tools/edit-hindi-pdf/" + (usePlanBFlag ? "?planB=1" : ""), { waitUntil: "networkidle" });
+      await page.goto(baseUrl + "/tools/edit-hindi-pdf/" + (usePlanBFlag ? "?planB=1" : ""), NAVIGATION);
       await page.locator("input[type=file]").setInputFiles(file);
       await page.getByText("Edit text — click a highlighted line").waitFor({ timeout: 120000 });
       await page.locator(".ocr-highlight-layer__box").first().waitFor({ timeout: 120000 });
@@ -2106,10 +2123,10 @@ function keepOffline(page) {
 async function offlineAppCase(browser) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
   const page = await context.newPage();
-  await page.goto(baseUrl + "/tools/edit-hindi-pdf/", { waitUntil: "networkidle" });
+  await page.goto(baseUrl + "/tools/edit-hindi-pdf/", NAVIGATION);
   // A website visit (worker running, page reloaded under its control) keeps nothing.
   await page.evaluate(() => navigator.serviceWorker.ready);
-  await page.reload({ waitUntil: "networkidle" });
+  await page.reload(NAVIGATION);
   assert.equal(await page.evaluate(() => caches.has("hpe-offline")), false, "a website visitor gets no offline copy");
   const kept = await keepOffline(page);
   assert.equal(kept.failed, 0, "every offline file downloaded: " + JSON.stringify(kept));
