@@ -63,6 +63,15 @@
     "sha256": "c4d31aa338173c253701d1e1f65e76622bb17d686d8cacb21d97eb250db148e1"
   },
   {
+    "id": "38_bank_sbi_agm",
+    "set": "public",
+    "category": "digital-other",
+    "page": 1,
+    "truth": "truth/38_bank_sbi_agm-p1.txt",
+    "url": "https://sbi.co.in/corporate/AR2021/assets/PDF/Hindi/01-%E0%A4%B8%E0%A5%82%E0%A4%9A%E0%A4%A8%E0%A4%BE.pdf",
+    "sha256": "9ab4454f0758031cb7dd9e9a10a0fdad4e8f09613fca0e4d682c5d7ccfaba381"
+  },
+  {
     "id": "15_bpsc_2",
     "set": "public",
     "category": "digital-other",

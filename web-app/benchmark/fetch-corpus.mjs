@@ -17,7 +17,12 @@ mkdirSync(path.join(cacheDir, "corpus"), { recursive: true });
  */
 async function download(url, file) {
   try {
-    const response = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(60000) });
+    // Some government and bank servers answer 404 to requests without a browser User-Agent.
+    const response = await fetch(url, {
+      redirect: "follow",
+      signal: AbortSignal.timeout(60000),
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; corpus-fetch)" },
+    });
     if (response.ok) writeFileSync(file, new Uint8Array(await response.arrayBuffer()));
   } catch {
     try {
