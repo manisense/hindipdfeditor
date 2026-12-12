@@ -1,5 +1,10 @@
 # Changelog
 
+## English words in scanned table cells, 12 December 2026
+
+### Fixed
+- In scanned table cells that mix Hindi with English names and codes ("भवन/BMSICL/BSEIDC", "ALL SDO/SDPO"), each word now takes the English OCR reading where it is surer, by word position, as full-page scans already do. Before, the two readings were merged only when they split into the same number of words, which long cells rarely do. Quality Index: English words 87.0 % → 89.2 % (scans 80.8 % → 86.0 %; Darbhanga schedule 31 % → 94 %), numbers 87.6 % → 87.7 %, Hindi unchanged. New baseline accepted.
+
 ## Exact IDs and dates on pages with a broken Hindi text map, 12 December 2026
 
 ### Fixed
