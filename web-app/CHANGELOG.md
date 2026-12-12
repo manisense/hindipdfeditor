@@ -1,5 +1,10 @@
 # Changelog
 
+## Exact IDs and dates on pages with a broken Hindi text map, 12 December 2026
+
+### Fixed
+- When a page's Hindi text map is broken, its lines are read with OCR, and the Hindi model misread the IDs, dates and numbers inside them (1/1/4/0013/2025-Sec-1-05(CT) as //4/003/2025-560--05(07), 2012 as 2042). The PDF's own Latin text is exact on those pages, so each Latin run in an OCR line now takes the like run (at least half the characters alike, in reading order) of the PDF text on the same row. Quality Index: numbers 85.8 % → 87.6 % (MP order +22 points, RBI circular +20, court order +9), English 86.6 % → 87.0 %, reading order 78.2 % → 78.6 %; no Hindi lost. The RBI circular's reading order reads 3.3 points lower: its rows differ only in their numbers, so correct numbers move which output span each row matches; every changed line there is a correction. New baseline accepted.
+
 ## Numbered lines in PDFs with a broken Hindi text map, 12 December 2026
 
 ### Fixed

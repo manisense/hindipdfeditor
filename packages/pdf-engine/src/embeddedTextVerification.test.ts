@@ -73,6 +73,35 @@ describe("combineEmbeddedLatinWithOcr", () => {
     expect(result.every((l) => l.source === "embedded-degraded")).toBe(true);
   });
 
+  it("puts the PDF's exact Latin runs back into the OCR line of the same row (MP order)", () => {
+    const at = (text: string, xPt: number, wPt: number, source: OcrLine["source"]): OcrLine => ({
+      id: `${source}-${xPt}`, text, xPt, yPt: 221, wPt, hPt: 12, source,
+    });
+    const embedded = [at("मांक 1/1/4/0013/2025-Sec-1-05(CT) वभाग के आदे श", 100, 400, "embedded-degraded")];
+    const ocr = [at("क्रमांक //4/003/2025-560--05(07) विभाग के आदेश", 98, 404, "ocr")];
+    expect(combineEmbeddedLatinWithOcr(embedded, ocr).map((l) => l.text)).toEqual([
+      "क्रमांक 1/1/4/0013/2025-Sec-1-05(CT) विभाग के आदेश",
+    ]);
+  });
+
+  it("leaves an OCR run alone when no PDF run on the row is like it", () => {
+    const at = (text: string, xPt: number, source: OcrLine["source"]): OcrLine => ({
+      id: `${source}-${xPt}`, text, xPt, yPt: 300, wPt: 300, hPt: 12, source,
+    });
+    const embedded = [at("सरल मांक 09 पर", 100, "embedded-degraded")];
+    const ocr = [at("सरल क्रमांक 2025 पर", 100, "ocr")];
+    expect(combineEmbeddedLatinWithOcr(embedded, ocr).map((l) => l.text)).toEqual(["सरल क्रमांक 2025 पर"]);
+  });
+
+  it("keeps the dash or dot that joins a number to the word before it", () => {
+    const at = (text: string, source: OcrLine["source"]): OcrLine => ({
+      id: source, text, xPt: 100, yPt: 300, wPt: 300, hPt: 12, source,
+    });
+    const embedded = [at("भोपाल-462004 परिप सं.76", "embedded-degraded")];
+    const ocr = [at("भोपाल-462004 परिपत्र सं.75", "ocr")];
+    expect(combineEmbeddedLatinWithOcr(embedded, ocr).map((l) => l.text)).toEqual(["भोपाल-462004 परिपत्र सं.76"]);
+  });
+
   it("keeps an OCR Hindi line that a small embedded list number sits inside (court order)", () => {
     const at = (text: string, xPt: number, wPt: number, source: OcrLine["source"]): OcrLine => ({
       id: `${source}-${xPt}`, text, xPt, yPt: 271, wPt, hPt: 12, source,

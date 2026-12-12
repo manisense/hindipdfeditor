@@ -215,6 +215,7 @@ export function isEmbeddedDevanagariCorrupted(
  * letters or digits and no Devanagari are kept (that text uses other fonts and its map is intact,
  * while Hindi OCR misreads it); OCR supplies the Devanagari lines that do not overlap them. A Latin
  * run less than half as wide as the OCR Hindi line it sits in (a list number) yields to that line.
+ * IDs, dates and numbers inside an OCR line take the PDF's exact text from the same row.
  * Embedded Devanagari lines are dropped because their text is known to be wrong, and stray
  * punctuation runs are dropped so they cannot hide the Hindi line around them. Each OCR line takes
  * its top and height from the embedded Devanagari run it covers best: OCR boxes are about 1.25×
@@ -240,7 +241,7 @@ export function combineEmbeddedLatinWithOcr(
   const embeddedHindi = embedded.filter((line) => hasDevanagari(line.text));
   const hindi = ocrHindi
     .filter((line) => !latin.some((kept) => boxesOverlap(kept, line)))
-    .map((line) => alignToEmbeddedRun(line, embeddedHindi));
+    .map((line) => withEmbeddedLatinRuns(alignToEmbeddedRun(line, embeddedHindi), embedded));
   return [...latin, ...hindi]
     .map((line) => ({ ...line, source: "embedded-degraded" as const }))
     .sort((a, b) => a.yPt - b.yPt || a.xPt - b.xPt);
@@ -355,6 +356,64 @@ function alignToEmbeddedRun(line: OcrLine, runs: readonly OcrLine[]): OcrLine {
     ...(best.baselineYPt !== undefined ? { baselineYPt: best.baselineYPt } : {}),
     ...(best.font ? { font: best.font } : {}),
   };
+}
+
+/** A run of Latin letters, digits and the punctuation inside IDs, dates and numbers. */
+const LATIN_RUN = /[A-Za-z0-9](?:[A-Za-z0-9./\-():,]*[A-Za-z0-9)])?/gu;
+
+/**
+ * {@link LATIN_RUN} in OCR text, with slashes in front of it (OCR reads "1/1/" as "//"). A dash or
+ * dot in front stays outside: it joins the run to the word before it (भोपाल-462004, सं.76).
+ */
+const OCR_LATIN_RUN = /\/*[A-Za-z0-9](?:[A-Za-z0-9./\-():,]*[A-Za-z0-9)])?/gu;
+
+/** Least share of characters (0–1) an OCR run must keep to take a PDF run's exact text. */
+const MIN_LATIN_RUN_SIMILARITY = 0.5;
+
+/** Levenshtein distance of two short strings. */
+function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+/**
+ * `line` with each Latin run (ID, date, number) replaced by the like run of the PDF text on the same
+ * row. A broken Hindi map leaves the PDF's Latin text exact while the Hindi OCR model misreads it
+ * (1/1/4/0013/2025-Sec-1-05(CT) as //4/003/2025-560--05(07)). Runs are matched in reading order,
+ * each PDF run once, and only when at least {@link MIN_LATIN_RUN_SIMILARITY} alike.
+ *
+ * @param embedded Lines from the PDF text layer, boxes in pt (top-left origin).
+ */
+function withEmbeddedLatinRuns(line: OcrLine, embedded: readonly OcrLine[]): OcrLine {
+  const pdfRuns = embedded
+    .filter((run) => {
+      const v = Math.min(line.yPt + line.hPt, run.yPt + run.hPt) - Math.max(line.yPt, run.yPt);
+      const h = Math.min(line.xPt + line.wPt, run.xPt + run.wPt) - Math.max(line.xPt, run.xPt);
+      return v >= 0.5 * Math.min(line.hPt, run.hPt) && h > 0;
+    })
+    .sort((a, b) => a.xPt - b.xPt)
+    .flatMap((run) => run.text.match(LATIN_RUN) ?? []);
+  if (pdfRuns.length === 0) return line;
+  let next = 0;
+  const text = line.text.replace(OCR_LATIN_RUN, (ocrRun) => {
+    for (let i = next; i < pdfRuns.length; i += 1) {
+      const pdfRun = pdfRuns[i];
+      const similarity = 1 - editDistance(ocrRun, pdfRun) / Math.max(ocrRun.length, pdfRun.length);
+      if (similarity >= MIN_LATIN_RUN_SIMILARITY) {
+        next = i + 1;
+        return pdfRun;
+      }
+    }
+    return ocrRun;
+  });
+  return text === line.text ? line : { ...line, text };
 }
 
 /** True when the centre of either box lies inside the other. */
