@@ -1,5 +1,10 @@
 # Changelog
 
+## ActualText on pages with a form XObject, 12 December 2026
+
+### Fixed
+- PDFs that record each Devanagari cluster's real text as `/ActualText` (InDesign, Chrome) were read from their raw glyph map instead when the page also drew a form XObject with marked content of its own, such as a logo: the sections no longer lined up with the page's content stream, so the whole page fell back. Sections inside a form XObject are now skipped when lining up. SBI's AGM notice now reads from its text layer instead of OCR: Hindi words 95.2 % → 98.4 %, reading order 87.5 % → 100 %, 4.9 s → 2.5 s. No other page changed. New baseline accepted.
+
 ## Quality Index: SBI notice added, 12 December 2026
 
 ### Added
