@@ -6,13 +6,13 @@
   "summary": {
     "hpe": {
       "overall": {
-        "pages": 28,
-        "hindiRecall": 0.9041749922460168,
-        "englishRecall": 0.8920577987292477,
-        "numberRecall": 0.8773408607934099,
-        "readingOrder": 0.7856681055326707,
-        "dictionaryMissRate": 0.2374774903366692,
-        "secondsPerPage": 9.378190673964285
+        "pages": 29,
+        "hindiRecall": 0.9058241304444299,
+        "englishRecall": 0.895779943600653,
+        "numberRecall": 0.8815704862832923,
+        "readingOrder": 0.7887485156867166,
+        "dictionaryMissRate": 0.23667777392111905,
+        "secondsPerPage": 8.179299084827583
       },
       "byCategory": {
         "digital-word": {
@@ -22,7 +22,7 @@
           "numberRecall": 1,
           "readingOrder": 0.9555555555555556,
           "dictionaryMissRate": 0.16643531892130023,
-          "secondsPerPage": 3.815743541333333
+          "secondsPerPage": 4.770587194666667
         },
         "legacy": {
           "pages": 4,
@@ -31,16 +31,16 @@
           "numberRecall": 0.990506329113924,
           "readingOrder": 0.9549676329862089,
           "dictionaryMissRate": 0.18794927103954656,
-          "secondsPerPage": 5.808542916499999
+          "secondsPerPage": 5.5625036875000005
         },
         "digital-other": {
-          "pages": 4,
-          "hindiRecall": 0.9864051913112795,
-          "englishRecall": 0.9375,
-          "numberRecall": 0.9590435606060606,
-          "readingOrder": 0.9577380952380953,
-          "dictionaryMissRate": 0.16507136412938805,
-          "secondsPerPage": 5.725616770500014
+          "pages": 5,
+          "hindiRecall": 0.9795241530490235,
+          "englishRecall": 0.95,
+          "numberRecall": 0.9672348484848484,
+          "readingOrder": 0.9411904761904761,
+          "dictionaryMissRate": 0.17491423416065327,
+          "secondsPerPage": 5.714014258399993
         },
         "scan": {
           "pages": 12,
@@ -49,7 +49,7 @@
           "numberRecall": 0.8162014172586374,
           "readingOrder": 0.7137099532617303,
           "dictionaryMissRate": 0.27607449486284585,
-          "secondsPerPage": 10.422572617999997
+          "secondsPerPage": 8.634996187499999
         },
         "scan-invisible-english": {
           "pages": 2,
@@ -58,7 +58,7 @@
           "numberRecall": 0.5281304347826087,
           "readingOrder": 0.16219512195121952,
           "dictionaryMissRate": 0.31823027718550106,
-          "secondsPerPage": 26.124885332999998
+          "secondsPerPage": 22.398355208499996
         },
         "scan-rotated": {
           "pages": 1,
@@ -67,7 +67,7 @@
           "numberRecall": 1,
           "readingOrder": 0.9,
           "dictionaryMissRate": 0.4482758620689655,
-          "secondsPerPage": 10.255630000000005
+          "secondsPerPage": 10.248245125000016
         },
         "hybrid": {
           "pages": 1,
@@ -76,7 +76,7 @@
           "numberRecall": 0.9166666666666666,
           "readingOrder": 0.6923076923076923,
           "dictionaryMissRate": 0.2736842105263158,
-          "secondsPerPage": 14.811389250000007
+          "secondsPerPage": 11.427234708999983
         },
         "two-column": {
           "pages": 1,
@@ -85,7 +85,7 @@
           "numberRecall": 1,
           "readingOrder": 1,
           "dictionaryMissRate": 0.06666666666666667,
-          "secondsPerPage": 2.61780816700001
+          "secondsPerPage": 1.9756813329999567
         }
       }
     }
@@ -101,7 +101,7 @@
       "numberRecall": 1,
       "readingOrder": 1,
       "dictionaryMissRate": 0.19158878504672897,
-      "seconds": 4.630537333
+      "seconds": 6.692482666999999
     },
     {
       "key": "04_up_rti-p1",
@@ -113,7 +113,7 @@
       "numberRecall": 1,
       "readingOrder": 0.9545454545454546,
       "dictionaryMissRate": 0.10191082802547771,
-      "seconds": 2.889110999999999
+      "seconds": 2.988526499999998
     },
     {
       "key": "29_court_ahc-p1",
@@ -125,7 +125,7 @@
       "numberRecall": 1,
       "readingOrder": 0.8666666666666667,
       "dictionaryMissRate": 0.1717171717171717,
-      "seconds": 3.4201533329999982
+      "seconds": 4.207226209000001
     },
     {
       "key": "32_court_sci-p1",
@@ -137,7 +137,7 @@
       "numberRecall": 1,
       "readingOrder": 1,
       "dictionaryMissRate": 0.136,
-      "seconds": 3.3965399580000013
+      "seconds": 3.412052707999999
     },
     {
       "key": "30_court_hcraj-p1",
@@ -149,7 +149,7 @@
       "numberRecall": 0.9090909090909091,
       "readingOrder": 0.9642857142857143,
       "dictionaryMissRate": 0.15979381443298968,
-      "seconds": 8.298121542
+      "seconds": 8.377645000000005
     },
     {
       "key": "33_univ_du-p1",
@@ -161,7 +161,7 @@
       "numberRecall": 1,
       "readingOrder": 0.9705882352941176,
       "dictionaryMissRate": 0.10091743119266056,
-      "seconds": 3.016116332999998
+      "seconds": 2.658797249999996
     },
     {
       "key": "37_bank_rbi-p1",
@@ -173,7 +173,19 @@
       "numberRecall": 0.9270833333333334,
       "readingOrder": 0.8666666666666667,
       "dictionaryMissRate": 0.3893805309734513,
-      "seconds": 9.418067333
+      "seconds": 9.379757624999998
+    },
+    {
+      "key": "38_bank_sbi_agm-p1",
+      "set": "public",
+      "category": "digital-other",
+      "tool": "hpe",
+      "hindiRecall": 0.952,
+      "englishRecall": 1,
+      "numberRecall": 1,
+      "readingOrder": 0.875,
+      "dictionaryMissRate": 0.21428571428571427,
+      "seconds": 6.776331041999998
     },
     {
       "key": "15_bpsc_2-p1",
@@ -185,7 +197,7 @@
       "numberRecall": 1,
       "readingOrder": 1,
       "dictionaryMissRate": 0,
-      "seconds": 1.8280222910000012
+      "seconds": 1.5178679159999884
     },
     {
       "key": "16_uk_ucc-p3",
@@ -197,7 +209,7 @@
       "numberRecall": 1,
       "readingOrder": 1,
       "dictionaryMissRate": 0.1223021582733813,
-      "seconds": 6.032999667000004
+      "seconds": 4.837169999999999
     },
     {
       "key": "23_hp_gazette-p3",
@@ -209,7 +221,7 @@
       "numberRecall": 0.9620253164556962,
       "readingOrder": 0.8947368421052632,
       "dictionaryMissRate": 0.4266666666666667,
-      "seconds": 11.295944665999995
+      "seconds": 11.765521000000009
     },
     {
       "key": "02_up_revenue-p1",
@@ -221,7 +233,7 @@
       "numberRecall": 0.6216216216216216,
       "readingOrder": 0.6285714285714286,
       "dictionaryMissRate": 0.26506024096385544,
-      "seconds": 5.871493333999999
+      "seconds": 7.072384416000001
     },
     {
       "key": "05_mp_1-p1",
@@ -233,7 +245,7 @@
       "numberRecall": 0.6756756756756757,
       "readingOrder": 1,
       "dictionaryMissRate": 0.32075471698113206,
-      "seconds": 11.949631207999992
+      "seconds": 10.375905416000009
     },
     {
       "key": "08_mp_4-p1",
@@ -245,7 +257,7 @@
       "numberRecall": 0.9230769230769231,
       "readingOrder": 0.9130434782608695,
       "dictionaryMissRate": 0.32571428571428573,
-      "seconds": 9.355673041999994
+      "seconds": 5.919438041000001
     },
     {
       "key": "10_rj_jda2-p1",
@@ -257,7 +269,7 @@
       "numberRecall": 0.8888888888888888,
       "readingOrder": 0.7857142857142857,
       "dictionaryMissRate": 0.33653846153846156,
-      "seconds": 7.664949374999996
+      "seconds": 5.968610625000001
     },
     {
       "key": "12_br_survey-p1",
@@ -269,7 +281,7 @@
       "numberRecall": 0.896551724137931,
       "readingOrder": 0.8518518518518519,
       "dictionaryMissRate": 0.25380710659898476,
-      "seconds": 6.118617874999996
+      "seconds": 4.845055416999996
     },
     {
       "key": "13_br_sec-p1",
@@ -281,7 +293,7 @@
       "numberRecall": 0.8,
       "readingOrder": 0.5909090909090909,
       "dictionaryMissRate": 0.2331288343558282,
-      "seconds": 10.59410704100001
+      "seconds": 8.785043084000005
     },
     {
       "key": "14_bpsc_1-p1",
@@ -293,7 +305,7 @@
       "numberRecall": 0.90625,
       "readingOrder": 0.6326530612244898,
       "dictionaryMissRate": 0.17204301075268819,
-      "seconds": 12.859825332999986
+      "seconds": 11.609613250000024
     },
     {
       "key": "18_uk_holiday-p1",
@@ -305,7 +317,7 @@
       "numberRecall": 0.7464788732394366,
       "readingOrder": 0.2894736842105263,
       "dictionaryMissRate": 0.3958333333333333,
-      "seconds": 9.317036541999988
+      "seconds": 7.679691957999982
     },
     {
       "key": "24_hp_health-p1",
@@ -317,7 +329,7 @@
       "numberRecall": 0.6666666666666666,
       "readingOrder": 0.6206896551724138,
       "dictionaryMissRate": 0.26256983240223464,
-      "seconds": 16.073950499999977
+      "seconds": 15.556873499999988
     },
     {
       "key": "27_dist_darbhanga-p1",
@@ -329,7 +341,7 @@
       "numberRecall": 0.8865979381443299,
       "readingOrder": 0.8,
       "dictionaryMissRate": 0.2743589743589744,
-      "seconds": 17.742351916000015
+      "seconds": 12.82404583400002
     },
     {
       "key": "36_univ_bhu-p1",
@@ -341,7 +353,7 @@
       "numberRecall": 0.782608695652174,
       "readingOrder": 0.45161290322580644,
       "dictionaryMissRate": 0.35502958579881655,
-      "seconds": 10.657941625000007
+      "seconds": 8.156021666999994
     },
     {
       "key": "03_uppsc_cal-p1",
@@ -353,7 +365,7 @@
       "numberRecall": 0.7282608695652174,
       "readingOrder": 0.3,
       "dictionaryMissRate": 0.2857142857142857,
-      "seconds": 21.482898166
+      "seconds": 23.508120916999992
     },
     {
       "key": "28_dist_gbnagar-p1",
@@ -365,7 +377,7 @@
       "numberRecall": 0.328,
       "readingOrder": 0.024390243902439025,
       "dictionaryMissRate": 0.35074626865671643,
-      "seconds": 30.766872499999998
+      "seconds": 21.2885895
     },
     {
       "key": "25_dist_ghazipur-p1",
@@ -377,7 +389,7 @@
       "numberRecall": 1,
       "readingOrder": 0.9,
       "dictionaryMissRate": 0.4482758620689655,
-      "seconds": 10.255630000000005
+      "seconds": 10.248245125000016
     },
     {
       "key": "06_mp_2-p5",
@@ -389,7 +401,7 @@
       "numberRecall": 0.9166666666666666,
       "readingOrder": 0.6923076923076923,
       "dictionaryMissRate": 0.2736842105263158,
-      "seconds": 14.811389250000007
+      "seconds": 11.427234708999983
     },
     {
       "key": "notice-digital-p1",
@@ -401,7 +413,7 @@
       "numberRecall": 1,
       "readingOrder": 1,
       "dictionaryMissRate": 0.1111111111111111,
-      "seconds": 3.358255916000053
+      "seconds": 2.518469708999968
     },
     {
       "key": "notice-scanned-p1",
@@ -413,7 +425,7 @@
       "numberRecall": 1,
       "readingOrder": 1,
       "dictionaryMissRate": 0.11805555555555555,
-      "seconds": 6.865293624999991
+      "seconds": 4.827271041999978
     },
     {
       "key": "two-column-p1",
@@ -425,7 +437,7 @@
       "numberRecall": 1,
       "readingOrder": 1,
       "dictionaryMissRate": 0.06666666666666667,
-      "seconds": 2.61780816700001
+      "seconds": 1.9756813329999567
     }
   ]
 }
