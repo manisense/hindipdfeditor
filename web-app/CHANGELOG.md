@@ -1,5 +1,10 @@
 # Changelog
 
+## Edit-quality gate runs against the live site, 12 December 2026
+
+### Changed
+- The edit-quality gate (`npm run test:edit-quality`) now passes against the live site as well as the local preview. Against a remote base it waits for the load event (90 s) instead of network idle, which the live site's analytics requests never reach, and after clicking a line it waits until a text field has focus instead of a fixed 800 ms. Local runs keep network idle. Checked 30/30 against https://hindipdfeditor.com after the 12 December merges.
+
 ## Exact IDs and dates on pages with a broken Hindi text map, 12 December 2026
 
 ### Fixed
