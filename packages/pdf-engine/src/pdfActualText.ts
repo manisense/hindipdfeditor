@@ -5,9 +5,9 @@
  * pre-base ि) with glyphs that have no ToUnicode entry, and wrap each cluster in
  * `/Span <</ActualText (…)>> BDC … EMC` with its real text. pdf.js keeps where each marked-content
  * section starts and ends in the operator list but drops its properties, so the text is read from
- * the raw content stream here and matched to pdf.js's sections by order. Any mismatch (a section
- * inside a form XObject, a property list given by name, glyphs pdf.js left out of its text) leaves
- * the page as pdf.js read it.
+ * the raw content stream here and matched to pdf.js's sections by order. Sections inside a form
+ * XObject (a logo) are skipped: they come from the form's own stream. Any other mismatch (a property
+ * list given by name, glyphs pdf.js left out of its text) leaves the page as pdf.js read it.
  */
 
 import { tokenize } from './contentStreamText';
@@ -21,6 +21,8 @@ export type MarkedContentOps = {
   beginMarkedContent: number;
   beginMarkedContentProps: number;
   endMarkedContent: number;
+  paintFormXObjectBegin: number;
+  paintFormXObjectEnd: number;
 };
 
 /** One glyph drawn on the page, in drawing order. */
@@ -96,10 +98,15 @@ export function drawnGlyphs(
   const glyphs: DrawnGlyph[] = [];
   const open: (number | null)[] = [];
   let next = 0;
+  let formDepth = 0;
   for (const [i, fn] of fnArray.entries()) {
     const args = argsArray[i] as unknown[] | null;
-    if (fn === ops.beginMarkedContent) open.push(open.at(-1) ?? null);
-    if (fn === ops.beginMarkedContentProps) {
+    if (fn === ops.paintFormXObjectBegin) formDepth += 1;
+    if (fn === ops.paintFormXObjectEnd) formDepth -= 1;
+    // A form XObject's sections are in its own stream, not the page's: they open no section here.
+    if (fn === ops.beginMarkedContent || (fn === ops.beginMarkedContentProps && formDepth > 0)) {
+      open.push(open.at(-1) ?? null);
+    } else if (fn === ops.beginMarkedContentProps) {
       const start = starts[next];
       if (!start || start.tag !== String(args?.[0])) return null;
       open.push(open.at(-1) ?? (start.actualText === null ? null : next));
