@@ -9,7 +9,14 @@ import { extractEmbeddedTextLines } from './pdfTextExtract';
 import { buildToUnicode } from './pdfToUnicodeRepair';
 
 const NUL = String.fromCharCode(0);
-const OPS: MarkedContentOps = { showText: 1, beginMarkedContent: 2, beginMarkedContentProps: 3, endMarkedContent: 4 };
+const OPS: MarkedContentOps = {
+  showText: 1,
+  beginMarkedContent: 2,
+  beginMarkedContentProps: 3,
+  endMarkedContent: 4,
+  paintFormXObjectBegin: 5,
+  paintFormXObjectEnd: 6,
+};
 
 describe('markedContentStarts', () => {
   it('reads each BDC tag and its ActualText (UTF-16 hex), in order', () => {
@@ -50,6 +57,15 @@ describe('drawnGlyphs', () => {
       { text: 'ा', section: 0 },
       { text: 'x', section: 0 },
       { text: 'य', section: null },
+    ]);
+  });
+
+  it("skips sections inside a form XObject, which come from the form's own stream (InDesign logo)", () => {
+    const fnArray = [5, 3, 1, 4, 6, 3, 1, 4];
+    const argsArray = [null, ['Span', null], [[glyph('S')]], null, null, ['Span', null], [[glyph(NUL)]], null];
+    expect(drawnGlyphs(fnArray, argsArray, [{ tag: 'Span', actualText: 'सू' }], OPS)).toEqual([
+      { text: 'S', section: null },
+      { text: NUL, section: 0 },
     ]);
   });
 
