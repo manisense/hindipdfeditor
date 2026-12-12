@@ -48,3 +48,30 @@ it('uses confident English readings for English words inside a Hindi line', () =
   const latin = [w('Ae', 0, 20), w('Seema', 121, 92), w('Sharma', 171, 94)];
   expect(mergeWordReadings(hindi, latin)).toBe('कर्मचारी का नाम: Seema Sharma');
 });
+
+const word = (text: string, x: number, confidence: number) => ({ text, x, y: 100, width: 60, height: 20, confidence });
+
+it("takes the English reading of numbers and dates the Hindi model mangles (scanned notice)", () => {
+  const hindi = [word("नंबर", 0, 95), word("98765", 70, 91), word("43270", 140, 0), word("पर", 210, 96)];
+  const latin = [word("eR", 0, 0), word("98765", 70, 94), word("43210", 140, 96), word("WR", 210, 70)];
+  expect(mergeWordReadings(hindi, latin)).toBe("नंबर 98765 43210 पर");
+});
+
+it("keeps a Hindi word with Devanagari letters even when English gibberish is more confident", () => {
+  // Scanned title: the Hindi model doubts "दस्तावेज़" (2); the English model reads it as "Taro" (36).
+  const hindi = [word("दस्तावेज़", 0, 2), word("४५02:5/#00", 70, 2)];
+  const latin = [word("Taro", 0, 36), word("WhatsApp", 70, 90)];
+  expect(mergeWordReadings(hindi, latin)).toBe("दस्तावेज़ WhatsApp");
+});
+
+it("uses one English word once when two Hindi fragments cover it", () => {
+  const hindi = [word("520[09(6", 0, 0), { ...word("00८08.", 40, 33), width: 30 }, word("णि", 120, 74)];
+  const latin = [{ ...word("Sample", 0, 95), width: 70 }, word("document", 120, 95)];
+  expect(mergeWordReadings(hindi, latin)).toBe("Sample document");
+});
+
+it("keeps a Hindi code with digits when English reads only its number (scanned HP order)", () => {
+  const hindi = [word("संख्या:", 0, 90), { ...word("स्वास्थ्यं-सी-ए(3)6//2020", 70, 40), width: 200 }];
+  const latin = [word("Gem:", 0, 10), { ...word("2020", 220, 92), width: 50 }];
+  expect(mergeWordReadings(hindi, latin)).toBe("संख्या: स्वास्थ्यं-सी-ए(3)6//2020");
+});

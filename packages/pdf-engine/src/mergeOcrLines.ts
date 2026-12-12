@@ -123,10 +123,23 @@ export type RecognizedWord = {
 };
 
 /**
+ * Least confidence (0–100) an English-model word needs to replace a Hindi-model word that has
+ * Devanagari letters. The Hindi model writes printed English names in Devanagari ("Seema" as सीमा,
+ * read by English at 92), but the English model also reads Hindi as letter gibberish ("Taro" for
+ * दस्तावेज़ at 36 on a scanned notice); real English reads far above this, gibberish below.
+ */
+const MIN_LATIN_OVER_DEVANAGARI_CONFIDENCE = 80;
+
+/** Matches a Devanagari letter (vowel or consonant), not a Devanagari digit or sign. */
+const DEVANAGARI_LETTER_RE = /[\u0904-\u0939\u0958-\u0961\u0972-\u097f]/u;
+
+/**
  * Text of one Hindi-model line with its English words read by the English model. The Hindi model
- * mangles English names, IDs and dates inside a Hindi line; where a confident English-model word
- * (letters or digits, no Devanagari) covers a Hindi-model word that is less confident, the English
- * reading replaces it. Devanagari words keep the Hindi reading.
+ * mangles English names, IDs, numbers and dates inside a Hindi line; where a more confident
+ * English-model word (letters or digits, no Devanagari) covers a Hindi-model word, the English
+ * reading replaces it. A Hindi word with Devanagari letters is replaced only by a sure English
+ * reading that has Latin letters (see {@link MIN_LATIN_OVER_DEVANAGARI_CONFIDENCE}). An English word replaces at most one
+ * run of Hindi fragments: fragments after the first that it covers are dropped.
  *
  * @param hindiWords Words of the line from the Hindi model, boxes in px.
  * @param latinWords Words of the page from the English model, boxes in px.
@@ -135,18 +148,26 @@ export function mergeWordReadings(
   hindiWords: readonly RecognizedWord[],
   latinWords: readonly RecognizedWord[],
 ): string {
-  return hindiWords
-    .map((word) => {
-      const latin = latinWords
-        .filter(
-          (candidate) =>
-            /[A-Za-z0-9]/.test(candidate.text) &&
-            !containsDevanagari(candidate.text) &&
-            candidate.confidence > word.confidence &&
-            overlapOfSmaller(word, candidate) > OVERLAP_RATIO,
-        )
-        .sort((a, b) => b.confidence - a.confidence)[0];
-      return latin ? latin.text : word.text;
-    })
-    .join(' ');
+  const out: string[] = [];
+  let previous: RecognizedWord | undefined;
+  for (const word of hindiWords) {
+    const hasHindiLetters = DEVANAGARI_LETTER_RE.test(word.text);
+    const minConfidence = hasHindiLetters ? MIN_LATIN_OVER_DEVANAGARI_CONFIDENCE : 0;
+    const latin = latinWords
+      .filter(
+        (candidate) =>
+          // Digits alone never replace Hindi letters: they are the number part of a code like
+          // स्वास्थ्य-सी-ए(3)6/2020, and the letters would be lost.
+          (hasHindiLetters ? /[A-Za-z]/ : /[A-Za-z0-9]/).test(candidate.text) &&
+          !containsDevanagari(candidate.text) &&
+          candidate.confidence > word.confidence &&
+          candidate.confidence >= minConfidence &&
+          overlapOfSmaller(word, candidate) > OVERLAP_RATIO,
+      )
+      .sort((a, b) => b.confidence - a.confidence)[0];
+    if (latin && latin === previous) continue;
+    out.push(latin ? latin.text : word.text);
+    previous = latin;
+  }
+  return out.join(' ');
 }
