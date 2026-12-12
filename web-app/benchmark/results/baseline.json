@@ -3,13 +3,13 @@
   "summary": {
     "hpe": {
       "overall": {
-        "pages": 28,
-        "hindiRecall": 0.9041749922460168,
-        "englishRecall": 0.8697363701578192,
-        "numberRecall": 0.8763148143308603,
-        "readingOrder": 0.7856681055326707,
-        "dictionaryMissRate": 0.2374774903366692,
-        "secondsPerPage": 7.821429970285715
+        "pages": 29,
+        "hindiRecall": 0.9058241304444299,
+        "englishRecall": 0.874228219462722,
+        "numberRecall": 0.8805798207332445,
+        "readingOrder": 0.7887485156867166,
+        "dictionaryMissRate": 0.23667777392111905,
+        "secondsPerPage": 7.812164359206896
       },
       "byCategory": {
         "digital-word": {
@@ -19,7 +19,7 @@
           "numberRecall": 1,
           "readingOrder": 0.9555555555555556,
           "dictionaryMissRate": 0.16643531892130023,
-          "secondsPerPage": 4.246679208333334
+          "secondsPerPage": 3.621138055666666
         },
         "legacy": {
           "pages": 4,
@@ -28,16 +28,16 @@
           "numberRecall": 0.990506329113924,
           "readingOrder": 0.9549676329862089,
           "dictionaryMissRate": 0.18794927103954656,
-          "secondsPerPage": 5.198211250249999
+          "secondsPerPage": 5.019000781250002
         },
         "digital-other": {
-          "pages": 4,
-          "hindiRecall": 0.9864051913112795,
-          "englishRecall": 0.9375,
-          "numberRecall": 0.9590435606060606,
-          "readingOrder": 0.9577380952380953,
-          "dictionaryMissRate": 0.16507136412938805,
-          "secondsPerPage": 4.938295010500003
+          "pages": 5,
+          "hindiRecall": 0.9795241530490235,
+          "englishRecall": 0.95,
+          "numberRecall": 0.9672348484848484,
+          "readingOrder": 0.9411904761904761,
+          "dictionaryMissRate": 0.17491423416065327,
+          "secondsPerPage": 4.882806441600001
         },
         "scan": {
           "pages": 12,
@@ -46,7 +46,7 @@
           "numberRecall": 0.8147131059474715,
           "readingOrder": 0.7137099532617303,
           "dictionaryMissRate": 0.27607449486284585,
-          "secondsPerPage": 8.188508166666667
+          "secondsPerPage": 8.536338801999998
         },
         "scan-invisible-english": {
           "pages": 2,
@@ -55,7 +55,7 @@
           "numberRecall": 0.522695652173913,
           "readingOrder": 0.16219512195121952,
           "dictionaryMissRate": 0.31823027718550106,
-          "secondsPerPage": 21.968623729500003
+          "secondsPerPage": 22.040663541999997
         },
         "scan-rotated": {
           "pages": 1,
@@ -64,7 +64,7 @@
           "numberRecall": 1,
           "readingOrder": 0.9,
           "dictionaryMissRate": 0.4482758620689655,
-          "secondsPerPage": 9.989732499999985
+          "secondsPerPage": 11.28099337499999
         },
         "hybrid": {
           "pages": 1,
@@ -73,7 +73,7 @@
           "numberRecall": 0.9166666666666666,
           "readingOrder": 0.6923076923076923,
           "dictionaryMissRate": 0.2736842105263158,
-          "secondsPerPage": 11.52889283300002
+          "secondsPerPage": 11.427526542000006
         },
         "two-column": {
           "pages": 1,
@@ -82,7 +82,7 @@
           "numberRecall": 1,
           "readingOrder": 1,
           "dictionaryMissRate": 0.06666666666666667,
-          "secondsPerPage": 1.9960057079999824
+          "secondsPerPage": 1.9734042920000503
         }
       }
     }

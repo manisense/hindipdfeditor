@@ -36,3 +36,4 @@ Until that check is recorded below, a file counts as first-pass truth.
 | 27_dist_darbhanga-p1.txt | image | Claude | 2026-12-12 | pending | scan; ruled table |
 | 28_dist_gbnagar-p1.txt | image (draft lost almost everything) | Claude | 2026-12-12 | pending | photographed poster; calendar grids left out |
 | 36_univ_bhu-p1.txt | image | Claude | 2026-12-12 | pending | scanned form, Hindi + English |
+| 38_bank_sbi_agm-p1.txt | image | Claude | 2026-12-12 | pending | digital (InDesign, Mangal); replaces the dead 38_bank_sbi; text layer splits words (स्टे ट) |

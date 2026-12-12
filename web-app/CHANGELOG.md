@@ -1,5 +1,10 @@
 # Changelog
 
+## Quality Index: SBI notice added, 12 December 2026
+
+### Added
+- Corpus page `38_bank_sbi_agm` (SBI's Hindi AGM notice from its 2020-21 annual report, an InDesign PDF in Mangal whose text layer splits words such as "स्टे ट"), pinned by URL and SHA-256, replacing the dead `38_bank_sbi`. First-pass truth; second reader pending. It scores 95.2 % Hindi: the engine reads the page with OCR instead of trusting its text layer, which brings in OCR errors (आरतीय, 2021।). The corpus fetcher now sends a generic browser User-Agent, because the SBI server answers 404 without one. No existing page changed; the digital-other averages move only because the page was added. New baseline accepted.
+
 ## Exact IDs and dates on pages with a broken Hindi text map, 12 December 2026
 
 ### Fixed
