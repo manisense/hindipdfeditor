@@ -1,5 +1,10 @@
 # Changelog
 
+## Numbered lines in PDFs with a broken Hindi text map, 12 December 2026
+
+### Fixed
+- On pages whose Hindi text map is broken (read with OCR, Latin text kept from the PDF), a small Latin run such as a list number "1." deleted the whole OCR Hindi line it sat in, so numbered paragraphs lost their text. A Latin run less than half as wide as the Hindi line around it now yields to that line. Quality Index: the Rajasthan High Court order goes from 61.6 % to 97.9 % Hindi words (reading order 53.6 % → 89.3 %); overall Hindi 88.9 % → 90.4 %, reading order 76.8 % → 78.2 %; no page worse. New baseline accepted.
+
 ## English words and numbers on scans, 12 December 2026
 
 ### Fixed

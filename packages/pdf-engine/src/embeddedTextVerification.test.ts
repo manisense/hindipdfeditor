@@ -72,6 +72,17 @@ describe("combineEmbeddedLatinWithOcr", () => {
     ]);
     expect(result.every((l) => l.source === "embedded-degraded")).toBe(true);
   });
+
+  it("keeps an OCR Hindi line that a small embedded list number sits inside (court order)", () => {
+    const at = (text: string, xPt: number, wPt: number, source: OcrLine["source"]): OcrLine => ({
+      id: `${source}-${xPt}`, text, xPt, yPt: 271, wPt, hPt: 12, source,
+    });
+    const embedded = [at("1.", 114, 12, "embedded"), at("0स्था, ज्या, मांर्फ़+ ता", 161, 280, "embedded")];
+    const ocr = [at("1. राजस्थान राज्य, मार्फ़त प्रमुख सचिव, उच्च शिक्षा विभाग,", 114, 420, "ocr")];
+    expect(combineEmbeddedLatinWithOcr(embedded, ocr).map((l) => l.text)).toEqual([
+      "1. राजस्थान राज्य, मार्फ़त प्रमुख सचिव, उच्च शिक्षा विभाग,",
+    ]);
+  });
 });
 
 describe("missedDevanagariRows", () => {
