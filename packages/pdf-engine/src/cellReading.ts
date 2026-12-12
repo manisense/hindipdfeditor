@@ -17,9 +17,11 @@ function isEdgeJunk(word: CellWord): boolean {
  * Words in the middle are kept. The confidence is the mean of the words kept.
  *
  * @param words The cell's words in reading order.
- * @returns The text and its confidence, or null when nothing is left.
+ * @returns The text, its confidence and the words kept, or null when nothing is left.
  */
-export function cleanCellReading(words: readonly CellWord[]): { text: string; confidence: number } | null {
+export function cleanCellReading<W extends CellWord>(
+  words: readonly W[],
+): { text: string; confidence: number; words: W[] } | null {
   let start = 0;
   let end = words.length;
   while (start < end && isEdgeJunk(words[start])) start++;
@@ -29,6 +31,7 @@ export function cleanCellReading(words: readonly CellWord[]): { text: string; co
   return {
     text: kept.map((word) => word.text).join(" "),
     confidence: kept.reduce((sum, word) => sum + word.confidence, 0) / kept.length,
+    words: kept,
   };
 }
 

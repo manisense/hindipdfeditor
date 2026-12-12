@@ -720,27 +720,32 @@ async function readImageRows(
     }
     return crop;
   });
+  const tidyReading = (raw: string) =>
+    trimOcrBorderNoise(raw.replace(/[\u200c\u200d]/gu, "").replace(/\s+/gu, " ")).normalize("NFC").trim();
   const read = async (language: OcrLanguage, crop: HTMLCanvasElement) => {
     const { data } = await withWorker(language, (worker) => worker.recognize(crop, {}, { blocks: bothLanguages }), "block");
     let raw = data.text;
     let confidence = data.confidence;
+    let words: RecognizedWord[] = [];
     if (bothLanguages) {
       // Table cells: speckle in a cell's empty part reads as short, unsure words at its ends.
-      const words = (data.blocks ?? []).flatMap((block) =>
-        block.paragraphs.flatMap((paragraph) => paragraph.lines.flatMap((line) => line.words)),
+      const cleaned = cleanCellReading(
+        (data.blocks ?? []).flatMap((block) =>
+          block.paragraphs.flatMap((paragraph) => paragraph.lines.flatMap((line) => line.words.map(toRecognizedWord))),
+        ),
       );
-      const cleaned = cleanCellReading(words.map((word) => ({ text: word.text.trim(), confidence: word.confidence })));
       raw = cleaned?.text ?? "";
       confidence = cleaned?.confidence ?? 0;
+      words = cleaned?.words ?? [];
     }
-    const plain = trimOcrBorderNoise(raw.replace(/[\u200c\u200d]/gu, "").replace(/\s+/gu, " ")).normalize("NFC").trim();
+    const plain = tidyReading(raw);
     const text = bothLanguages ? tidyCellDates(plain) : plain;
     // Image rows are small and their own context: full-page noise rules reject good readings of
     // them (a quoted word at 54 % confidence). Keep any reading with letters or digits.
     // Latin-only readings need more confidence: signatures and logos read as stray Latin letters.
     const minimum = hasDevanagariLetters(text) ? MIN_TEXT_IMAGE_CONFIDENCE : MIN_LATIN_TEXT_IMAGE_CONFIDENCE;
     const readable = /[\p{L}\p{N}]/u.test(text) && confidence >= minimum;
-    return { text: readable ? text : "", raw: text, confidence };
+    return { text: readable ? text : "", raw: text, confidence, words };
   };
   const speller = bothLanguages ? await loadHindiSpeller().catch(() => null) : null;
   return Promise.all(
@@ -772,6 +777,12 @@ async function readImageRows(
       if (merged?.sure) return merged.text;
       const agreed = agreedCellNumber(hindi.raw, english.raw);
       if (agreed) return agreed;
+      // A Hindi cell with English names, codes or numbers in it (भवन/BMSICL/BSEIDC): each word
+      // takes the English reading where that is surer (see `mergeWordReadings`).
+      if (winner === "hin" && hindi.text && hasDevanagariLetters(hindi.raw)) {
+        const byWord = mergeWordReadings(hindi.words, english.words);
+        if (byWord !== hindi.words.map((word) => word.text).join(" ")) return tidyCellDates(tidyReading(byWord));
+      }
       if (!english.text) return hindi.text || null;
       if (!hindi.text) return english.text;
       if (merged) return merged.text;
