@@ -7,7 +7,7 @@ it('drops unsure speckle words at the ends of a cell', () => {
     { text: 'विज्ञान', confidence: 95 },
     { text: 'प्रदर्शनी', confidence: 94 },
     { text: 'का', confidence: 21 },
-  ])).toEqual({ text: 'विज्ञान प्रदर्शनी', confidence: 94.5 });
+  ])).toMatchObject({ text: 'विज्ञान प्रदर्शनी', confidence: 94.5 });
   expect(cleanCellReading([{ text: '|', confidence: 80 }, { text: '10:00', confidence: 96 }, { text: '.', confidence: 30 }])?.text).toBe('10:00');
 });
 
@@ -78,4 +78,10 @@ describe('agreedCellNumber', () => {
     expect(agreedCellNumber('I', '1')).toBeNull();
     expect(agreedCellNumber('', '')).toBeNull();
   });
+});
+
+it("keeps each kept word whole, boxes included, for the word merge", () => {
+  const w = (text: string, x: number, confidence: number) => ({ text, x, y: 0, width: 30, height: 10, confidence });
+  const cleaned = cleanCellReading([w("०", 0, 20), w("भवन", 40, 90), w("8ा५50", 80, 30), w(".", 120, 10)]);
+  expect(cleaned?.words.map((word) => word.x)).toEqual([40, 80]);
 });
