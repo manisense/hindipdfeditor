@@ -69,6 +69,7 @@ import { applyPagePlan, newIndexOf, pagePlan, remapDocument, type PageOp } from 
 import { PagesPanel } from "../components/PagesPanel";
 import { lineReplacementFor } from "@hindipdfeditor/pdf-engine/lineReplacement";
 import { cleanedRegionPreview } from "@hindipdfeditor/pdf-engine/maskPreview";
+import { removedTextPreview } from "@hindipdfeditor/pdf-engine/removalPreview";
 import { clampMaskToNeighbours } from "@hindipdfeditor/pdf-engine/maskBounds";
 import {
   type Bilingual,
@@ -149,11 +150,25 @@ type Status =
   | { state: "saved"; filename: string }
   | { state: "error"; message: Bilingual };
 
-/** Cleaned-region preview for a replacement mask; undefined keeps the flat-colour fallback. */
+/**
+ * Preview of the area a replacement mask clears, matching what export leaves there; undefined keeps
+ * the flat-colour fallback.
+ */
 async function previewFor(
   page: PageState,
   rect: { xPt: number; yPt: number; wPt: number; hPt: number },
 ): Promise<string | undefined> {
+  const sourceBytes = getPdfBytes();
+  if (sourceBytes) {
+    try {
+      // Text pages: the page redrawn without the glyphs the export will delete, so neighbouring
+      // lines that reach into the area stay whole.
+      const redrawn = await removedTextPreview(sourceBytes, page.pageIndex, rect, page.imagePxWidth / page.widthPt);
+      if (redrawn) return redrawn;
+    } catch (error) {
+      console.warn("Redrawing the page without the edited text failed; cleaning the image instead", error);
+    }
+  }
   try {
     const { x, y } = ptToImagePx(rect.xPt, rect.yPt, page.imagePxWidth, page.widthPt);
     const { wPx, hPx } = ptSizeToImagePx(rect.wPt, rect.hPt, page.imagePxWidth, page.widthPt);
@@ -1175,6 +1190,13 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     setOcrLines(pageIndex, pageState.ocrLines.filter((line) => !takenIds.has(line.id)));
     const flowRect = clampMaskToNeighbours(flow.rect, [...covered, ...flow.absorbed], pageState.ocrLines);
     updateMaskEdit(pageIndex, pairing.maskId, flowRect);
+    // The old preview covers only the old area; stretched over the new one it would distort.
+    const maskId = pairing.maskId;
+    void previewFor(pageState, flowRect).then((previewUri) => {
+      const mask = useEditStore.getState().document?.pages[pageIndex]?.edits.find((e) => e.id === maskId);
+      if (mask?.type !== "mask" || mask.yPt !== flowRect.yPt || mask.hPt !== flowRect.hPt) return;
+      updateMaskEdit(pageIndex, maskId, { previewUri });
+    });
     const previousLineHeight = edit.lineHeightPt;
     // Word-level redrawing no longer applies once the text spans several lines.
     updateTextEdit(pageIndex, editId, {
