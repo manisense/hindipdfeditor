@@ -67,6 +67,7 @@ import { findInDocument } from "@hindipdfeditor/pdf-engine/findReplace";
 import { flowIntoParagraph } from "@hindipdfeditor/pdf-engine/paragraphFlow";
 import { applyPagePlan, newIndexOf, pagePlan, remapDocument, type PageOp } from "@hindipdfeditor/pdf-engine/pageOps";
 import { PagesPanel } from "../components/PagesPanel";
+import { FloatingEditPanel } from "../components/FloatingEditPanel";
 import { lineReplacementFor } from "@hindipdfeditor/pdf-engine/lineReplacement";
 import { cleanedRegionPreview } from "@hindipdfeditor/pdf-engine/maskPreview";
 import { removedTextPreview } from "@hindipdfeditor/pdf-engine/removalPreview";
@@ -1912,48 +1913,48 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
           )}
 
           {focusedEdit && (
-            <EditToolbar
-              fontSizePt={focusedEdit.fontSizePt}
-              fontFamily={
-                isSerifFamily(focusedEdit.fontFamily)
-                  ? "NotoSerifDevanagari"
-                  : "NotoSansDevanagari"
-              }
-              color={focusedEdit.color}
-              fontWeight={isBoldWeight(focusedEdit.fontWeight) || focusedEdit.strokeEm ? "bold" : "normal"}
-              onFontSizeChange={(fontSizePt) =>
-                updateTextEdit(currentPageIndex, focusedEdit.id, { fontSizePt })
-              }
-              onFontFamilyChange={(fontFamily) =>
-                updateTextEdit(currentPageIndex, focusedEdit.id, { fontFamily })
-              }
-              onColorChange={(color) =>
-                updateTextEdit(currentPageIndex, focusedEdit.id, { color })
-              }
-              onFontWeightChange={(fontWeight) =>
-                // Turning bold off also drops a faux-bold stroke copied from the original.
-                updateTextEdit(currentPageIndex, focusedEdit.id, {
-                  fontWeight,
-                  ...(fontWeight === "normal" ? { strokeEm: undefined } : {}),
-                })
-              }
-              onDelete={() => removeEditGroup(focusedEdit.id)}
-              onDone={handleEditDone}
-              romanTyping={romanTyping}
-              onRomanTypingChange={changeRomanTyping}
-            />
-          )}
-          {focusedEdit && (
-            <SpellingPanel
-              text={focusedEdit.text}
-              original={[
-                editPairingsRef.current.get(focusedEdit.id)?.ocrLine?.text ?? "",
-                ...(editPairingsRef.current.get(focusedEdit.id)?.absorbed ?? []).map((line) => line.text),
-              ].join(" ")}
-              onReplace={(word, replacement) =>
-                handleEditTextChange(focusedEdit.id, replaceWord(focusedEdit.text, word, replacement))
-              }
-            />
+            <FloatingEditPanel editId={focusedEdit.id}>
+              <EditToolbar
+                fontSizePt={focusedEdit.fontSizePt}
+                fontFamily={
+                  isSerifFamily(focusedEdit.fontFamily)
+                    ? "NotoSerifDevanagari"
+                    : "NotoSansDevanagari"
+                }
+                color={focusedEdit.color}
+                fontWeight={isBoldWeight(focusedEdit.fontWeight) || focusedEdit.strokeEm ? "bold" : "normal"}
+                onFontSizeChange={(fontSizePt) =>
+                  updateTextEdit(currentPageIndex, focusedEdit.id, { fontSizePt })
+                }
+                onFontFamilyChange={(fontFamily) =>
+                  updateTextEdit(currentPageIndex, focusedEdit.id, { fontFamily })
+                }
+                onColorChange={(color) =>
+                  updateTextEdit(currentPageIndex, focusedEdit.id, { color })
+                }
+                onFontWeightChange={(fontWeight) =>
+                  // Turning bold off also drops a faux-bold stroke copied from the original.
+                  updateTextEdit(currentPageIndex, focusedEdit.id, {
+                    fontWeight,
+                    ...(fontWeight === "normal" ? { strokeEm: undefined } : {}),
+                  })
+                }
+                onDelete={() => removeEditGroup(focusedEdit.id)}
+                onDone={handleEditDone}
+                romanTyping={romanTyping}
+                onRomanTypingChange={changeRomanTyping}
+              />
+              <SpellingPanel
+                text={focusedEdit.text}
+                original={[
+                  editPairingsRef.current.get(focusedEdit.id)?.ocrLine?.text ?? "",
+                  ...(editPairingsRef.current.get(focusedEdit.id)?.absorbed ?? []).map((line) => line.text),
+                ].join(" ")}
+                onReplace={(word, replacement) =>
+                  handleEditTextChange(focusedEdit.id, replaceWord(focusedEdit.text, word, replacement))
+                }
+              />
+            </FloatingEditPanel>
           )}
 
           {checking && !focusedEdit && (

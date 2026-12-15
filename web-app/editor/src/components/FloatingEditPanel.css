@@ -1,0 +1,17 @@
+.floating-edit-panel {
+  /* Fixed to the window and placed by transform, so it never takes space in the page. */
+  display: grid;
+  gap: 8px;
+  left: 0;
+  max-width: min(760px, calc(100vw - 16px));
+  position: fixed;
+  top: 0;
+  width: max-content;
+  /* Under the sticky site header (30), over the page and its overlays. */
+  z-index: 25;
+}
+
+/* Opaque over the page: a see-through panel shows the lines under it through its controls. */
+.floating-edit-panel > * {
+  background: var(--surface);
+}
