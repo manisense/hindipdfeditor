@@ -56,3 +56,36 @@ describe('tap target', () => {
     expect(findTapTarget([], [], 200, 70)).toBeNull();
   });
 });
+
+describe('tap target of a text box over several lines', () => {
+  // A paragraph edit 12 pt, 14 pt per line, wrapped onto three lines; a detected line sits below it.
+  const paragraph = {
+    id: 'para',
+    xPt: 50,
+    yPt: 100,
+    fontSizePt: 12,
+    widthPt: 200,
+    lineHeightPt: 14,
+    text: 'Regional Head Quarter, Plot No 54 Opp. Ambe Vidyalaya, Sama Savli Road, Vadodara 390008',
+  };
+  const below: OcrLine = { id: 'below', text: 'Dear Sir', xPt: 50, yPt: 150, wPt: 60, hPt: 12, source: 'embedded' };
+
+  it('gives a click on its third line to the edit', () => {
+    expect(findTapTarget([paragraph], [], 120, 135)).toEqual({ edit: paragraph });
+  });
+
+  it('counts typed line breaks', () => {
+    const broken = { ...paragraph, widthPt: undefined, lineHeightPt: undefined, text: 'One\nTwo\nThree' };
+    expect(findTapTarget([broken], [], 60, 135)).toEqual({ edit: broken });
+  });
+
+  it('uses the size measured on screen when there is one', () => {
+    const sizeOf = () => ({ wPt: 200, hPt: 28 });
+    expect(findTapTarget([paragraph], [], 120, 140, sizeOf)).toBeNull();
+    expect(findTapTarget([paragraph], [below], 120, 125, sizeOf)).toEqual({ edit: paragraph });
+  });
+
+  it('still gives the line below to that line', () => {
+    expect(findTapTarget([paragraph], [below], 70, 155)).toEqual({ line: below });
+  });
+});

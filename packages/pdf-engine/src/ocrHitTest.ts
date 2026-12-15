@@ -136,19 +136,17 @@ export function findOcrTargetAt(
  * @param xPt Tapped X, page-relative, in PDF points.
  * @param yPt Tapped Y, page-relative, in PDF points.
  * @param tolerancePt Hit padding, in PDF points.
+ * @param sizeOf Size of each edit as laid out on screen, in PDF points, where known.
  */
-export function findTextEditAt<
-  T extends {
-    id: string;
-    xPt: number;
-    yPt: number;
-    widthPt?: number;
-    fontSizePt: number;
-    text: string;
-  },
->(edits: T[], xPt: number, yPt: number, tolerancePt = DEFAULT_TOLERANCE_PT): T | null {
+export function findTextEditAt<T extends TappableEdit>(
+  edits: T[],
+  xPt: number,
+  yPt: number,
+  tolerancePt = DEFAULT_TOLERANCE_PT,
+  sizeOf?: EditSizeOf,
+): T | null {
   const candidates = edits.map((edit) => {
-    const { wPt, hPt } = editBox(edit);
+    const { wPt, hPt } = editBox(edit, sizeOf);
     return { edit, wPt, hPt };
   });
   const exactCandidates = candidates.filter(
@@ -185,14 +183,33 @@ export function findTextEditAt<
   return best;
 }
 
-/** Box of a text edit used for tapping, in PDF points. */
-function editBox(edit: { xPt: number; yPt: number; widthPt?: number; fontSizePt: number; text: string }) {
-  return {
-    xPt: edit.xPt,
-    yPt: edit.yPt,
-    wPt: edit.widthPt ?? edit.fontSizePt * Math.max(edit.text.length, 4) * 0.55,
-    hPt: edit.fontSizePt * 1.4,
-  };
+/** A text edit as hit tests see it; positions and sizes in PDF points. */
+type TappableEdit = { id: string; xPt: number; yPt: number; widthPt?: number; lineHeightPt?: number; fontSizePt: number; text: string };
+
+/** Size of an edit as laid out on screen, in PDF points, when the caller can measure it. */
+export type EditSizeOf = (edit: TappableEdit) => { wPt: number; hPt: number } | undefined;
+
+/** Average glyph advance used to estimate a text's width, in em. */
+const ESTIMATED_ADVANCE_EM = 0.55;
+/** Line height assumed when an edit sets none, in em. */
+const ESTIMATED_LINE_HEIGHT_EM = 1.4;
+
+/**
+ * Box of a text edit used for tapping, in PDF points: its measured size when given, otherwise an
+ * estimate that counts typed line breaks and, within its wrap width, wrapped lines.
+ */
+function editBox(edit: TappableEdit, sizeOf?: EditSizeOf) {
+  const measured = sizeOf?.(edit);
+  if (measured) return { xPt: edit.xPt, yPt: edit.yPt, ...measured };
+  const advance = edit.fontSizePt * ESTIMATED_ADVANCE_EM;
+  const paragraphs = edit.text.split('\n');
+  const widest = Math.max(4, ...paragraphs.map((p) => p.length)) * advance;
+  const wPt = edit.widthPt ?? widest;
+  const lines = paragraphs.reduce(
+    (sum, p) => sum + (edit.widthPt ? Math.max(1, Math.ceil((p.length * advance) / edit.widthPt)) : 1),
+    0,
+  );
+  return { xPt: edit.xPt, yPt: edit.yPt, wPt, hPt: (edit.lineHeightPt ?? edit.fontSizePt * ESTIMATED_LINE_HEIGHT_EM) * lines };
 }
 
 /**
@@ -204,18 +221,23 @@ function editBox(edit: { xPt: number; yPt: number; widthPt?: number; fontSizePt:
  * @param lines Detected lines not yet replaced, in PDF points.
  * @param xPt Tapped X, page-relative, in PDF points.
  * @param yPt Tapped Y, page-relative, in PDF points.
+ * @param sizeOf Size of each edit as laid out on screen, in PDF points, where known.
  */
-export function findTapTarget<
-  T extends { id: string; xPt: number; yPt: number; widthPt?: number; fontSizePt: number; text: string },
->(edits: T[], lines: OcrLine[], xPt: number, yPt: number): { edit: T } | { line: OcrLine } | null {
-  const exactEdit = findTextEditAt(edits, xPt, yPt, 0);
+export function findTapTarget<T extends TappableEdit>(
+  edits: T[],
+  lines: OcrLine[],
+  xPt: number,
+  yPt: number,
+  sizeOf?: EditSizeOf,
+): { edit: T } | { line: OcrLine } | null {
+  const exactEdit = findTextEditAt(edits, xPt, yPt, 0, sizeOf);
   if (exactEdit) return { edit: exactEdit };
   const exactLine = findSmallestContainingLine(lines, xPt, yPt, 0);
   if (exactLine) return { line: exactLine };
-  const edit = findTextEditAt(edits, xPt, yPt);
+  const edit = findTextEditAt(edits, xPt, yPt, DEFAULT_TOLERANCE_PT, sizeOf);
   const line = findOcrTargetAt(lines, xPt, yPt);
   if (edit && line) {
-    const e = editBox(edit);
+    const e = editBox(edit, sizeOf);
     const editDistance = distanceToRectEdge(xPt, yPt, e.xPt, e.yPt, e.wPt, e.hPt);
     const lineDistance = distanceToRectEdge(xPt, yPt, line.xPt, line.yPt, line.wPt, line.hPt);
     return lineDistance < editDistance ? { line } : { edit };

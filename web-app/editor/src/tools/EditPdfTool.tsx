@@ -168,6 +168,21 @@ type Status =
   | { state: "error"; message: Bilingual };
 
 /**
+ * Size of a text edit's box as laid out on screen, in PDF points, or undefined when it is not
+ * on screen. Wrapped text is as tall as the browser made it, which no estimate matches.
+ *
+ * @param pageWidthPt Width of the page, in pt.
+ * @param scaleX Horizontal scale of the edit (unitless).
+ */
+function onScreenSizePt(editId: string, pageWidthPt: number, scaleX = 1): { wPt: number; hPt: number } | undefined {
+  const field = window.document.querySelector<HTMLElement>(`textarea[data-edit-id="${editId}"]`);
+  const viewWidthPx = field?.closest(".pdf-page-viewer__overlays")?.clientWidth ?? 0;
+  if (!field || viewWidthPx <= 0) return undefined;
+  const ptPerPx = pageWidthPt / viewWidthPx;
+  return { wPt: field.offsetWidth * scaleX * ptPerPx, hPt: field.offsetHeight * ptPerPx };
+}
+
+/**
  * Preview of the area a replacement mask clears, matching what export leaves there (undefined
  * keeps the flat-colour fallback), and on text pages the font resource that drew the cleared text.
  */
@@ -1342,12 +1357,12 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
   /** Adds a copy of a text box just below it (or above, at the foot of the page) and edits the copy. */
   const duplicateTextEdit = (id: string) => {
     const edit = page?.edits.find((e): e is TextEdit => e.type === "text" && e.id === id);
-    const field = window.document.querySelector<HTMLElement>(`textarea[data-edit-id="${id}"]`);
     if (!page || !edit) return;
-    const pxPerPt = (field?.closest(".pdf-page-viewer__overlays")?.clientWidth ?? 0) / page.widthPt;
-    const hPt = field && pxPerPt > 0 ? field.offsetHeight / pxPerPt : edit.lineHeightPt ?? edit.fontSizePt * DUPLICATE_FALLBACK_LINE_HEIGHT;
-    const wPt = field && pxPerPt > 0 ? (field.offsetWidth * (edit.scaleX ?? 1)) / pxPerPt : edit.widthPt ?? 0;
-    const at = duplicatePlacement({ xPt: edit.xPt, yPt: edit.yPt, wPt, hPt }, { widthPt: page.widthPt, heightPt: page.heightPt });
+    const size = onScreenSizePt(id, page.widthPt, edit.scaleX) ?? {
+      wPt: edit.widthPt ?? 0,
+      hPt: edit.lineHeightPt ?? edit.fontSizePt * DUPLICATE_FALLBACK_LINE_HEIGHT,
+    };
+    const at = duplicatePlacement({ xPt: edit.xPt, yPt: edit.yPt, ...size }, { widthPt: page.widthPt, heightPt: page.heightPt });
     checkpoint();
     // A copy is new text: it clears nothing and has no original line.
     const copy = addTextEdit(currentPageIndex, {
@@ -1388,7 +1403,13 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     const textEdits = page.edits.filter(
       (e): e is TextEdit => e.type === "text",
     );
-    const target = findTapTarget(textEdits, linesOutsideWhiteouts(page.ocrLines, page.edits), xPt, yPt);
+    const target = findTapTarget(
+      textEdits,
+      linesOutsideWhiteouts(page.ocrLines, page.edits),
+      xPt,
+      yPt,
+      (edit) => onScreenSizePt(edit.id, page.widthPt, (edit as TextEdit).scaleX),
+    );
     const hitEdit = target && "edit" in target ? target.edit : null;
     const hitLine = target && "line" in target ? target.line : null;
 
