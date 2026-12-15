@@ -88,6 +88,14 @@ describe('applyChangedSpans', () => {
     expect((partly as { fontSizePt: number }).fontSizePt).toBeCloseTo(8);
   });
 
+  it('puts words typed after the end of the line right after it, not past the blank that follows', () => {
+    // "ab cd" ends at 105; the page is blank from there to 125, where the gap search would land.
+    const gap = (_mask: unknown, x: number) => (x >= 104.5 ? { startPt: 105.2, endPt: 125 } : null);
+    const [, appended] = applyChangedSpans([mask, text('ab cd X')], m, gap);
+    expect(appended).toMatchObject({ text: ' X' });
+    expect((appended as { xPt: number }).xPt).toBeCloseTo(105);
+  });
+
   it('leaves a moved edit whole', () => {
     expect(applyChangedSpans([mask, text('ab XY', { xPt: 120 })], m)[1]).toMatchObject({ text: 'ab XY', xPt: 120 });
   });
