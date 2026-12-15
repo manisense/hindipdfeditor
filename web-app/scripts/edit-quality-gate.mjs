@@ -41,9 +41,9 @@ const MAX_CHANGED_PIXELS = 0.001;
 async function openPdf(page, file, pageIndex) {
   await page.goto(baseUrl + "/tools/edit-hindi-pdf/" + (planB ? "?planB=1" : ""), NAVIGATION);
   await page.locator("input[type=file]").setInputFiles(file);
-  await page.getByText("Edit text — click a highlighted line").waitFor({ timeout: 120000 });
+  await page.getByText("Edit text — click any line").waitFor({ timeout: 120000 });
   for (let i = 0; i < pageIndex; i++) await page.getByRole("button", { name: "Next page" }).click();
-  await page.getByText("Edit text — click a highlighted line").waitFor({ timeout: 120000 });
+  await page.getByText("Edit text — click any line").waitFor({ timeout: 120000 });
   // The hint also shows before a page has been read; wait for its detected lines.
   await page.locator(".ocr-highlight-layer__box").first().waitFor({ timeout: 120000 });
 }
@@ -1369,7 +1369,7 @@ async function rotatedScanCase(browser) {
     await page.getByRole("button", { name: "Pages", exact: true }).click();
     await page.getByRole("button", { name: "Turn page 1 clockwise" }).click();
     await page.getByRole("button", { name: "Pages", exact: true }).click();
-    await page.getByText("Edit text — click a highlighted line").waitFor({ timeout: 180000 });
+    await page.getByText("Edit text — click any line").waitFor({ timeout: 180000 });
     const boxes = page.locator(".ocr-highlight-layer__box");
     await boxes.first().waitFor({ timeout: 180000 });
     const count = await boxes.count();
@@ -1906,7 +1906,7 @@ async function planBOwnFontCase(browser) {
     try {
       await page.goto(baseUrl + "/tools/edit-hindi-pdf/" + (usePlanBFlag ? "?planB=1" : ""), NAVIGATION);
       await page.locator("input[type=file]").setInputFiles(file);
-      await page.getByText("Edit text — click a highlighted line").waitFor({ timeout: 120000 });
+      await page.getByText("Edit text — click any line").waitFor({ timeout: 120000 });
       await page.locator(".ocr-highlight-layer__box").first().waitFor({ timeout: 120000 });
 
       const count = await page.locator(".ocr-highlight-layer__box").count();

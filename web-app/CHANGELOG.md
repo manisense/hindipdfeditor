@@ -1,5 +1,14 @@
 # Changelog
 
+## A clean page while editing, and a Preview button, 15 December 2026
+
+### Changed
+- With a mouse, the page no longer shows a blue box on every line. A line is outlined only while the pointer is over it, and any line can still be clicked to edit. Touch screens keep the faint boxes, since they have no hover.
+- A line that was opened but left unchanged shows the original page again once editing ends, instead of a redrawn copy, so untouched and edited-but-unchanged text cannot look different. The download already kept such lines as they were.
+
+### Added
+- A Preview button (next to Undo, Redo and History) shows the page as it will download: no outlines or handles, and clicks do not start editing. Press it again or Esc to go back.
+
 ## History of changes, 15 December 2026
 
 ### Added
