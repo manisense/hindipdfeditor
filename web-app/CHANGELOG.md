@@ -1,5 +1,12 @@
 # Changelog
 
+## Edits in the PDF's own font, 15 December 2026
+
+### Changed
+- An edited line is now drawn in the font embedded in the PDF, such as Cambria, instead of a look-alike (Caladea), when that font allows editing. New words match the weight and letterforms of the words around them, in the editor and in the downloaded file.
+- PDFs usually embed only the letters they use. Letters the embedded font lacks are drawn in the look-alike, letter by letter, so nothing prints blank. Hindi keeps using the bundled Devanagari fonts, which shape conjuncts and matras correctly.
+- Edits kept in the browser reopen in the PDF's own font.
+
 ## Clicking the next line while editing, 15 December 2026
 
 ### Fixed

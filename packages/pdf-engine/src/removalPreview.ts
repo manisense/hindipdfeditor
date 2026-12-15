@@ -10,7 +10,9 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 import type { Matrix, UserRect } from './contentStreamText';
 import { invertMatrix, toUserRect, type EditorRect } from './editorUserSpace';
+import { ownFontFallback, type DevanagariFontFamily, type MatchedFontFamily, type OwnFontFamily } from './fontAsset';
 import { loadOutputDocument } from './outputDocument';
+import { embeddedFontProgram, pageFontNames, registerOwnFont } from './ownFontFace';
 import { pdfjsDocumentParams } from './pdfjsParams';
 import { removePageText } from './pdfTextRemoval';
 import { sharedPdfDocument } from './sharedPdfDocument';
@@ -22,19 +24,21 @@ import { sharedPdfDocument } from './sharedPdfDocument';
  * @param source Loaded source document.
  * @param pageIndex Zero-based page index in `source`.
  * @param rect Rectangle in PDF user space, in pt.
- * @returns The page's bytes, and whether any glyph was removed with none left unreachable (text in
- *   form XObjects is not reached; the export cleans such areas from the page image instead).
+ * @returns The page's bytes, whether any glyph was removed with none left unreachable (text in
+ *   form XObjects is not reached; the export cleans such areas from the page image instead), and
+ *   the font resource that drew most of the removed glyphs.
  */
 export async function pageWithoutTextIn(
   source: PDFDocument,
   pageIndex: number,
   rect: UserRect,
-): Promise<{ bytes: Uint8Array; removed: boolean }> {
+): Promise<{ bytes: Uint8Array; removed: boolean; mainFont: string | null }> {
   const single = await PDFDocument.create();
   const [page] = await single.copyPages(source, [pageIndex]);
   single.addPage(page);
-  const { removedPerRect, unresolvedRects } = removePageText(single, 0, [rect]);
-  return { bytes: await single.save(), removed: removedPerRect[0] > 0 && !unresolvedRects.has(0) };
+  const { removedPerRect, removedFontsPerRect, unresolvedRects } = removePageText(single, 0, [rect]);
+  const mainFont = [...removedFontsPerRect[0]].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  return { bytes: await single.save(), removed: removedPerRect[0] > 0 && !unresolvedRects.has(0), mainFont };
 }
 
 let loaded: { bytes: Uint8Array; document: Promise<PDFDocument | null> } | null = null;
@@ -46,9 +50,9 @@ function editableCopy(bytes: Uint8Array): Promise<PDFDocument | null> {
 }
 
 /**
- * The region `rect` of a page redrawn without the original glyphs in it, as a PNG data URL, or
- * null when the region has no removable text (scans, text in form XObjects, unreadable files):
- * callers then clean the page image instead.
+ * The region `rect` of a page redrawn without the original glyphs in it, as a PNG data URL, with
+ * the font resource that drew most of those glyphs; or null when the region has no removable text
+ * (scans, text in form XObjects, unreadable files): callers then clean the page image instead.
  *
  * @param sourceBytes Bytes of the opened PDF (never changed).
  * @param pageIndex Zero-based page index in the opened PDF.
@@ -60,12 +64,12 @@ export async function removedTextPreview(
   pageIndex: number,
   rect: EditorRect,
   pxPerPt: number,
-): Promise<string | null> {
+): Promise<{ uri: string; mainFont: string | null } | null> {
   const source = await editableCopy(sourceBytes);
   if (!source) return null;
   const original = await (await sharedPdfDocument(sourceBytes)).getPage(pageIndex + 1);
   const editorToUser = invertMatrix(original.getViewport({ scale: 1 }).transform as Matrix);
-  const { bytes, removed } = await pageWithoutTextIn(source, pageIndex, toUserRect(editorToUser, rect));
+  const { bytes, removed, mainFont } = await pageWithoutTextIn(source, pageIndex, toUserRect(editorToUser, rect));
   if (!removed) return null;
 
   const doc = await pdfjs.getDocument(pdfjsDocumentParams(bytes)).promise;
@@ -82,8 +86,56 @@ export async function removedTextPreview(
     const context = canvas.getContext('2d');
     if (!context) return null;
     await page.render({ canvasContext: context, viewport, canvas }).promise;
-    return canvas.toDataURL('image/png');
+    return { uri: canvas.toDataURL('image/png'), mainFont };
   } finally {
     await doc.destroy();
+  }
+}
+
+/**
+ * The opened PDF's own font for a page's font resource, registered with the browser, or null when
+ * it cannot be used (see ownFontFace.ts).
+ *
+ * @param sourceBytes Bytes of the opened PDF (never changed).
+ * @param pageIndex Zero-based page index.
+ * @param resourceName Font resource name on that page, without the slash.
+ * @param fallback Bundled family for characters the embedded font lacks.
+ */
+export async function ownFontFor(
+  sourceBytes: Uint8Array,
+  pageIndex: number,
+  resourceName: string,
+  fallback: DevanagariFontFamily | MatchedFontFamily,
+): Promise<OwnFontFamily | null> {
+  const source = await editableCopy(sourceBytes);
+  const program = source ? embeddedFontProgram(source, pageIndex, resourceName) : null;
+  return program ? registerOwnFont(program, fallback) : null;
+}
+
+/**
+ * Registers again the PDF's own fonts that restored edits use (a kept draft stores only their
+ * names). Fonts that cannot be found leave those edits in their bundled fallback family.
+ *
+ * @param sourceBytes Bytes of the opened PDF (never changed).
+ * @param used Zero-based page index and font family of each restored edit.
+ */
+export async function restoreOwnFonts(
+  sourceBytes: Uint8Array,
+  used: readonly { pageIndex: number; family: string }[],
+): Promise<void> {
+  const wanted = used.filter((edit) => ownFontFallback(edit.family));
+  if (wanted.length === 0) return;
+  const source = await editableCopy(sourceBytes);
+  if (!source) return;
+  const missing = new Set(wanted.map((edit) => edit.family));
+  for (const pageIndex of new Set(wanted.map((edit) => edit.pageIndex))) {
+    for (const name of pageFontNames(source, pageIndex)) {
+      const program = embeddedFontProgram(source, pageIndex, name);
+      if (!program) continue;
+      for (const family of [...missing]) {
+        if ((await registerOwnFont(program, ownFontFallback(family)!)) === family) missing.delete(family);
+      }
+      if (missing.size === 0) return;
+    }
   }
 }
