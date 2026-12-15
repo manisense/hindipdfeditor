@@ -33,3 +33,38 @@ export function clampMaskToNeighbours(rect: MaskRect, replaced: readonly OcrLine
   }
   return { xPt: rect.xPt, yPt: top, wPt: rect.wPt, hPt: bottom - top };
 }
+
+/** How far a patch over scanned lines reaches above and below them, in lines. */
+const PICTURE_PAD_ABOVE = 0.4;
+const PICTURE_PAD_BELOW = 0.35;
+
+/** Whether a line was read from a picture (a scan, or text drawn as an image) rather than from the PDF's text. */
+export function isPictureLine(line: OcrLine): boolean {
+  return line.source !== 'embedded' && line.source !== 'embedded-degraded';
+}
+
+/**
+ * The mask that replaces `replaced`, in pt. For lines of the PDF's text it is clamped to the
+ * neighbouring lines, since the export deletes every glyph centred inside it. For lines read from
+ * a picture it keeps its padding, so tall matras are covered, and carries the lines' place, so
+ * cleaning erases only their ink and keeps the neighbours' matras that reach into it.
+ *
+ * @param rect Padded mask, in pt (editor space).
+ * @param replaced Lines the mask replaces, in pt.
+ * @param lines Detected lines on the page, in pt.
+ */
+export function replacementMask(
+  rect: MaskRect,
+  replaced: readonly OcrLine[],
+  lines: readonly OcrLine[],
+): MaskRect & { lineBand?: { topPt: number; bottomPt: number; lineHeightPt: number } } {
+  if (replaced.length === 0 || !replaced.every(isPictureLine)) return clampMaskToNeighbours(rect, replaced, lines);
+  const topPt = Math.min(...replaced.map((l) => l.yPt));
+  const bottomPt = Math.max(...replaced.map((l) => l.yPt + l.hPt));
+  const lineHeightPt = Math.max(...replaced.map((l) => l.hPt));
+  // Only the lines' own ink is erased, so the patch can safely reach past matras and the faint
+  // edges a scan leaves around letters.
+  const top = Math.max(0, Math.min(rect.yPt, topPt - lineHeightPt * PICTURE_PAD_ABOVE));
+  const bottom = Math.max(rect.yPt + rect.hPt, bottomPt + lineHeightPt * PICTURE_PAD_BELOW);
+  return { ...rect, yPt: top, hPt: bottom - top, lineBand: { topPt, bottomPt, lineHeightPt } };
+}

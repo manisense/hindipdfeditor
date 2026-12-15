@@ -83,7 +83,7 @@ import { cleanedRegionPreview } from "@hindipdfeditor/pdf-engine/maskPreview";
 import { isUnchangedReplacement } from "@hindipdfeditor/pdf-engine/changedSpan";
 import { ownFontFor, removedTextPreview, restoreOwnFonts } from "@hindipdfeditor/pdf-engine/removalPreview";
 import { inOwnFont } from "@hindipdfeditor/pdf-engine/ownFontFace";
-import { clampMaskToNeighbours } from "@hindipdfeditor/pdf-engine/maskBounds";
+import { replacementMask } from "@hindipdfeditor/pdf-engine/maskBounds";
 import {
   type Bilingual,
   exportFailureMessage,
@@ -168,12 +168,27 @@ type Status =
   | { state: "error"; message: Bilingual };
 
 /**
+ * Size of a text edit's box as laid out on screen, in PDF points, or undefined when it is not
+ * on screen. Wrapped text is as tall as the browser made it, which no estimate matches.
+ *
+ * @param pageWidthPt Width of the page, in pt.
+ * @param scaleX Horizontal scale of the edit (unitless).
+ */
+function onScreenSizePt(editId: string, pageWidthPt: number, scaleX = 1): { wPt: number; hPt: number } | undefined {
+  const field = window.document.querySelector<HTMLElement>(`textarea[data-edit-id="${editId}"]`);
+  const viewWidthPx = field?.closest(".pdf-page-viewer__overlays")?.clientWidth ?? 0;
+  if (!field || viewWidthPx <= 0) return undefined;
+  const ptPerPx = pageWidthPt / viewWidthPx;
+  return { wPt: field.offsetWidth * scaleX * ptPerPx, hPt: field.offsetHeight * ptPerPx };
+}
+
+/**
  * Preview of the area a replacement mask clears, matching what export leaves there (undefined
  * keeps the flat-colour fallback), and on text pages the font resource that drew the cleared text.
  */
 async function previewFor(
   page: PageState,
-  rect: { xPt: number; yPt: number; wPt: number; hPt: number },
+  rect: { xPt: number; yPt: number; wPt: number; hPt: number; lineBand?: MaskEdit["lineBand"] },
 ): Promise<{ previewUri?: string; mainFont: string | null }> {
   const sourceBytes = getPdfBytes();
   if (sourceBytes) {
@@ -189,7 +204,13 @@ async function previewFor(
   try {
     const { x, y } = ptToImagePx(rect.xPt, rect.yPt, page.imagePxWidth, page.widthPt);
     const { wPx, hPx } = ptSizeToImagePx(rect.wPt, rect.hPt, page.imagePxWidth, page.widthPt);
-    return { previewUri: await cleanedRegionPreview(page.backgroundImageUri, x, y, wPx, hPx), mainFont: null };
+    const pxPerPt = page.imagePxWidth / page.widthPt;
+    const band = rect.lineBand && {
+      topPx: rect.lineBand.topPt * pxPerPt,
+      bottomPx: rect.lineBand.bottomPt * pxPerPt,
+      lineHeightPx: rect.lineBand.lineHeightPt * pxPerPt,
+    };
+    return { previewUri: await cleanedRegionPreview(page.backgroundImageUri, x, y, wPx, hPx, band), mainFont: null };
   } catch (error) {
     console.warn("Edit preview failed; showing a flat patch", error);
     return { mainFont: null };
@@ -1064,7 +1085,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
             /* keep page-level fallback */
           }
 
-          const maskRect = clampMaskToNeighbours(geo.mask, [line], lines);
+          const maskRect = replacementMask(geo.mask, [line], lines);
           const maskEdit = addMaskEdit(pageIndex, {
             ...maskRect,
             color: maskColor,
@@ -1181,7 +1202,9 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
         Math.min(page.heightPt, rect.yPt + rect.hPt + MASK_EXPAND_PT) -
         Math.max(0, rect.yPt - MASK_EXPAND_PT),
     };
-    const maskRect = consumedOcrLine ? clampMaskToNeighbours(padded, [consumedOcrLine], page.ocrLines) : padded;
+    const maskRect: typeof padded & Pick<MaskEdit, "lineBand"> = consumedOcrLine
+      ? replacementMask(padded, [consumedOcrLine], page.ocrLines)
+      : padded;
 
     const { x: xPx, y: yPx } = ptToImagePx(
       maskRect.xPt,
@@ -1238,6 +1261,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
       color,
       kind: "replace",
       previewUri,
+      ...(maskRect.lineBand ? { lineBand: maskRect.lineBand } : {}),
     });
 
     const textEdit = addTextEdit(targetPageIndex, {
@@ -1297,7 +1321,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     if (!flow) return;
     const takenIds = new Set(flow.absorbed.map((line) => line.id));
     setOcrLines(pageIndex, pageState.ocrLines.filter((line) => !takenIds.has(line.id)));
-    const flowRect = clampMaskToNeighbours(flow.rect, [...covered, ...flow.absorbed], pageState.ocrLines);
+    const flowRect = replacementMask(flow.rect, [...covered, ...flow.absorbed], pageState.ocrLines);
     updateMaskEdit(pageIndex, pairing.maskId, flowRect);
     // The old preview covers only the old area; stretched over the new one it would distort.
     const maskId = pairing.maskId;
@@ -1342,12 +1366,12 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
   /** Adds a copy of a text box just below it (or above, at the foot of the page) and edits the copy. */
   const duplicateTextEdit = (id: string) => {
     const edit = page?.edits.find((e): e is TextEdit => e.type === "text" && e.id === id);
-    const field = window.document.querySelector<HTMLElement>(`textarea[data-edit-id="${id}"]`);
     if (!page || !edit) return;
-    const pxPerPt = (field?.closest(".pdf-page-viewer__overlays")?.clientWidth ?? 0) / page.widthPt;
-    const hPt = field && pxPerPt > 0 ? field.offsetHeight / pxPerPt : edit.lineHeightPt ?? edit.fontSizePt * DUPLICATE_FALLBACK_LINE_HEIGHT;
-    const wPt = field && pxPerPt > 0 ? (field.offsetWidth * (edit.scaleX ?? 1)) / pxPerPt : edit.widthPt ?? 0;
-    const at = duplicatePlacement({ xPt: edit.xPt, yPt: edit.yPt, wPt, hPt }, { widthPt: page.widthPt, heightPt: page.heightPt });
+    const size = onScreenSizePt(id, page.widthPt, edit.scaleX) ?? {
+      wPt: edit.widthPt ?? 0,
+      hPt: edit.lineHeightPt ?? edit.fontSizePt * DUPLICATE_FALLBACK_LINE_HEIGHT,
+    };
+    const at = duplicatePlacement({ xPt: edit.xPt, yPt: edit.yPt, ...size }, { widthPt: page.widthPt, heightPt: page.heightPt });
     checkpoint();
     // A copy is new text: it clears nothing and has no original line.
     const copy = addTextEdit(currentPageIndex, {
@@ -1388,7 +1412,13 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     const textEdits = page.edits.filter(
       (e): e is TextEdit => e.type === "text",
     );
-    const target = findTapTarget(textEdits, linesOutsideWhiteouts(page.ocrLines, page.edits), xPt, yPt);
+    const target = findTapTarget(
+      textEdits,
+      linesOutsideWhiteouts(page.ocrLines, page.edits),
+      xPt,
+      yPt,
+      (edit) => onScreenSizePt(edit.id, page.widthPt, (edit as TextEdit).scaleX),
+    );
     const hitEdit = target && "edit" in target ? target.edit : null;
     const hitLine = target && "line" in target ? target.line : null;
 

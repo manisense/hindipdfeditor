@@ -56,6 +56,12 @@ export type MaskEdit = {
   kind?: 'replace' | 'whiteout' | 'highlight';
   /** On-screen preview of the cleaned region (PNG data URL) for `replace` masks. */
   previewUri?: string;
+  /**
+   * For a `replace` mask over lines read from a picture (scans): where those lines are, in pt
+   * (editor space). Cleaning then erases only their ink, so the lines above and below stay whole
+   * where their matras reach into the box.
+   */
+  lineBand?: { topPt: number; bottomPt: number; lineHeightPt: number };
 };
 
 export type ImageEdit = {
