@@ -48,6 +48,33 @@ const MIN_LATIN_SURE_WORD_SHARE = 0.8;
 /** Matches any codepoint in the Unicode Devanagari block (U+0900-U+097F). */
 const DEVANAGARI_RE = /[\u0900-\u097f]/;
 
+/** Below this share of confidently read words, a line may be texture read as letters. */
+const MIN_SURE_WORD_SHARE = 0.5;
+/** A line this confident (0–100) is kept whatever its words' shares. */
+const SURE_LINE_CONFIDENCE = 60;
+/** A line with this many whole words is a real sentence, however unsure the reading. */
+const SENTENCE_WORDS = 4;
+/** A whole word: a letter, then at least three more letters or marks. */
+const WHOLE_WORD_RE = /^\p{L}[\p{L}\p{M}]{3,}$/u;
+const WORD_SPLIT_RE = /[\s/\-|,.;:()[\]"“”'’!?…«»]+/u;
+
+/**
+ * Whether an OCR line is most likely photos, patterns or a signature read as letters: fewer than
+ * half its words read confidently, the line as a whole is unsure too, and it has fewer than four
+ * whole words. On a recruitment notice's photo cover such lines scored at most 0.43 sure words,
+ * 56 confidence and two whole words; real lines on scans scored at least 0.57 sure words (some with
+ * a line confidence of 0, so that alone is no guide), and a faint banner read from a turned page,
+ * though unsure, had seven whole words.
+ *
+ * @param line A recognised line; lines without word confidences are kept.
+ */
+export function isUnreadableOcrLine(line: Pick<RecognizedLine, "text" | "confidence" | "sureWordShare">): boolean {
+  if (line.sureWordShare === undefined) return false;
+  if (line.sureWordShare >= MIN_SURE_WORD_SHARE || (line.confidence ?? 0) >= SURE_LINE_CONFIDENCE) return false;
+  const wholeWords = line.text.split(WORD_SPLIT_RE).filter((word) => WHOLE_WORD_RE.test(word)).length;
+  return wholeWords < SENTENCE_WORDS;
+}
+
 export function containsDevanagari(text: string): boolean {
   return DEVANAGARI_RE.test(text);
 }

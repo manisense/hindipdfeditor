@@ -1,5 +1,13 @@
 # Changelog
 
+## Editing on phones, 15 December 2026
+
+### Fixed
+- Tapping a line on a phone opens the keyboard straight away. The text box takes a moment to appear, and iPhones open the keyboard only for a field focused during the tap itself, so an invisible field holds the keyboard until the text box is ready.
+- On phones the text style toolbar is one row: the style controls scroll sideways, and Duplicate, Delete and Done stay in view. It no longer covers three rows of the page.
+- The typeface buttons read सैंस and सेरिफ on Hindi screens.
+- Scanned pages no longer offer made-up lines read from photos, patterns or signatures. On a recruitment notice's photo cover, 24 of 25 detected lines were such noise; now only its real heading is offered.
+
 ## Preview matches the download under edited lines, 15 December 2026
 
 ### Fixed

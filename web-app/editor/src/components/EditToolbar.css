@@ -128,9 +128,31 @@
   color: #c6303e;
 }
 
+/* Phones: one row. The style controls scroll sideways; duplicate, delete and Done stay in view. */
 @media (max-width: 600px) {
+  .edit-toolbar {
+    flex-wrap: nowrap;
+  }
+
+  .edit-toolbar__row {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .edit-toolbar__row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .edit-toolbar__group {
+    flex-shrink: 0;
+  }
+
   .edit-toolbar__actions {
-    margin-left: 0;
+    flex-shrink: 0;
   }
 }
 

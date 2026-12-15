@@ -83,6 +83,7 @@ import { cleanedRegionPreview } from "@hindipdfeditor/pdf-engine/maskPreview";
 import { isUnchangedReplacement } from "@hindipdfeditor/pdf-engine/changedSpan";
 import { ownFontFor, removedTextPreview, restoreOwnFonts } from "@hindipdfeditor/pdf-engine/removalPreview";
 import { inOwnFont } from "@hindipdfeditor/pdf-engine/ownFontFace";
+import { holdKeyboard, prefersTouch } from "../lib/keyboardHold";
 import { replacementMask } from "@hindipdfeditor/pdf-engine/maskBounds";
 import {
   type Bilingual,
@@ -174,6 +175,14 @@ type Status =
  * @param pageWidthPt Width of the page, in pt.
  * @param scaleX Horizontal scale of the edit (unitless).
  */
+/** Where page point `yPt` is on screen, in CSS px from the top of the viewport. */
+function clientYOfPt(yPt: number, pageWidthPt: number): number {
+  const overlays = window.document.querySelector<HTMLElement>(".pdf-page-viewer__overlays");
+  if (!overlays) return window.innerHeight / 2;
+  const box = overlays.getBoundingClientRect();
+  return box.top + (yPt * box.width) / pageWidthPt;
+}
+
 function onScreenSizePt(editId: string, pageWidthPt: number, scaleX = 1): { wPt: number; hPt: number } | undefined {
   const field = window.document.querySelector<HTMLElement>(`textarea[data-edit-id="${editId}"]`);
   const viewWidthPx = field?.closest(".pdf-page-viewer__overlays")?.clientWidth ?? 0;
@@ -182,10 +191,6 @@ function onScreenSizePt(editId: string, pageWidthPt: number, scaleX = 1): { wPt:
   return { wPt: field.offsetWidth * scaleX * ptPerPx, hPt: field.offsetHeight * ptPerPx };
 }
 
-/**
- * Preview of the area a replacement mask clears, matching what export leaves there (undefined
- * keeps the flat-colour fallback), and on text pages the font resource that drew the cleared text.
- */
 /** The preview fields of a new replacement mask (see {@link previewFor}). */
 async function maskPreviewFields(
   page: PageState,
@@ -195,6 +200,10 @@ async function maskPreviewFields(
   return { ...(previewUri ? { previewUri } : {}), ...(previewSpill ? { previewSpill } : {}) };
 }
 
+/**
+ * Preview of the area a replacement mask clears, matching what export leaves there (undefined
+ * keeps the flat-colour fallback), and on text pages the font resource that drew the cleared text.
+ */
 async function previewFor(
   page: PageState,
   rect: { xPt: number; yPt: number; wPt: number; hPt: number; lineBand?: MaskEdit["lineBand"] },
@@ -1452,6 +1461,10 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
       setFocusedEditId(hitEdit.id);
       return;
     }
+
+    // Phones open the keyboard only for focus given during the tap (see keyboardHold.ts).
+    const opensField = hitLine || (editMode === "addText" && ocrStatusByPage[currentPageIndex] !== "running");
+    if (opensField && prefersTouch()) holdKeyboard(clientYOfPt(yPt, page.widthPt));
 
     if (hitLine) {
       setFocusedEditId(null);
