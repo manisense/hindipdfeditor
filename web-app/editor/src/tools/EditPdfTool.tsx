@@ -62,7 +62,7 @@ import type { TranslationDirection } from "@hindipdfeditor/translation-contract"
 
 import { translateOcrLines } from "@hindipdfeditor/pdf-engine/geminiTranslate";
 import { detectLegacyFonts, isConvertibleLegacyFont } from "@hindipdfeditor/pdf-engine/legacyFontDetector";
-import { shouldDismissFocusedEdit } from "../lib/editPointerIntent";
+import { shouldDismissFocusedEdit, tapIntent } from "../lib/editPointerIntent";
 import { findInDocument } from "@hindipdfeditor/pdf-engine/findReplace";
 import { flowIntoParagraph } from "@hindipdfeditor/pdf-engine/paragraphFlow";
 import { applyPagePlan, newIndexOf, pagePlan, remapDocument, type PageOp } from "@hindipdfeditor/pdf-engine/pageOps";
@@ -80,7 +80,7 @@ import {
 } from "../lib/userMessages";
 import { detectTextImageLines, detectTextLines, detectTextLinesWithGemini, ocrPoolSize, onOcrUnavailable } from "@hindipdfeditor/pdf-engine/ocr";
 import { nextOcrPage } from "@hindipdfeditor/pdf-engine/ocrQueue";
-import { findOcrTargetAt, findTextEditAt } from "@hindipdfeditor/pdf-engine/ocrHitTest";
+import { findTapTarget } from "@hindipdfeditor/pdf-engine/ocrHitTest";
 import {
   getPageCount,
   getPdfBase64,
@@ -1237,23 +1237,23 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     if (!page) return;
     const requestId = ++pendingEditRequestRef.current;
 
-    // `blur` fires before `click`, so React may already report no focused edit here.
-    // Pointer-down capture preserves that this gesture began as a dismiss-only click.
-    // Keep the flag until the next pointer-down so touchend + synthetic click are both ignored.
-    if (dismissOnlyGestureRef.current) {
-      setFocusedEditId(null);
-      return;
-    }
-
     const textEdits = page.edits.filter(
       (e): e is TextEdit => e.type === "text",
     );
-    const hitEdit = findTextEditAt(textEdits, xPt, yPt);
+    const target = findTapTarget(textEdits, linesOutsideWhiteouts(page.ocrLines, page.edits), xPt, yPt);
+    const hitEdit = target && "edit" in target ? target.edit : null;
+    const hitLine = target && "line" in target ? target.line : null;
 
-    if (focusedEditId) {
-      if (hitEdit?.id === focusedEditId) return;
-      // Clicking outside the active line only exits edit mode for that line.
-      // Do not start editing a nearby OCR/text hit on the same click.
+    // `blur` fires before `click`, so React may already report no focused edit here; the
+    // pointer-down capture records that this gesture began while a line was being edited.
+    const intent = tapIntent({
+      focusedEditId,
+      dismissOnly: dismissOnlyGestureRef.current,
+      hitEditId: hitEdit?.id ?? null,
+      hitsLine: hitLine !== null,
+    });
+    if (intent === "ignore") return;
+    if (intent === "dismiss") {
       setFocusedEditId(null);
       return;
     }
@@ -1263,8 +1263,8 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
       return;
     }
 
-    const hitLine = findOcrTargetAt(linesOutsideWhiteouts(page.ocrLines, page.edits), xPt, yPt);
     if (hitLine) {
+      setFocusedEditId(null);
       const { rect, text } = await lineReplacementFor(page, hitLine);
       await maskAndReplaceRegion(rect, { ...text, prefill: hitLine.text }, hitLine, requestId);
       return;
@@ -2065,11 +2065,6 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
                         focused={edit.id === focusedEditId}
                         selectAllOnFocus={edit.id === selectAllEditId}
                         onFocus={() => {
-                          // While another line is focused, refuse focus transfer so an
-                          // outside/nearby click only dismisses the active editor.
-                          if (focusedEditId && focusedEditId !== edit.id) {
-                            return false;
-                          }
                           setFocusedEditId(edit.id);
                           setSelectedImageId(null);
                           if (edit.id === selectAllEditId)

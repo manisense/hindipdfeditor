@@ -1,5 +1,11 @@
 # Changelog
 
+## Clicking the next line while editing, 15 December 2026
+
+### Fixed
+- While a line was being edited, clicking the line just below it kept selecting the edited line. An edit's click area is its font size × 1.4 tall plus 8 pt of slack, and it was checked before the page's lines, so it reached over the next line. A click inside a line's own box now selects that line; the slack only decides near misses.
+- Clicking another line while one was being edited only closed the open one; a second click was needed, and by then the page had moved (see below), so it often landed on a different line. One click now switches straight to the clicked line, as in a word processor. A click on empty page still only finishes editing, so it does not also start a new text box.
+
 ## Editing a line no longer cuts or deletes the line above, 15 December 2026
 
 ### Fixed

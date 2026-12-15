@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { OcrLine } from './model';
-import { findOcrLineAt, findTextEditAt } from './ocrHitTest';
+import { findOcrLineAt, findTapTarget, findTextEditAt } from './ocrHitTest';
 
 function line(id: string, xPt: number, wPt: number): OcrLine {
   return { id, text: id, xPt, yPt: 10, wPt, hPt: 12, source: 'embedded' };
@@ -34,5 +34,25 @@ describe('existing-edit hit testing', () => {
   it('selects the exact existing edit instead of a neighboring padded edit', () => {
     expect(findTextEditAt(edits, 108, 16)?.id).toBe('small');
     expect(findTextEditAt(edits, 98, 16)?.id).toBe('large');
+  });
+});
+
+describe('tap target', () => {
+  // The heading "Drone (UAV)…" (10 pt) is being edited; its subtitle starts 12.2 pt lower.
+  const heading = { id: 'edit-heading', xPt: 54, yPt: 72, fontSizePt: 9.96, widthPt: 488, text: 'Drone (UAV)-based patrolling' };
+  const subtitle: OcrLine = { id: 'subtitle', text: 'under different TLM offices', xPt: 120, yPt: 84.2, wPt: 195, hPt: 9.96, source: 'embedded' };
+
+  it('gives a click inside the line below to that line, not to the edit above it', () => {
+    expect(findTapTarget([heading], [subtitle], 200, 89)).toEqual({ line: subtitle });
+  });
+
+  it('gives a click inside an edit to that edit', () => {
+    expect(findTapTarget([heading], [subtitle], 200, 77)).toEqual({ edit: heading });
+  });
+
+  it('still snaps a near miss to the closest target', () => {
+    expect(findTapTarget([heading], [subtitle], 200, 96)).toEqual({ line: subtitle });
+    expect(findTapTarget([heading], [], 200, 70)).toEqual({ edit: heading });
+    expect(findTapTarget([], [], 200, 70)).toBeNull();
   });
 });
