@@ -186,17 +186,28 @@ function onScreenSizePt(editId: string, pageWidthPt: number, scaleX = 1): { wPt:
  * Preview of the area a replacement mask clears, matching what export leaves there (undefined
  * keeps the flat-colour fallback), and on text pages the font resource that drew the cleared text.
  */
+/** The preview fields of a new replacement mask (see {@link previewFor}). */
+async function maskPreviewFields(
+  page: PageState,
+  rect: Parameters<typeof previewFor>[1],
+): Promise<Pick<MaskEdit, "previewUri" | "previewSpill">> {
+  const { previewUri, previewSpill } = await previewFor(page, rect);
+  return { ...(previewUri ? { previewUri } : {}), ...(previewSpill ? { previewSpill } : {}) };
+}
+
 async function previewFor(
   page: PageState,
   rect: { xPt: number; yPt: number; wPt: number; hPt: number; lineBand?: MaskEdit["lineBand"] },
-): Promise<{ previewUri?: string; mainFont: string | null }> {
+): Promise<{ previewUri?: string; previewSpill?: MaskEdit["previewSpill"]; mainFont: string | null }> {
   const sourceBytes = getPdfBytes();
   if (sourceBytes) {
     try {
       // Text pages: the page redrawn without the glyphs the export will delete, so neighbouring
       // lines that reach into the area stay whole.
       const redrawn = await removedTextPreview(sourceBytes, page.pageIndex, rect, page.imagePxWidth / page.widthPt);
-      if (redrawn) return { previewUri: redrawn.uri, mainFont: redrawn.mainFont };
+      if (redrawn) {
+        return { previewUri: redrawn.uri, mainFont: redrawn.mainFont, ...(redrawn.spill ? { previewSpill: redrawn.spill } : {}) };
+      }
     } catch (error) {
       console.warn("Redrawing the page without the edited text failed; cleaning the image instead", error);
     }
@@ -1090,7 +1101,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
             ...maskRect,
             color: maskColor,
             kind: "replace",
-            previewUri: (await previewFor(pageState, maskRect)).previewUri,
+            ...(await maskPreviewFields(pageState, maskRect)),
           });
           const textEdit = addTextEdit(pageIndex, {
             xPt: geo.text.xPt,
@@ -1232,7 +1243,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     } catch (error) {
       console.warn("sampleAverageColor failed, falling back to white", error);
     }
-    const { previewUri, mainFont } = await previewFor(page, maskRect);
+    const { previewUri, previewSpill, mainFont } = await previewFor(page, maskRect);
     const styled = consumedOcrLine ? await withOwnFont(page, text, consumedOcrLine, mainFont) : text;
 
     const currentDocument = useEditStore.getState().document;
@@ -1261,6 +1272,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
       color,
       kind: "replace",
       previewUri,
+      ...(previewSpill ? { previewSpill } : {}),
       ...(maskRect.lineBand ? { lineBand: maskRect.lineBand } : {}),
     });
 
@@ -1325,10 +1337,10 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     updateMaskEdit(pageIndex, pairing.maskId, flowRect);
     // The old preview covers only the old area; stretched over the new one it would distort.
     const maskId = pairing.maskId;
-    void previewFor(pageState, flowRect).then(({ previewUri }) => {
+    void previewFor(pageState, flowRect).then(({ previewUri, previewSpill }) => {
       const mask = useEditStore.getState().document?.pages[pageIndex]?.edits.find((e) => e.id === maskId);
       if (mask?.type !== "mask" || mask.yPt !== flowRect.yPt || mask.hPt !== flowRect.hPt) return;
-      updateMaskEdit(pageIndex, maskId, { previewUri });
+      updateMaskEdit(pageIndex, maskId, { previewUri, previewSpill });
     });
     const previousLineHeight = edit.lineHeightPt;
     // Word-level redrawing no longer applies once the text spans several lines.

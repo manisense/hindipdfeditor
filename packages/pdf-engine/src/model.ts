@@ -57,6 +57,12 @@ export type MaskEdit = {
   /** On-screen preview of the cleaned region (PNG data URL) for `replace` masks. */
   previewUri?: string;
   /**
+   * On-screen preview of what the export removes just outside a `replace` mask (the rest of a
+   * deleted glyph, such as a matra below the line): a mostly transparent image and where it goes,
+   * in pt (editor space).
+   */
+  previewSpill?: { uri: string; xPt: number; yPt: number; wPt: number; hPt: number };
+  /**
    * For a `replace` mask over lines read from a picture (scans): where those lines are, in pt
    * (editor space). Cleaning then erases only their ink, so the lines above and below stay whole
    * where their matras reach into the box.
