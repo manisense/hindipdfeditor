@@ -1,5 +1,12 @@
 # Changelog
 
+## Editing a line no longer cuts or deletes the line above, 15 December 2026
+
+### Fixed
+- Replacing a whole line in tightly set text (Word documents at about 1.15 line spacing) deleted the line above it from the exported PDF. The replacement mask is padded upward for matras and by a 3 pt margin; that padding reached past the centres of the glyphs of the line above, and export deletes every glyph whose centre lies in the mask. On a Power Grid tender declaration (11 pt text, 12.9 pt leading), rewriting "meeting the Technical experience…" removed "2. We further confirm…" entirely. Masks for tap-to-edit, find-and-replace, translation and paragraph flow now stop at the bottom of the line above and the top of the line below (never inside the replaced line).
+- The editor's preview of a replaced line no longer wipes the parts of the lines above and below that reach into it. On pages with real text it now shows the page redrawn without the glyphs the export deletes, so what you see is what you download (web ADR 0029); scans keep the ink-erasing preview. A line that flows into its paragraph also gets a fresh preview instead of a stretched one.
+- Words typed after the end of a line were exported about 20 pt to the right of it: the word-gap search that aligns a changed word with the page found the blank space after the line and placed the new words at its far edge. The search now applies only to changes inside the line.
+
 ## ActualText on pages with a form XObject, 12 December 2026
 
 ### Fixed

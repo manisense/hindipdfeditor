@@ -1,0 +1,59 @@
+import { expect, it } from 'vitest';
+
+import { clampMaskToNeighbours } from './maskBounds';
+import type { OcrLine } from './model';
+
+/** A body line set at 11.04 pt with 12.9 pt leading, as in a Word-made tender form. */
+function line(id: string, baselineYPt: number, xPt = 41, wPt = 500): OcrLine {
+  const hPt = 11.04;
+  return { id, text: id, xPt, yPt: baselineYPt - 0.95 * hPt, wPt, hPt, baselineYPt, source: 'embedded' };
+}
+
+const above = line('above', 310.7);
+const own = line('own', 323.6);
+const below = line('below', 336.5);
+/** The tap-to-edit mask: 35% of the line height above it plus a 3 pt margin all round. */
+const padded = { xPt: own.xPt - 3, yPt: own.yPt - 0.35 * own.hPt - 3, wPt: own.wPt + 6, hPt: own.hPt * 1.35 + 6 };
+
+it('stops a padded mask at the bottom of the line above and the top of the line below', () => {
+  const rect = clampMaskToNeighbours(padded, [own], [above, own, below]);
+  expect(rect.yPt).toBeCloseTo(above.yPt + above.hPt);
+  expect(rect.yPt + rect.hPt).toBeCloseTo(below.yPt);
+  expect(rect.xPt).toBe(padded.xPt);
+  expect(rect.wPt).toBe(padded.wPt);
+});
+
+it('keeps the glyph centres of the line above out of the mask, so export does not delete them', () => {
+  const rect = clampMaskToNeighbours(padded, [own], [above, own, below]);
+  // The remover deletes glyphs whose centre, 0.35 em above the baseline, lies in the mask.
+  const aboveGlyphCentre = above.baselineYPt! - 0.35 * above.hPt;
+  expect(rect.yPt).toBeGreaterThan(aboveGlyphCentre);
+  const ownGlyphCentre = own.baselineYPt! - 0.35 * own.hPt;
+  expect(rect.yPt).toBeLessThan(ownGlyphCentre);
+});
+
+it('never shrinks the mask inside the line it replaces', () => {
+  const overlapping = line('overlapping', 318);
+  const rect = clampMaskToNeighbours(padded, [own], [overlapping, own]);
+  expect(rect.yPt).toBeCloseTo(own.yPt);
+  expect(rect.yPt + rect.hPt).toBeGreaterThanOrEqual(own.yPt + own.hPt);
+});
+
+it('ignores lines beside the mask and lines on the same row', () => {
+  const beside = line('beside', 312, 560, 30);
+  const sameRow = line('sameRow', 323.6, 10, 40);
+  const rect = clampMaskToNeighbours(padded, [own], [beside, sameRow, own]);
+  expect(rect.yPt).toBeCloseTo(padded.yPt);
+  expect(rect.hPt).toBeCloseTo(padded.hPt);
+});
+
+it('keeps every line of a paragraph edit inside the mask', () => {
+  const next = line('next', 336.5);
+  const rect = clampMaskToNeighbours(
+    { ...padded, hPt: next.yPt + next.hPt + 3 - padded.yPt },
+    [own, next],
+    [above, own, next],
+  );
+  expect(rect.yPt).toBeCloseTo(above.yPt + above.hPt);
+  expect(rect.yPt + rect.hPt).toBeCloseTo(next.yPt + next.hPt + 3);
+});

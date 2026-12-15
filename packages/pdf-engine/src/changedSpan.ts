@@ -128,7 +128,10 @@ export function applyChangedSpans(
     let clearStart = span.xPt - SPAN_PAD_PT;
     let clearEnd = span.xPt + span.wPt + SPAN_PAD_PT;
     let textX = span.xPt;
-    const startGap = span.xPt > original.xPt + SPAN_PAD_PT ? gapNear?.(mask, span.xPt) : null;
+    // Only inside the line: at its end the nearest "gap" is the blank after it, whose far edge
+    // would put appended words well to the right of the line.
+    const insideLine = span.xPt > original.xPt + SPAN_PAD_PT && span.xPt < lineEnd - SPAN_PAD_PT;
+    const startGap = insideLine ? gapNear?.(mask, span.xPt) : null;
     if (startGap) {
       clearStart = (startGap.startPt + startGap.endPt) / 2;
       textX = startGap.endPt;

@@ -16,7 +16,9 @@ import {
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { pdfjsDocumentParams } from './pdfjsParams';
 
-import type { Matrix, UserRect } from './contentStreamText';
+import type { Matrix } from './contentStreamText';
+import { invertMatrix, toUserRect, type EditorRect } from './editorUserSpace';
+import { loadOutputDocument } from './outputDocument';
 import { applyChangedSpans } from './changedSpan';
 import { baselineOffsetRatio, loadFontFor, measureTextWidthPt } from './fontAsset';
 import { eraseInkKeepingLines } from './inkEraser';
@@ -29,40 +31,6 @@ import type { DocumentState, MaskEdit, PageState, TextEdit } from './model';
 
 /** Raster scale (px per pt) for cleaned patches over scans or text the remover could not reach. */
 const PATCH_PX_PER_PT = 3;
-
-/** A rectangle in editor space: PDF points, top-left origin, page rotation applied. */
-type EditorRect = { xPt: number; yPt: number; wPt: number; hPt: number };
-
-function invert(m: Matrix): Matrix {
-  const det = m[0] * m[3] - m[1] * m[2];
-  return [
-    m[3] / det,
-    -m[1] / det,
-    -m[2] / det,
-    m[0] / det,
-    (m[2] * m[5] - m[3] * m[4]) / det,
-    (m[1] * m[4] - m[0] * m[5]) / det,
-  ];
-}
-
-function apply(m: Matrix, x: number, y: number): [number, number] {
-  return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
-}
-
-function toUserRect(editorToUser: Matrix, rect: EditorRect): UserRect {
-  const corners = [
-    apply(editorToUser, rect.xPt, rect.yPt),
-    apply(editorToUser, rect.xPt + rect.wPt, rect.yPt),
-    apply(editorToUser, rect.xPt, rect.yPt + rect.hPt),
-    apply(editorToUser, rect.xPt + rect.wPt, rect.yPt + rect.hPt),
-  ];
-  return {
-    x0: Math.min(...corners.map(([x]) => x)),
-    y0: Math.min(...corners.map(([, y]) => y)),
-    x1: Math.max(...corners.map(([x]) => x)),
-    y1: Math.max(...corners.map(([, y]) => y)),
-  };
-}
 
 function hexToRgb(color: string): [number, number, number] {
   const hex = color.replace('#', '');
@@ -194,19 +162,6 @@ async function rectsWithRemainingText(
     return remaining;
   } finally {
     await doc.destroy();
-  }
-}
-
-async function loadOutputDocument(sourcePdfBytes: Uint8Array): Promise<PDFDocument | null> {
-  try {
-    return await PDFDocument.load(sourcePdfBytes.slice());
-  } catch {
-    try {
-      // Owner-password PDFs (common for government notices) open with an empty user password.
-      return await PDFDocument.load(sourcePdfBytes.slice(), { ignoreEncryption: true, password: '' });
-    } catch {
-      return null;
-    }
   }
 }
 
@@ -381,7 +336,7 @@ export async function exportPdf(
     try {
       for (const page of editedPages) {
         const viewport = (await source.getPage(page.pageIndex + 1)).getViewport({ scale: 1 });
-        transforms.set(page.pageIndex, invert(viewport.transform as Matrix));
+        transforms.set(page.pageIndex, invertMatrix(viewport.transform as Matrix));
       }
     } finally {
       await source.destroy();
