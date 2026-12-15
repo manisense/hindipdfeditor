@@ -176,7 +176,7 @@ describe('EditPdfTool pointer intent', () => {
     useEditStore.setState({ document: null, history: [] });
   });
 
-  it('keeps pointerdown, blur, and both touch-derived taps dismiss-only', async () => {
+  it('switches to the tapped line in one gesture, and a touch tap\'s second click does not open it twice', async () => {
     const textarea = requiredElement<HTMLTextAreaElement>(
       container,
       'textarea[data-edit-id="edit-a"]',
@@ -193,24 +193,15 @@ describe('EditPdfTool pointer intent', () => {
       lineButton.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     });
     await act(async () => textarea.blur());
+    // A touch tap reaches the page as touchend and as a synthetic click.
     await act(async () => lineButton.click());
     await act(async () => lineButton.click());
     await settleAsyncWork();
 
-    const pageAfterSyntheticClick = useEditStore.getState().document?.pages[0];
-    expect(pageAfterSyntheticClick?.edits).toEqual([activeEdit]);
-    expect(pageAfterSyntheticClick?.ocrLines).toEqual([lineB]);
-
-    await act(async () => {
-      lineButton.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-    });
-    await act(async () => lineButton.click());
-    await settleAsyncWork();
-
-    const pageAfterFreshGesture = useEditStore.getState().document?.pages[0];
-    expect(pageAfterFreshGesture?.edits.filter((edit) => edit.type === 'text')).toHaveLength(2);
-    expect(pageAfterFreshGesture?.edits.filter((edit) => edit.type === 'mask')).toHaveLength(1);
-    expect(pageAfterFreshGesture?.ocrLines).toEqual([]);
+    const page = useEditStore.getState().document?.pages[0];
+    expect(page?.edits.filter((edit) => edit.type === 'text')).toHaveLength(2);
+    expect(page?.edits.filter((edit) => edit.type === 'mask')).toHaveLength(1);
+    expect(page?.ocrLines).toEqual([]);
   });
 
   it('lets literal Escape finish editing without consuming another OCR line', async () => {
