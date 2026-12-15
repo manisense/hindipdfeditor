@@ -21,6 +21,8 @@ import {
   Square,
   Undo2,
   History,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 
 import { AppButton } from "../components/AppButton";
@@ -78,6 +80,7 @@ import type { TextBoxPlacement } from "../components/TextBoxFrame";
 import { duplicatePlacement } from "../lib/textBoxGeometry";
 import { lineReplacementFor } from "@hindipdfeditor/pdf-engine/lineReplacement";
 import { cleanedRegionPreview } from "@hindipdfeditor/pdf-engine/maskPreview";
+import { isUnchangedReplacement } from "@hindipdfeditor/pdf-engine/changedSpan";
 import { ownFontFor, removedTextPreview, restoreOwnFonts } from "@hindipdfeditor/pdf-engine/removalPreview";
 import { inOwnFont } from "@hindipdfeditor/pdf-engine/ownFontFace";
 import { clampMaskToNeighbours } from "@hindipdfeditor/pdf-engine/maskBounds";
@@ -342,6 +345,8 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
   const canRedo = useEditStore((s) => s.future.length > 0);
   const editHistory = useEditStore((s) => s.history);
   const [historyOpen, setHistoryOpen] = useState(false);
+  /** The page shown as it will download: no outlines, handles or editing clicks. */
+  const [previewing, setPreviewing] = useState(false);
 
   useEffect(() => {
     ensureFontsLoaded();
@@ -364,6 +369,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
         return;
       }
       if (event.key !== "Escape") return;
+      setPreviewing(false);
       setSelectedImageId(null);
       pendingEditRequestRef.current += 1;
       dismissOnlyGestureRef.current = false;
@@ -466,6 +472,16 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
   };
 
   const page = document?.pages[currentPageIndex];
+  /**
+   * Replacements not being edited that still match their line: the original page shows there
+   * (their patch is hidden and their text drawn invisibly, still clickable), as in the export.
+   */
+  const showingOriginal = new Set(
+    (page?.edits ?? [])
+      .filter((e): e is TextEdit => e.type === "text" && e.id !== focusedEditId && isUnchangedReplacement(e))
+      .flatMap((e) => [e.id, e.maskId!]),
+  );
+
   const focusedEdit =
     page?.edits.find(
       (e): e is TextEdit => e.type === "text" && e.id === focusedEditId,
@@ -1365,7 +1381,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
 
   const handleTap = async (xPt: number, yPt: number) => {
     setSelectedImageId(null);
-    if (editingBlocked || boxMode) return;
+    if (editingBlocked || boxMode || previewing) return;
     if (!page) return;
     const requestId = ++pendingEditRequestRef.current;
 
@@ -1648,8 +1664,8 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
                   'अभी टैप करने लायक टेक्स्ट नहीं मिला — "Enhance with AI", "Erase box" या "Add text" आज़माएं।',
                 ) + zoomHint
               : tx(
-                  "Edit text — click a highlighted line to change it. Press Esc to finish.",
-                  "टेक्स्ट एडिट करें — बदलने के लिए हाइलाइट की गई लाइन पर क्लिक करें। खत्म करने के लिए Esc दबाएं।",
+                  "Edit text — click any line to change it. Press Esc to finish; Preview shows the page as it will download.",
+                  "टेक्स्ट एडिट करें — बदलने के लिए किसी भी लाइन पर क्लिक करें। खत्म करने के लिए Esc दबाएं; प्रीव्यू में पेज वैसा दिखेगा जैसा डाउनलोड होगा।",
                 ) + zoomHint;
 
   const step = status.state === "saved" && !dirty ? 3 : document ? 2 : 1;
@@ -1849,6 +1865,20 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
                 variant="ghost"
                 onClick={handleRedo}
                 disabled={!canRedo}
+              />
+              <AppButton
+                title={tx("Preview", "प्रीव्यू")}
+                icon={previewing ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+                small
+                variant={previewing ? "secondary" : "ghost"}
+                aria-pressed={previewing}
+                onClick={() => {
+                  pendingEditRequestRef.current += 1;
+                  setFocusedEditId(null);
+                  setSelectedImageId(null);
+                  exitToolMode();
+                  setPreviewing((on) => !on);
+                }}
               />
               <AppButton
                 title={tx("History", "इतिहास")}
@@ -2151,6 +2181,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
                     visible={
                       !editingBlocked &&
                       !boxMode &&
+                      !previewing &&
                       !focusedEditId &&
                       ocrStatus === "done"
                     }
@@ -2158,7 +2189,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
                   />
                   <MaskOverlay
                     masks={page.edits.filter(
-                      (e): e is MaskEdit => e.type === "mask",
+                      (e): e is MaskEdit => e.type === "mask" && !showingOriginal.has(e.id),
                     )}
                     viewWidthPx={viewWidthPx}
                     pageWidthPt={page.widthPt}
@@ -2186,7 +2217,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
                         pageWidthPt={page.widthPt}
                         pageHeightPt={page.heightPt}
                         selected={edit.id === selectedImageId}
-                        interactive={!boxMode && !editingBlocked}
+                        interactive={!boxMode && !editingBlocked && !previewing}
                         label={edit.signature ? tx("Signature", "हस्ताक्षर") : tx("Image", "इमेज")}
                         deleteLabel={edit.signature ? tx("Remove signature", "हस्ताक्षर हटाएं") : tx("Remove image", "इमेज हटाएं")}
                         resizeLabel={tx("Drag to resize", "आकार बदलने के लिए खींचें")}
@@ -2224,6 +2255,8 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
                         onBlur={() => handleBlur(edit.id, edit.text)}
                         pageHeightPt={page.heightPt}
                         onPlace={(placement) => placeTextEdit(edit.id, placement)}
+                        showsOriginal={showingOriginal.has(edit.id)}
+                        readOnly={previewing}
                       />
                     ))}
                 </>

@@ -18,6 +18,15 @@
     box-shadow 120ms ease;
 }
 
+/* With a mouse the page stays clean: a line is outlined only under the pointer. Touch screens have
+   no hover, so they keep the faint boxes that show what can be tapped. */
+@media (hover: hover) and (pointer: fine) {
+  .ocr-highlight-layer__box {
+    background: transparent;
+    border-color: transparent;
+  }
+}
+
 .ocr-highlight-layer__box:hover {
   background: color-mix(in srgb, var(--brand) 14%, transparent);
   border-color: color-mix(in srgb, var(--brand) 72%, transparent);

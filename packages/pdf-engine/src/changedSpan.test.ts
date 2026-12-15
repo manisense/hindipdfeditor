@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { applyChangedSpans, changedSpan } from './changedSpan';
+import { applyChangedSpans, changedSpan, isUnchangedReplacement } from './changedSpan';
 import type { Edit } from './model';
 
 // 1 pt per spacing character; Devanagari vowel signs and the virama take no width of their own,
@@ -98,5 +98,33 @@ describe('applyChangedSpans', () => {
 
   it('leaves a moved edit whole', () => {
     expect(applyChangedSpans([mask, text('ab XY', { xPt: 120 })], m)[1]).toMatchObject({ text: 'ab XY', xPt: 120 });
+  });
+});
+
+describe('isUnchangedReplacement', () => {
+  const edit = {
+    type: 'text' as const,
+    id: 't',
+    page: 0,
+    xPt: 10,
+    yPt: 10,
+    fontSizePt: 12,
+    color: '#000',
+    fontFamily: 'Caladea',
+    text: 'Dear Sir,',
+    maskId: 'm',
+    original: { text: 'Dear Sir,', xPt: 10, wPt: 50, editXPt: 10, fontSizePt: 12 },
+  };
+
+  it('holds for a line opened and left as it was', () => {
+    expect(isUnchangedReplacement(edit)).toBe(true);
+  });
+
+  it('fails once the text, place or size changes, or for new text', () => {
+    expect(isUnchangedReplacement({ ...edit, text: 'Dear Madam,' })).toBe(false);
+    expect(isUnchangedReplacement({ ...edit, xPt: 12 })).toBe(false);
+    expect(isUnchangedReplacement({ ...edit, fontSizePt: 14 })).toBe(false);
+    expect(isUnchangedReplacement({ ...edit, original: undefined })).toBe(false);
+    expect(isUnchangedReplacement({ ...edit, maskId: undefined })).toBe(false);
   });
 });

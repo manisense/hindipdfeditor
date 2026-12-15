@@ -30,6 +30,10 @@ type Props = {
   pageHeightPt?: number;
   /** A finished move or width change, in pt. */
   onPlace?: (placement: TextBoxPlacement) => void;
+  /** The original page shows through: the text is laid out (so it can be clicked) but not drawn. */
+  showsOriginal?: boolean;
+  /** Shown only, as in a preview: takes no clicks or focus. */
+  readOnly?: boolean;
 };
 
 /** Alt+arrow nudge, in pt (with Shift: 10×). */
@@ -48,6 +52,8 @@ export function EditableTextOverlay({
   onFocus,
   pageHeightPt,
   onPlace,
+  showsOriginal,
+  readOnly,
 }: Props) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   /** Placement while a handle is dragged; the store changes only when the drag ends. */
@@ -237,16 +243,18 @@ export function EditableTextOverlay({
         fontSize: fontSizePx,
         lineHeight: edit.lineHeightPt === undefined ? TEXT_LINE_HEIGHT : `${edit.lineHeightPt * (viewWidthPx / pageWidthPt)}px`,
         overflowWrap: TEXT_OVERFLOW_WRAP,
-        color: edit.color,
+        color: showsOriginal ? 'transparent' : edit.color,
+        ...(readOnly ? { pointerEvents: 'none' as const } : {}),
         fontFamily: cssFontStack(edit.fontFamily),
         fontWeight: cssWeight(edit.fontWeight),
         fontStyle: edit.fontStyle ?? 'normal',
-        ...(edit.strokeEm ? { WebkitTextStroke: `${edit.strokeEm * fontSizePx}px ${edit.color}` } : {}),
+        ...(edit.strokeEm && !showsOriginal ? { WebkitTextStroke: `${edit.strokeEm * fontSizePx}px ${edit.color}` } : {}),
         // Squeezed to the original's width from the left edge; laid out unscaled, so wider.
         ...(edit.scaleX && edit.scaleX !== 1 ? { transform: `scaleX(${edit.scaleX})`, transformOrigin: '0 0' } : {}),
         width: widthPx === undefined ? undefined : widthPx / (edit.scaleX ?? 1),
       }}
       rows={1}
+      tabIndex={readOnly ? -1 : undefined}
     />
     {placeable && sizePx && (
       <TextBoxFrame

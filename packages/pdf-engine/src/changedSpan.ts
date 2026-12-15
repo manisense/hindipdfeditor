@@ -83,6 +83,21 @@ const SPAN_PAD_PT = 0.5;
 const MAX_SPAN_SHRINK = 0.25;
 
 /**
+ * Whether a replacement still says exactly what its line said, in the same place and size: the
+ * export then keeps the original line, and the editor shows the original page there.
+ */
+export function isUnchangedReplacement(edit: TextEdit): boolean {
+  const { original } = edit;
+  return Boolean(
+    original &&
+      edit.maskId &&
+      edit.xPt === original.editXPt &&
+      edit.fontSizePt === original.fontSizePt &&
+      edit.text === original.text,
+  );
+}
+
+/**
  * Narrows replacement edits on one page to their changed words: an unchanged replacement and its
  * mask are dropped (the original line is kept as is); a changed one keeps its mask height but
  * clears and redraws only the changed span. Edits that were moved or resized are left whole.
@@ -119,6 +134,10 @@ export function applyChangedSpans(
     const mask = masks.get(edit.maskId);
     const { original } = edit;
     if (!mask || edit.xPt !== original.editXPt || edit.fontSizePt !== original.fontSizePt) continue;
+    if (isUnchangedReplacement(edit)) {
+      dropped.add(edit.id).add(mask.id);
+      continue;
+    }
     const span = changedSpan(original.text, edit.text, original.xPt, original.wPt, (text) => measure(edit, text));
     if (!span) {
       dropped.add(edit.id).add(mask.id);

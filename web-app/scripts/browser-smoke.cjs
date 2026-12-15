@@ -119,7 +119,7 @@ const { chromium } = require("playwright");
     );
   // Hindi pages are checked against OCR before they are ready, and Add text waits for that.
   await page
-    .getByText("Edit text — click a highlighted line")
+    .getByText("Edit text — click any line")
     .waitFor({ timeout: 90000 });
   await page.getByRole("button", { name: "Add text", exact: true }).click();
   await page
