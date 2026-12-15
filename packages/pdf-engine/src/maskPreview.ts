@@ -1,4 +1,4 @@
-import { eraseInkKeepingLines } from './inkEraser';
+import { cleanedRegionCanvas, type PxLineBand } from './regionCleaner';
 
 function loadImage(dataUrl: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -18,6 +18,7 @@ function loadImage(dataUrl: string): Promise<HTMLImageElement> {
  * @param yPx Top edge, in background-image px.
  * @param wPx Width, in background-image px.
  * @param hPx Height, in background-image px.
+ * @param band On scans, where the edited lines are, in background-image px: only their ink is erased.
  * @returns A PNG data URL of the cleaned region.
  */
 export async function cleanedRegionPreview(
@@ -26,18 +27,13 @@ export async function cleanedRegionPreview(
   yPx: number,
   wPx: number,
   hPx: number,
+  band?: PxLineBand,
 ): Promise<string> {
   const image = await loadImage(backgroundUri);
-  const width = Math.max(1, Math.round(wPx));
-  const height = Math.max(1, Math.round(hPx));
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext('2d');
-  if (!context) throw new Error('Canvas 2D context unavailable');
-  context.drawImage(image, Math.round(xPx), Math.round(yPx), width, height, 0, 0, width, height);
-  const pixels = context.getImageData(0, 0, width, height);
-  eraseInkKeepingLines(pixels.data, width, height);
-  context.putImageData(pixels, 0, 0);
-  return canvas.toDataURL('image/png');
+  return cleanedRegionCanvas(
+    image,
+    { widthPx: image.naturalWidth, heightPx: image.naturalHeight },
+    { x: xPx, y: yPx, w: wPx, h: hPx },
+    band,
+  ).toDataURL('image/png');
 }

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { clampMaskToNeighbours } from './maskBounds';
+import { clampMaskToNeighbours, replacementMask } from './maskBounds';
 import type { OcrLine } from './model';
 
 /** A body line set at 11.04 pt with 12.9 pt leading, as in a Word-made tender form. */
@@ -56,4 +56,19 @@ it('keeps every line of a paragraph edit inside the mask', () => {
   );
   expect(rect.yPt).toBeCloseTo(above.yPt + above.hPt);
   expect(rect.yPt + rect.hPt).toBeCloseTo(next.yPt + next.hPt + 3);
+});
+
+it('clamps a mask over the PDF text but keeps the padding over a scanned line, with its place', () => {
+  const above = (source: OcrLine['source']): OcrLine => ({ id: 'a', text: 'a', xPt: 10, yPt: 80, wPt: 200, hPt: 12, source });
+  const own = (source: OcrLine['source']): OcrLine => ({ id: 'o', text: 'o', xPt: 10, yPt: 94, wPt: 200, hPt: 12, source });
+  const padded = { xPt: 8, yPt: 88, wPt: 204, hPt: 20 };
+
+  const digital = replacementMask(padded, [own('embedded')], [above('embedded'), own('embedded')]);
+  expect(digital.yPt).toBeCloseTo(92);
+  expect(digital.lineBand).toBeUndefined();
+
+  const scanned = replacementMask(padded, [own('ocr')], [above('ocr'), own('ocr')]);
+  expect(scanned.lineBand).toEqual({ topPt: 94, bottomPt: 106, lineHeightPt: 12 });
+  expect(scanned.yPt).toBeCloseTo(88); // its own padding already reached 0.4 line above
+  expect(scanned.yPt + scanned.hPt).toBeCloseTo(110.2); // 0.35 line below the line
 });

@@ -16,10 +16,36 @@
 const INK_LUMA_MARGIN = 25;
 /** Pixels around removed ink that are repainted too, so no grey outline of the letters remains. */
 const HALO_PX = 2;
+/**
+ * Around the edited lines' erased ink (when their place is known), the area repainted reaches
+ * this share of a line: JPEG ringing around letters is too light to count as ink and would
+ * otherwise stay as a faint grey copy of the old text. Paper texture further away is kept.
+ */
+const OWN_HALO_LINES = 0.3;
 /** Thickest ruled line, in px, measured when looking past a run for attached ink. */
 const MAX_LINE_THICKNESS_PX = 4;
 /** A run with ink attached above or below along more than this share of its length is text. */
 const MAX_ATTACHED_SHARE = 0.25;
+
+/**
+ * The edited lines' place in a region, for scans whose lines nearly touch. Without it all text
+ * ink in the region is erased; with it only ink that belongs to these lines is.
+ */
+export type OwnLineBand = {
+  /** Top of the edited lines' detected box, in region px. */
+  topPx: number;
+  /** Bottom of the edited lines' detected box, in region px. */
+  bottomPx: number;
+  /** Height of one line, in px. */
+  lineHeightPx: number;
+};
+
+/** A shape this share of a line tall or more is a line's letters, not a detached mark. */
+const CORE_HEIGHT_SHARE = 0.5;
+/** How far a joined shape may reach past the band before it is cut, in lines. */
+const MERGE_REACH = 0.5;
+/** How far above the band the cut between two joined lines is looked for, in lines. */
+const SPLIT_SEARCH = 0.6;
 
 function luma(data: Uint8ClampedArray, offset: number): number {
   return 0.299 * data[offset] + 0.587 * data[offset + 1] + 0.114 * data[offset + 2];
@@ -36,11 +62,15 @@ function median(values: number[]): number {
  * @param rgba Region pixels, RGBA, row-major (as in `ImageData.data`).
  * @param widthPx Region width, in px.
  * @param heightPx Region height, in px.
+ * @param own Where the edited lines are; when given, ink of other lines is kept (see
+ *   {@link ownLineInk}). The region should then reach well past the band, so the neighbouring
+ *   lines' letters are seen whole.
  */
 export function eraseInkKeepingLines(
   rgba: Uint8ClampedArray,
   widthPx: number,
   heightPx: number,
+  own?: OwnLineBand,
 ): [number, number, number] {
   const count = widthPx * heightPx;
   if (count === 0) return [255, 255, 255];
@@ -62,8 +92,10 @@ export function eraseInkKeepingLines(
   // A run is a line, not a letter, when it is much longer than any glyph stroke: horizontal runs
   // longer than 1.5× the region height, vertical runs spanning most of it.
   const line = new Uint8Array(count);
-  const minHorizontalRun = Math.max(40, heightPx * 1.5);
-  const minVerticalRun = heightPx * 0.8;
+  // Run lengths are judged against the edited area's height, not the taller region around it.
+  const refHeightPx = own ? Math.min(heightPx, own.bottomPx - own.topPx + own.lineHeightPx) : heightPx;
+  const minHorizontalRun = Math.max(40, refHeightPx * 1.5);
+  const minVerticalRun = refHeightPx * 0.8;
   /** Share of columns in [start, end) with ink just beyond the run's thickness, above or below. */
   const attachedShare = (y: number, start: number, end: number): number => {
     const rowIsMostlyInk = (row: number) => {
@@ -113,25 +145,170 @@ export function eraseInkKeepingLines(
     }
   }
 
-  const erase = new Uint8Array(count);
-  for (let y = 0; y < heightPx; y++) {
-    for (let x = 0; x < widthPx; x++) {
-      const p = y * widthPx + x;
-      if (!ink[p] || line[p]) continue;
-      for (let dy = -HALO_PX; dy <= HALO_PX; dy++) {
-        for (let dx = -HALO_PX; dx <= HALO_PX; dx++) {
-          const yy = y + dy;
-          const xx = x + dx;
-          if (yy >= 0 && yy < heightPx && xx >= 0 && xx < widthPx) erase[yy * widthPx + xx] = 1;
-        }
-      }
-    }
-  }
+  const text = new Uint8Array(count);
+  for (let p = 0; p < count; p++) text[p] = ink[p] && !line[p] ? 1 : 0;
+  const mine = own ? ownLineInk(text, widthPx, heightPx, own) : text;
+  const erase = grow(mine, widthPx, heightPx, own ? Math.max(HALO_PX, Math.ceil(own.lineHeightPx * OWN_HALO_LINES)) : HALO_PX);
+  // Kept ink, and its anti-aliased edge, is never repainted, even inside the halo of erased ink.
+  const kept = new Uint8Array(count);
+  if (own) for (let p = 0; p < count; p++) kept[p] = text[p] && !mine[p] ? 1 : 0;
+  const keptWithEdge = own ? grow(kept, widthPx, heightPx, 1) : kept;
   for (let p = 0; p < count; p++) {
-    if (!erase[p] || line[p]) continue;
+    if (!erase[p] || line[p] || keptWithEdge[p]) continue;
     rgba[p * 4] = paper[0];
     rgba[p * 4 + 1] = paper[1];
     rgba[p * 4 + 2] = paper[2];
   }
   return paper;
+}
+
+/** `mask` grown by `radiusPx` in every direction (a square neighbourhood). */
+function grow(mask: Uint8Array, widthPx: number, heightPx: number, radiusPx: number): Uint8Array {
+  const out = new Uint8Array(mask.length);
+  for (let y = 0; y < heightPx; y++) {
+    for (let x = 0; x < widthPx; x++) {
+      if (!mask[y * widthPx + x]) continue;
+      for (let yy = Math.max(0, y - radiusPx); yy <= Math.min(heightPx - 1, y + radiusPx); yy++) {
+        out.fill(1, yy * widthPx + Math.max(0, x - radiusPx), yy * widthPx + Math.min(widthPx - 1, x + radiusPx) + 1);
+      }
+    }
+  }
+  return out;
+}
+
+type Shape = { pixels: number[]; minY: number; maxY: number; minX: number; maxX: number };
+
+/** 8-connected shapes of the set pixels of `mask`. */
+function shapesOf(mask: Uint8Array, widthPx: number, heightPx: number): { shapes: Shape[]; label: Int32Array } {
+  const label = new Int32Array(mask.length).fill(-1);
+  const shapes: Shape[] = [];
+  const stack: number[] = [];
+  for (let start = 0; start < mask.length; start++) {
+    if (!mask[start] || label[start] >= 0) continue;
+    const shape: Shape = { pixels: [], minY: heightPx, maxY: -1, minX: widthPx, maxX: -1 };
+    label[start] = shapes.length;
+    stack.push(start);
+    while (stack.length > 0) {
+      const p = stack.pop()!;
+      shape.pixels.push(p);
+      const x = p % widthPx;
+      const y = (p - x) / widthPx;
+      shape.minY = Math.min(shape.minY, y);
+      shape.maxY = Math.max(shape.maxY, y);
+      shape.minX = Math.min(shape.minX, x);
+      shape.maxX = Math.max(shape.maxX, x);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= widthPx || yy >= heightPx) continue;
+          const q = yy * widthPx + xx;
+          if (mask[q] && label[q] < 0) {
+            label[q] = shapes.length;
+            stack.push(q);
+          }
+        }
+      }
+    }
+    shapes.push(shape);
+  }
+  return { shapes, label };
+}
+
+/**
+ * The text ink that belongs to the edited lines. Shapes a line tall are a line's letters (joined
+ * by their headline): those centred in the band are the edited lines', others a neighbour's.
+ * A shape that reaches well into a neighbouring line too (a matra touching the next line) is cut
+ * at its thinnest row between the two. A detached mark (reph, anusvara, halant, a ु or ू) goes
+ * with the letters nearest to it above or below; with none nearer to the edited lines, it is kept.
+ *
+ * @param text Text ink (1) in the region, row-major.
+ * @param own Where the edited lines are, in region px.
+ */
+export function ownLineInk(text: Uint8Array, widthPx: number, heightPx: number, own: OwnLineBand): Uint8Array {
+  const { shapes, label } = shapesOf(text, widthPx, heightPx);
+  const mine = new Uint8Array(text.length);
+  const kind = new Int8Array(shapes.length); // 1 own core, 2 other core, 0 undecided mark
+  const core = own.lineHeightPx * CORE_HEIGHT_SHARE;
+  const reach = own.lineHeightPx * MERGE_REACH;
+  shapes.forEach((shape, i) => {
+    if (shape.maxY - shape.minY + 1 < core) return;
+    const centre = (shape.minY + shape.maxY) / 2;
+    kind[i] = centre >= own.topPx && centre <= own.bottomPx ? 1 : 2;
+  });
+
+  // Rows where a joined shape is cut: the thinnest row of all text just above and below the band.
+  const rowInk = (y: number) => {
+    let n = 0;
+    for (let x = 0; x < widthPx; x++) n += text[y * widthPx + x];
+    return n;
+  };
+  const thinnest = (from: number, to: number) => {
+    let best = from;
+    let least = Infinity;
+    const step = from <= to ? 1 : -1;
+    for (let y = from; step > 0 ? y <= to : y >= to; y += step) {
+      if (y < 0 || y >= heightPx) continue;
+      const n = rowInk(y);
+      if (n < least) {
+        least = n;
+        best = y;
+      }
+    }
+    return best;
+  };
+  const search = own.lineHeightPx * SPLIT_SEARCH;
+  const cutTop = thinnest(Math.round(own.topPx), Math.round(own.topPx - search));
+  const cutBottom = thinnest(Math.round(own.bottomPx), Math.round(own.bottomPx + search));
+
+  shapes.forEach((shape, i) => {
+    if (kind[i] === 0) return;
+    const centre = (shape.minY + shape.maxY) / 2;
+    // Which rows of the shape are the edited lines': all of an own shape unless it also reaches
+    // well into a neighbour; of a neighbour's shape only what reaches well into the band.
+    let from = -Infinity;
+    let to = Infinity;
+    if (kind[i] === 1) {
+      if (shape.minY < own.topPx - reach) from = cutTop;
+      if (shape.maxY > own.bottomPx + reach) to = cutBottom;
+    } else if (centre < own.topPx && shape.maxY > own.topPx + reach) {
+      from = cutTop;
+      to = cutBottom;
+    } else if (centre > own.bottomPx && shape.minY < own.bottomPx - reach) {
+      from = cutTop;
+      to = cutBottom;
+    } else {
+      return;
+    }
+    for (const p of shape.pixels) {
+      const y = Math.floor(p / widthPx);
+      if (y >= from && y <= to) mine[p] = 1;
+    }
+  });
+
+  /** Distance from `shape`'s box to the nearest core pixel of each kind within one line, in px. */
+  const nearestCores = (shape: Shape): { own: number; other: number } => {
+    const r = Math.ceil(own.lineHeightPx);
+    let ownDistance = Infinity;
+    let otherDistance = Infinity;
+    for (let y = Math.max(0, shape.minY - r); y <= Math.min(heightPx - 1, shape.maxY + r); y++) {
+      const dy = y < shape.minY ? shape.minY - y : y > shape.maxY ? y - shape.maxY : 0;
+      for (let x = Math.max(0, shape.minX - r); x <= Math.min(widthPx - 1, shape.maxX + r); x++) {
+        const p = y * widthPx + x;
+        if (!text[p] || kind[label[p]] === 0) continue;
+        const dx = x < shape.minX ? shape.minX - x : x > shape.maxX ? x - shape.maxX : 0;
+        const d = Math.hypot(dx, dy);
+        if (mine[p]) ownDistance = Math.min(ownDistance, d);
+        else otherDistance = Math.min(otherDistance, d);
+      }
+    }
+    return { own: ownDistance, other: otherDistance };
+  };
+  shapes.forEach((shape, i) => {
+    if (kind[i] !== 0) return;
+    const { own: ownDistance, other } = nearestCores(shape);
+    // Ties and marks with no letters near them are kept: erasing a neighbour's mark loses text.
+    if (ownDistance < other) for (const p of shape.pixels) mine[p] = 1;
+  });
+  return mine;
 }

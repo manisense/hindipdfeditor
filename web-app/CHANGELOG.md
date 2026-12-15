@@ -1,5 +1,11 @@
 # Changelog
 
+## Editing a line on a tightly set scan keeps the lines around it, 15 December 2026
+
+### Fixed
+- On scans whose lines nearly touch, editing a line could erase the matras of the line above that hang into it (सूचित became सचित, शुक्रवार became शक्रवार) and left a faint grey copy of the old text. Cleaning now tells the letters apart: ink joined to the edited line, or nearest to it, is erased; matras, rephs, halants and commas of the lines above and below are kept. The cleaned area now reaches the edited line's own matras, and the faint edges a compressed scan leaves around letters are cleared too. The preview and the download use the same cleaning.
+- A wrapped text box with several lines can be clicked anywhere on its lines, not only on the first.
+
 ## A clean page while editing, and a Preview button, 15 December 2026
 
 ### Changed

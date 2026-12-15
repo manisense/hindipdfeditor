@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { eraseInkKeepingLines } from "./inkEraser";
 
@@ -48,4 +48,106 @@ it("erases a Devanagari headline with letters hanging from it", () => {
   expect(at(90, 10)).toBe(245);
   expect(at(44, 20)).toBe(245);
   expect(at(100, 37)).toBe(20);
+});
+
+describe("erasing only the edited line's ink on a tightly set scan", () => {
+  // Three lines 28 px apart. Lines: headline at the top of each, letter bodies hanging from it.
+  //   above: headline y=10, bodies 10..28   own (band 38..56): headline y=40, bodies 40..56
+  //   below: headline y=66, bodies 66..84
+  const width = 200;
+  const height = 92;
+  const band = { topPx: 38, bottomPx: 56, lineHeightPx: 18 };
+  function page() {
+    const r = region(width, height);
+    const line = (top: number, bottom: number) => {
+      for (let x = 20; x < 170; x++) r.paint(x, top, 20);
+      for (let x = 20; x < 170; x += 6) for (let y = top; y <= bottom; y++) { r.paint(x, y, 20); r.paint(x + 1, y, 20); }
+    };
+    line(10, 28);
+    line(40, 56);
+    line(66, 84);
+    return r;
+  }
+
+  it("keeps the line above's hanging matra and halant, erases the edited line and its reph", () => {
+    const { rgba, paint, at } = page();
+    for (let y = 29; y <= 35; y++) { paint(50, y, 20); paint(51, y, 20); } // ू hanging from the line above
+    for (let y = 30; y <= 31; y++) for (let x = 110; x < 114; x++) paint(x, y, 20); // detached halant under it
+    for (let y = 35; y <= 37; y++) for (let x = 80; x < 86; x++) paint(x, y, 20); // reph on the edited line
+
+    eraseInkKeepingLines(rgba, width, height, band);
+
+    expect(at(26, 20)).toBe(20); // above line body
+    expect(at(50, 34)).toBe(20); // its ू, reaching into the edited line's area
+    expect(at(111, 31)).toBe(20); // its halant
+    expect(at(100, 40)).toBe(245); // edited headline
+    expect(at(26, 50)).toBe(245); // edited body
+    expect(at(82, 36)).toBe(245); // edited reph
+    expect(at(26, 70)).toBe(20); // below line
+  });
+
+  it("cuts a stroke joining two lines at the gap between them", () => {
+    const { rgba, paint, at } = page();
+    for (let y = 29; y <= 39; y++) { paint(140, y, 20); paint(141, y, 20); } // ू touching the headline below
+
+    eraseInkKeepingLines(rgba, width, height, band);
+
+    expect(at(26, 20)).toBe(20);
+    expect(at(140, 31)).toBe(20);
+    expect(at(26, 50)).toBe(245);
+  });
+
+  it("keeps a hanging matra of the line above that reaches into the edited line's box", () => {
+    const { rgba, paint, at } = page();
+    for (let y = 29; y <= 42; y++) { paint(53, y, 20); paint(54, y, 20); } // between two letters, below their headline
+    for (const x of [52, 55]) for (let y = 40; y <= 42; y++) paint(x, y, 245); // a break in the headline around it
+
+    eraseInkKeepingLines(rgba, width, height, band);
+
+    expect(at(53, 41)).toBe(20);
+    expect(at(26, 50)).toBe(245);
+  });
+
+  it("keeps a comma of the line above that has nothing above it", () => {
+    const { rgba, paint, at } = page();
+    for (let y = 27; y <= 33; y++) for (let x = 168; x < 171; x++) paint(x, y, 20); // 2 px after the last letter
+    for (let x = 170; x < 190; x++) paint(x, 40, 20); // the edited line runs on further, under it
+    for (let y = 40; y <= 56; y++) { paint(176, y, 20); paint(177, y, 20); }
+
+    eraseInkKeepingLines(rgba, width, height, band);
+
+    expect(at(169, 31)).toBe(20);
+  });
+
+  it("flattens faint noise left around the erased letters, but not next to kept ink", () => {
+    const { rgba, paint, at } = page();
+    for (let x = 22; x < 26; x++) paint(x, 59, 232); // faint JPEG ringing 3 px under the erased letters
+    for (let y = 29; y <= 35; y++) { paint(50, y, 20); paint(51, y, 20); } // ू of the line above
+    paint(52, 33, 232); // its faint edge
+
+    eraseInkKeepingLines(rgba, width, height, band);
+
+    expect(at(24, 59)).toBe(245);
+    expect(at(52, 33)).toBe(232);
+  });
+
+  it("flattens faint shading up to a third of a line around the erased letters", () => {
+    const { rgba, paint, at } = page();
+    for (let x = 30; x < 60; x++) paint(x, 62, 240); // 6 px under the edited line, faint
+    paint(185, 50, 240); // paper texture well past the line's end
+
+    eraseInkKeepingLines(rgba, width, height, band);
+
+    expect(at(40, 62)).toBe(245);
+    expect(at(185, 50)).toBe(240);
+  });
+
+  it("never paints over the kept ink, even inside the halo of erased ink", () => {
+    const { rgba, paint, at } = page();
+    for (let y = 29; y <= 38; y++) { paint(50, y, 20); paint(51, y, 20); } // ू ending 1 px above the headline below
+
+    eraseInkKeepingLines(rgba, width, height, band);
+
+    expect(at(50, 38)).toBe(20);
+  });
 });

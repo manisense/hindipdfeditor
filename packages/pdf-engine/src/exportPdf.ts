@@ -21,7 +21,7 @@ import { invertMatrix, toUserRect, type EditorRect } from './editorUserSpace';
 import { loadOutputDocument } from './outputDocument';
 import { applyChangedSpans } from './changedSpan';
 import { baselineOffsetRatio, loadFontFor, measureTextWidthPt } from './fontAsset';
-import { eraseInkKeepingLines } from './inkEraser';
+import { cleanedRegionCanvas } from './regionCleaner';
 import { isHighlight, isWhiteout, patchesBackground, removesTextUnder } from './maskKinds';
 import { removePageText } from './pdfTextRemoval';
 import { measureTextEditLayouts, rasteriseMeasuredLayouts, rasteriseTextEdits } from './textRaster';
@@ -101,7 +101,7 @@ function highlightInEditorSpace(page: PDFPage, editorToUser: Matrix, rect: Edito
 async function cleanedPatches(
   pdfBytes: Uint8Array,
   pageIndex: number,
-  rects: EditorRect[],
+  rects: PatchRect[],
 ): Promise<Uint8Array[]> {
   const doc = await pdfjs.getDocument(pdfjsDocumentParams(pdfBytes.slice())).promise;
   try {
@@ -121,20 +121,17 @@ async function cleanedPatches(
   }
 }
 
-async function cleanRegion(source: HTMLCanvasElement, rect: EditorRect, pxPerPt: number) {
-  const x = Math.max(0, Math.round(rect.xPt * pxPerPt));
-  const y = Math.max(0, Math.round(rect.yPt * pxPerPt));
-  const width = Math.max(1, Math.min(source.width - x, Math.round(rect.wPt * pxPerPt)));
-  const height = Math.max(1, Math.min(source.height - y, Math.round(rect.hPt * pxPerPt)));
-  const patch = document.createElement('canvas');
-  patch.width = width;
-  patch.height = height;
-  const context = patch.getContext('2d');
-  if (!context) throw new Error('Canvas 2D context unavailable');
-  context.drawImage(source, x, y, width, height, 0, 0, width, height);
-  const pixels = context.getImageData(0, 0, width, height);
-  eraseInkKeepingLines(pixels.data, width, height);
-  context.putImageData(pixels, 0, 0);
+/** Region to clean, in pt, with the edited lines' place on a scan when known. */
+type PatchRect = EditorRect & Pick<MaskEdit, 'lineBand'>;
+
+async function cleanRegion(source: HTMLCanvasElement, rect: PatchRect, pxPerPt: number) {
+  const band = rect.lineBand;
+  const patch = cleanedRegionCanvas(
+    source,
+    { widthPx: source.width, heightPx: source.height },
+    { x: rect.xPt * pxPerPt, y: rect.yPt * pxPerPt, w: rect.wPt * pxPerPt, h: rect.hPt * pxPerPt },
+    band && { topPx: band.topPt * pxPerPt, bottomPx: band.bottomPt * pxPerPt, lineHeightPx: band.lineHeightPt * pxPerPt },
+  );
   return canvasPng(patch);
 }
 
@@ -253,7 +250,7 @@ function freeSpaceFinder(page: PageState, canvas: HTMLCanvasElement) {
   };
 }
 
-async function backgroundPatches(page: PageState, rects: EditorRect[]): Promise<Uint8Array[]> {
+async function backgroundPatches(page: PageState, rects: PatchRect[]): Promise<Uint8Array[]> {
   const canvas = await backgroundCanvas(page);
   const pxPerPt = page.imagePxWidth / page.widthPt;
   return Promise.all(rects.map((rect) => cleanRegion(canvas, rect, pxPerPt)));
