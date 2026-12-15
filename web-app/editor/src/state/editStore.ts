@@ -33,6 +33,14 @@ export type EditStoreState = {
 
 const HISTORY_LIMIT = 25;
 
+/** When each history snapshot was taken, in ms since the Unix epoch. */
+const checkpointTimes = new WeakMap<DocumentState, number>();
+
+/** When the change that starts at `snapshot` began, in ms since the Unix epoch, if known. */
+export function checkpointTime(snapshot: DocumentState): number | undefined {
+  return checkpointTimes.get(snapshot);
+}
+
 function requirePage(document: DocumentState | null, page: number): PageState {
   const pageState = document?.pages[page];
   if (!pageState) {
@@ -78,6 +86,7 @@ export function createEditStore(generateId: () => string = () => crypto.randomUU
     checkpoint: () => {
       const { document, history } = get();
       if (!document) return;
+      checkpointTimes.set(document, Date.now());
       set({ history: [...history, document].slice(-HISTORY_LIMIT), future: [] });
     },
 

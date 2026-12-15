@@ -20,6 +20,7 @@ import {
   Signature,
   Square,
   Undo2,
+  History,
 } from "lucide-react";
 
 import { AppButton } from "../components/AppButton";
@@ -34,6 +35,8 @@ import { replaceWord } from "@hindipdfeditor/pdf-engine/hindiSpell";
 import { ImageEditOverlay } from "../components/ImageEditOverlay";
 import { SignaturePad, type DrawnSignature } from "../components/SignaturePad";
 import { FindReplacePanel } from "../components/FindReplacePanel";
+import { HistoryPanel, type HistoryRow } from "../components/HistoryPanel";
+import { historySteps, noteRevert, revertSteps, stepsRevertedWith, type HistoryStep } from "../lib/editHistory";
 import { LegacyFontWarning } from "../components/LegacyFontWarning";
 import { MaskOverlay, type DrawnMaskRect } from "../components/MaskOverlay";
 import { LineCheckPanel } from "../components/LineCheckPanel";
@@ -115,6 +118,7 @@ import {
 import { buildTranslationLinesWithContext } from "@hindipdfeditor/pdf-engine/translationContext";
 import { geometryForTranslatedLine } from "@hindipdfeditor/pdf-engine/translateEdits";
 import {
+  checkpointTime,
   useEditStore,
   type DocumentState,
   type ImageEdit,
@@ -336,6 +340,8 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
   const redo = useEditStore((s) => s.redo);
   const canUndoEdit = useEditStore((s) => s.history.length > 0);
   const canRedo = useEditStore((s) => s.future.length > 0);
+  const editHistory = useEditStore((s) => s.history);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   useEffect(() => {
     ensureFontsLoaded();
@@ -683,6 +689,50 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     if (useEditStore.getState().history.length === 0 && undoPageOp()) return;
     undo();
   };
+  /** Rows of the history panel, oldest first. */
+  const historyRows = (): HistoryRow[] => {
+    if (!document) return [];
+    const steps = historySteps(editHistory, document);
+    return steps.map((step) => ({
+      step,
+      at: checkpointTime(editHistory[step.index]),
+      laterTaken: stepsRevertedWith(steps, step).length - 1,
+    }));
+  };
+
+  /** Goes to a change's page and selects what it changed, if it is still there. */
+  const showHistoryStep = (step: HistoryStep) => {
+    goToPage(step.pageIndex);
+    const edit = document?.pages[step.pageIndex]?.edits.find((e) => e.id === step.editId);
+    setFocusedEditId(edit?.type === "text" ? edit.id : null);
+    setSelectedImageId(edit?.type === "image" ? edit.id : null);
+  };
+
+  /** Undoes one change, and later changes to the same edits, keeping everything else. */
+  const revertHistoryStep = (step: HistoryStep) => {
+    const { history, document: current } = useEditStore.getState();
+    if (!current) return;
+    const steps = historySteps(history, current);
+    const live = steps.find((s) => s.index === step.index);
+    if (!live) return;
+    pendingEditRequestRef.current += 1;
+    setFocusedEditId(null);
+    setSelectedImageId(null);
+    const reverted = revertSteps(current, stepsRevertedWith(steps, live));
+    checkpoint();
+    noteRevert(current, live);
+    useEditStore.setState({ document: reverted });
+    // Replacements put back keep their link to their mask; removed ones lose theirs.
+    const present = new Map(reverted.pages.flatMap((p) => p.edits).map((e) => [e.id, e]));
+    for (const id of [...editPairingsRef.current.keys()]) if (!present.has(id)) editPairingsRef.current.delete(id);
+    for (const edit of present.values()) {
+      if (edit.type === "text" && edit.maskId && !editPairingsRef.current.has(edit.id)) {
+        editPairingsRef.current.set(edit.id, { maskId: edit.maskId });
+      }
+    }
+    goToPage(live.pageIndex);
+  };
+
   const handleUndoRef = useRef(handleUndo);
   handleUndoRef.current = handleUndo;
 
@@ -1800,6 +1850,13 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
                 onClick={handleRedo}
                 disabled={!canRedo}
               />
+              <AppButton
+                title={tx("History", "इतिहास")}
+                icon={<History size={15} aria-hidden="true" />}
+                small
+                variant={historyOpen ? "secondary" : "ghost"}
+                onClick={() => setHistoryOpen((open) => !open)}
+              />
             </div>
             <div className="app__toolbar-row app__toolbar-row--ai">
               <AppButton
@@ -1971,6 +2028,15 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
               onSelect={goToPage}
               onOp={(op) => void applyPageOp(op)}
               onClose={() => setPagesOpen(false)}
+            />
+          )}
+
+          {historyOpen && (
+            <HistoryPanel
+              rows={historyRows()}
+              onShow={showHistoryStep}
+              onRevert={revertHistoryStep}
+              onClose={() => setHistoryOpen(false)}
             />
           )}
 

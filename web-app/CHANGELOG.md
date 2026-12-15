@@ -1,5 +1,11 @@
 # Changelog
 
+## History of changes, 15 December 2026
+
+### Added
+- A History button next to Undo and Redo lists your changes, newest first: what changed (edited line, added text, moved text, whiteout, image and so on), on which page and at what time.
+- Click a change to go to its page and select it. Revert takes back that change alone and keeps later ones, unless a later change was made to the same text, image or box; then that one goes too, and the list says so before you click. Undo takes back a revert.
+
 ## Text boxes you can move, resize and duplicate, 15 December 2026
 
 ### Added
