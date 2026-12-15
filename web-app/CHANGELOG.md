@@ -1,5 +1,10 @@
 # Changelog
 
+## Editing a line no longer cuts or deletes the line above, 15 December 2026
+
+### Fixed
+- Replacing a whole line in tightly set text (Word documents at about 1.15 line spacing) deleted the line above it from the exported PDF. The replacement mask is padded upward for matras and by a 3 pt margin; that padding reached past the centres of the glyphs of the line above, and export deletes every glyph whose centre lies in the mask. On a Power Grid tender declaration (11 pt text, 12.9 pt leading), rewriting "meeting the Technical experience…" removed "2. We further confirm…" entirely. Masks for tap-to-edit, find-and-replace, translation and paragraph flow now stop at the bottom of the line above and the top of the line below (never inside the replaced line).
+
 ## ActualText on pages with a form XObject, 12 December 2026
 
 ### Fixed

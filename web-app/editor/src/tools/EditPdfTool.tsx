@@ -69,6 +69,7 @@ import { applyPagePlan, newIndexOf, pagePlan, remapDocument, type PageOp } from 
 import { PagesPanel } from "../components/PagesPanel";
 import { lineReplacementFor } from "@hindipdfeditor/pdf-engine/lineReplacement";
 import { cleanedRegionPreview } from "@hindipdfeditor/pdf-engine/maskPreview";
+import { clampMaskToNeighbours } from "@hindipdfeditor/pdf-engine/maskBounds";
 import {
   type Bilingual,
   exportFailureMessage,
@@ -940,11 +941,12 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
             /* keep page-level fallback */
           }
 
+          const maskRect = clampMaskToNeighbours(geo.mask, [line], lines);
           const maskEdit = addMaskEdit(pageIndex, {
-            ...geo.mask,
+            ...maskRect,
             color: maskColor,
             kind: "replace",
-            previewUri: await previewFor(pageState, geo.mask),
+            previewUri: await previewFor(pageState, maskRect),
           });
           const textEdit = addTextEdit(pageIndex, {
             xPt: geo.text.xPt,
@@ -1046,7 +1048,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     if (!page || !document) return;
     const targetDocumentId = document.id;
 
-    const maskRect = {
+    const padded = {
       xPt: Math.max(0, rect.xPt - MASK_EXPAND_PT),
       yPt: Math.max(0, rect.yPt - MASK_EXPAND_PT),
       wPt:
@@ -1056,6 +1058,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
         Math.min(page.heightPt, rect.yPt + rect.hPt + MASK_EXPAND_PT) -
         Math.max(0, rect.yPt - MASK_EXPAND_PT),
     };
+    const maskRect = consumedOcrLine ? clampMaskToNeighbours(padded, [consumedOcrLine], page.ocrLines) : padded;
 
     const { x: xPx, y: yPx } = ptToImagePx(
       maskRect.xPt,
@@ -1170,7 +1173,8 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     if (!flow) return;
     const takenIds = new Set(flow.absorbed.map((line) => line.id));
     setOcrLines(pageIndex, pageState.ocrLines.filter((line) => !takenIds.has(line.id)));
-    updateMaskEdit(pageIndex, pairing.maskId, flow.rect);
+    const flowRect = clampMaskToNeighbours(flow.rect, [...covered, ...flow.absorbed], pageState.ocrLines);
+    updateMaskEdit(pageIndex, pairing.maskId, flowRect);
     const previousLineHeight = edit.lineHeightPt;
     // Word-level redrawing no longer applies once the text spans several lines.
     updateTextEdit(pageIndex, editId, {
