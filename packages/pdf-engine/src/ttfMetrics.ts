@@ -24,7 +24,7 @@ export type TtfMetrics = {
   variationAxes: string[];
 };
 
-type TableRecord = { offset: number; length: number };
+export type TableRecord = { offset: number; length: number };
 
 function readTag(view: DataView, offset: number): string {
   return String.fromCharCode(
@@ -35,7 +35,8 @@ function readTag(view: DataView, offset: number): string {
   );
 }
 
-function parseTableDirectory(bytes: Uint8Array): Map<string, TableRecord> {
+/** The sfnt table directory: each table's byte offset and length, for tables that lie inside the file. */
+export function parseTableDirectory(bytes: Uint8Array): Map<string, TableRecord> {
   if (bytes.byteLength < 12) throw new Error('ttfMetrics: font binary too short');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const numTables = view.getUint16(4, false);
