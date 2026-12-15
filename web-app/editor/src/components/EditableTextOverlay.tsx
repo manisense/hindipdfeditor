@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { ptSizeToDp, ptToDp } from '@hindipdfeditor/pdf-engine/coordinateMath';
 import { cssFontStack } from '@hindipdfeditor/pdf-engine/fontAsset';
@@ -9,6 +9,8 @@ import {
   TEXT_OVERFLOW_WRAP,
 } from '@hindipdfeditor/pdf-engine/textLayout';
 import type { TextEdit } from '../state/editStore';
+import { movedTextBox } from '../lib/textBoxGeometry';
+import { TextBoxFrame, type TextBoxPlacement } from './TextBoxFrame';
 import './EditableTextOverlay.css';
 import { cssWeight } from '@hindipdfeditor/pdf-engine/fontWeight';
 
@@ -24,7 +26,14 @@ type Props = {
   focused?: boolean;
   onBlur?: () => void;
   onFocus?: () => boolean | void;
+  /** Page height, in pt; with `onPlace`, the edited box gets move and width handles. */
+  pageHeightPt?: number;
+  /** A finished move or width change, in pt. */
+  onPlace?: (placement: TextBoxPlacement) => void;
 };
+
+/** Alt+arrow nudge, in pt (with Shift: 10×). */
+const NUDGE_PT = 1;
 
 export function EditableTextOverlay({
   edit,
@@ -37,8 +46,13 @@ export function EditableTextOverlay({
   focused,
   onBlur,
   onFocus,
+  pageHeightPt,
+  onPlace,
 }: Props) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  /** Placement while a handle is dragged; the store changes only when the drag ends. */
+  const [draft, setDraft] = useState<TextBoxPlacement | null>(null);
+  const [sizePx, setSizePx] = useState<{ width: number; height: number } | null>(null);
   /** Caret after the user's last change, restored if the text then grows elsewhere (paragraph flow). */
   const caretRef = useRef<number | null>(null);
   /**
@@ -92,12 +106,25 @@ export function EditableTextOverlay({
       input.removeEventListener('blur', reset);
     };
   }, []);
-  const { xDp, yDp } = ptToDp(edit.xPt, edit.yPt, viewWidthPx, pageWidthPt);
+  const placement: TextBoxPlacement = draft ?? { xPt: edit.xPt, yPt: edit.yPt, widthPt: edit.widthPt };
+  const { xDp, yDp } = ptToDp(placement.xPt, placement.yPt, viewWidthPx, pageWidthPt);
   const fontSizePx = edit.fontSizePt * (viewWidthPx / pageWidthPt);
   const widthPx =
-    edit.widthPt === undefined
+    placement.widthPt === undefined
       ? undefined
-      : ptSizeToDp(edit.widthPt, 0, viewWidthPx, pageWidthPt).wDp;
+      : ptSizeToDp(placement.widthPt, 0, viewWidthPx, pageWidthPt).wDp;
+  const placeable = Boolean(focused && onPlace && pageHeightPt !== undefined);
+
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input || !placeable || typeof ResizeObserver === 'undefined') return;
+    const scale = edit.scaleX ?? 1;
+    const measure = () => setSizePx({ width: input.offsetWidth * scale, height: input.offsetHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(input);
+    return () => observer.disconnect();
+  }, [placeable, edit.scaleX]);
 
   useLayoutEffect(() => {
     const input = inputRef.current;
@@ -152,7 +179,25 @@ export function EditableTextOverlay({
     }
   };
 
+  const nudge = (event: React.KeyboardEvent) => {
+    if (!event.altKey || !onPlace || !sizePx || pageHeightPt === undefined) return;
+    const step = NUDGE_PT * (event.shiftKey ? 10 : 1);
+    const delta: Record<string, [number, number]> = {
+      ArrowLeft: [-step, 0],
+      ArrowRight: [step, 0],
+      ArrowUp: [0, -step],
+      ArrowDown: [0, step],
+    };
+    const d = delta[event.key];
+    if (!d) return;
+    event.preventDefault();
+    const pxPerPt = viewWidthPx / pageWidthPt;
+    const box = { xPt: edit.xPt, yPt: edit.yPt, wPt: sizePx.width / pxPerPt, hPt: sizePx.height / pxPerPt };
+    onPlace({ widthPt: edit.widthPt, ...movedTextBox(box, d[0], d[1], { widthPt: pageWidthPt, heightPt: pageHeightPt }) });
+  };
+
   return (
+    <>
     <textarea
       ref={inputRef}
       data-edit-id={edit.id}
@@ -184,6 +229,7 @@ export function EditableTextOverlay({
       }}
       onBlur={onBlur}
       onFocus={handleFocus}
+      onKeyDown={nudge}
       className={`editable-text-overlay ${focused ? 'editable-text-overlay--focused' : ''}`}
       style={{
         left: xDp,
@@ -202,5 +248,18 @@ export function EditableTextOverlay({
       }}
       rows={1}
     />
+    {placeable && sizePx && (
+      <TextBoxFrame
+        placement={placement}
+        sizePx={sizePx}
+        fontSizePt={edit.fontSizePt}
+        viewWidthPx={viewWidthPx}
+        pageWidthPt={pageWidthPt}
+        pageHeightPt={pageHeightPt!}
+        onDraft={setDraft}
+        onCommit={(next) => onPlace?.(next)}
+      />
+    )}
+    </>
   );
 }

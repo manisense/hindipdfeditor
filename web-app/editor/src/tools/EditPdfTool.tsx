@@ -71,6 +71,8 @@ import { flowIntoParagraph } from "@hindipdfeditor/pdf-engine/paragraphFlow";
 import { applyPagePlan, newIndexOf, pagePlan, remapDocument, type PageOp } from "@hindipdfeditor/pdf-engine/pageOps";
 import { PagesPanel } from "../components/PagesPanel";
 import { FloatingEditPanel } from "../components/FloatingEditPanel";
+import type { TextBoxPlacement } from "../components/TextBoxFrame";
+import { duplicatePlacement } from "../lib/textBoxGeometry";
 import { lineReplacementFor } from "@hindipdfeditor/pdf-engine/lineReplacement";
 import { cleanedRegionPreview } from "@hindipdfeditor/pdf-engine/maskPreview";
 import { ownFontFor, removedTextPreview, restoreOwnFonts } from "@hindipdfeditor/pdf-engine/removalPreview";
@@ -102,7 +104,7 @@ import { getTool, readEditModeFromLocation, type EditMode } from "../lib/tools";
 import { HIGHLIGHT_COLOR, linesOutsideWhiteouts } from "@hindipdfeditor/pdf-engine/maskKinds";
 import { IMAGE_ACCEPT, ImageImportError, readImageFile, type ImportedImage } from "@hindipdfeditor/pdf-engine/imageImport";
 import { clampToPage, placeImage, visiblePageCentre } from "@hindipdfeditor/pdf-engine/imagePlacement";
-import { applyDraft, type Draft } from "../lib/draft";
+import { applyDraft, type Draft, type DraftPairing } from "../lib/draft";
 import { useDraftAutosave } from "../hooks/useDraftAutosave";
 import { KeptDraftPrompt } from "../components/KeptDraftPrompt";
 import {
@@ -146,7 +148,10 @@ type PageOpRestore = {
 
 type OcrStatusByPage = Record<number, "running" | "done" | "failed">;
 /** What a replacement took over: its mask, the line it replaced and lines its paragraph flowed into. */
-type EditPairing = { maskId?: string; ocrLine?: OcrLine; absorbed?: OcrLine[] };
+type EditPairing = DraftPairing;
+
+/** Line height used to place a duplicate when its box cannot be measured, in em. */
+const DUPLICATE_FALLBACK_LINE_HEIGHT = 1.4;
 
 type Status =
   | { state: "idle" }
@@ -1218,7 +1223,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     const pageState = useEditStore.getState().document?.pages[pageIndex];
     const edit = pageState?.edits.find((e): e is TextEdit => e.type === "text" && e.id === editId);
     const pairing = editPairingsRef.current.get(editId);
-    if (!pageState || !edit || !pairing?.ocrLine || !pairing.maskId) return;
+    if (!pageState || !edit || !pairing?.ocrLine || !pairing.maskId || pairing.placed) return;
     const measure = (run: string) =>
       measureTextWidthPt(run, edit.fontFamily, edit.fontWeight ?? "normal", edit.fontSizePt) * (edit.scaleX ?? 1);
     const covered = [pairing.ocrLine, ...(pairing.absorbed ?? [])];
@@ -1255,6 +1260,45 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
       const shift = halfLeading(flow.lineHeightPt) - halfLeading(previousLineHeight);
       if (shift !== 0) updateTextEdit(pageIndex, editId, { yPt: live.yPt - shift });
     });
+  };
+
+  /**
+   * Moves a text box or changes the width it wraps at (pt). Its text is then redrawn whole: the
+   * word-by-word narrowing and the paragraph flow both assume the box sits on its original line.
+   */
+  const placeTextEdit = (id: string, placement: TextBoxPlacement) => {
+    checkpoint();
+    updateTextEdit(currentPageIndex, id, { ...placement, original: undefined });
+    const pairing = editPairingsRef.current.get(id);
+    if (pairing) editPairingsRef.current.set(id, { ...pairing, placed: true });
+  };
+
+  /** Adds a copy of a text box just below it (or above, at the foot of the page) and edits the copy. */
+  const duplicateTextEdit = (id: string) => {
+    const edit = page?.edits.find((e): e is TextEdit => e.type === "text" && e.id === id);
+    const field = window.document.querySelector<HTMLElement>(`textarea[data-edit-id="${id}"]`);
+    if (!page || !edit) return;
+    const pxPerPt = (field?.closest(".pdf-page-viewer__overlays")?.clientWidth ?? 0) / page.widthPt;
+    const hPt = field && pxPerPt > 0 ? field.offsetHeight / pxPerPt : edit.lineHeightPt ?? edit.fontSizePt * DUPLICATE_FALLBACK_LINE_HEIGHT;
+    const wPt = field && pxPerPt > 0 ? (field.offsetWidth * (edit.scaleX ?? 1)) / pxPerPt : edit.widthPt ?? 0;
+    const at = duplicatePlacement({ xPt: edit.xPt, yPt: edit.yPt, wPt, hPt }, { widthPt: page.widthPt, heightPt: page.heightPt });
+    checkpoint();
+    // A copy is new text: it clears nothing and has no original line.
+    const copy = addTextEdit(currentPageIndex, {
+      ...at,
+      text: edit.text,
+      fontSizePt: edit.fontSizePt,
+      color: edit.color,
+      fontFamily: edit.fontFamily,
+      ...(edit.fontWeight ? { fontWeight: edit.fontWeight } : {}),
+      ...(edit.fontStyle ? { fontStyle: edit.fontStyle } : {}),
+      ...(edit.strokeEm ? { strokeEm: edit.strokeEm } : {}),
+      ...(edit.scaleX ? { scaleX: edit.scaleX } : {}),
+      ...(edit.widthPt !== undefined ? { widthPt: edit.widthPt } : {}),
+      ...(edit.lineHeightPt !== undefined ? { lineHeightPt: edit.lineHeightPt } : {}),
+    });
+    setFocusedEditId(copy.id);
+    setSelectAllEditId(copy.id);
   };
 
   const removeEditGroup = (id: string) => {
@@ -1977,6 +2021,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
                   })
                 }
                 onDelete={() => removeEditGroup(focusedEdit.id)}
+                onDuplicate={() => duplicateTextEdit(focusedEdit.id)}
                 onDone={handleEditDone}
                 romanTyping={romanTyping}
                 onRomanTypingChange={changeRomanTyping}
@@ -2111,6 +2156,8 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
                         }}
                         onChangeText={(text) => handleEditTextChange(edit.id, text)}
                         onBlur={() => handleBlur(edit.id, edit.text)}
+                        pageHeightPt={page.heightPt}
+                        onPlace={(placement) => placeTextEdit(edit.id, placement)}
                       />
                     ))}
                 </>

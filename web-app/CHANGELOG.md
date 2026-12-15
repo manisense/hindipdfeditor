@@ -1,5 +1,15 @@
 # Changelog
 
+## Text boxes you can move, resize and duplicate, 15 December 2026
+
+### Added
+- The text being edited now has a frame. Drag its edge, or the round grip on its left, to move it anywhere on the page. Drag the small handle on either side to change the width it wraps at. Alt+arrow keys nudge it by 1 pt (with Shift, 10 pt). Each move or resize is one undo step.
+- A Duplicate button adds a copy of the text just below it, ready to type over.
+
+### Changed
+- The text style toolbar is one compact row: typeface, bold, Hindi typing, size, colour, then duplicate, delete and Done.
+- A replaced line that has been moved or resized is drawn whole on export, and no longer takes in the next lines of its paragraph as you type, since it no longer sits on its original line.
+
 ## Edits in the PDF's own font, 15 December 2026
 
 ### Changed
