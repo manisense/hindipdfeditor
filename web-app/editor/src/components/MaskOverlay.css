@@ -9,7 +9,8 @@
   cursor: crosshair;
 }
 
-.mask-overlay__mask {
+.mask-overlay__mask,
+.mask-overlay__spill {
   position: absolute;
   pointer-events: none;
 }

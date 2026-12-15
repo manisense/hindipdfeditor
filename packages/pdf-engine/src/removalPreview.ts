@@ -14,6 +14,7 @@ import { ownFontFallback, type DevanagariFontFamily, type MatchedFontFamily, typ
 import { loadOutputDocument } from './outputDocument';
 import { embeddedFontProgram, pageFontNames, registerOwnFont } from './ownFontFace';
 import { pdfjsDocumentParams } from './pdfjsParams';
+import { spillPixels } from './previewSpill';
 import { removePageText } from './pdfTextRemoval';
 import { sharedPdfDocument } from './sharedPdfDocument';
 
@@ -49,10 +50,31 @@ function editableCopy(bytes: Uint8Array): Promise<PDFDocument | null> {
   return loaded.document;
 }
 
+/** How far around the mask the removed glyphs' ink is looked for, in lines (the mask's height). */
+const SPILL_REACH_Y = 0.6;
+const SPILL_REACH_X = 0.3;
+
+/** Image (PNG data URL) placed at a rectangle in editor space, in pt. */
+export type PlacedPreview = { uri: string; xPt: number; yPt: number; wPt: number; hPt: number };
+
+/** Renders the area `rect` (pt, editor space) of `page` at `pxPerPt` into a new canvas. */
+async function renderArea(page: pdfjs.PDFPageProxy, rect: EditorRect, pxPerPt: number): Promise<HTMLCanvasElement | null> {
+  const viewport = page.getViewport({ scale: pxPerPt, offsetX: -rect.xPt * pxPerPt, offsetY: -rect.yPt * pxPerPt });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(rect.wPt * pxPerPt));
+  canvas.height = Math.max(1, Math.round(rect.hPt * pxPerPt));
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  await page.render({ canvasContext: context, viewport, canvas }).promise;
+  return canvas;
+}
+
 /**
  * The region `rect` of a page redrawn without the original glyphs in it, as a PNG data URL, with
  * the font resource that drew most of those glyphs; or null when the region has no removable text
  * (scans, text in form XObjects, unreadable files): callers then clean the page image instead.
+ * `spill` covers the removed glyphs' ink outside `rect` (a matra hanging below the line), which
+ * the export removes too; it is transparent wherever the page did not change.
  *
  * @param sourceBytes Bytes of the opened PDF (never changed).
  * @param pageIndex Zero-based page index in the opened PDF.
@@ -64,7 +86,7 @@ export async function removedTextPreview(
   pageIndex: number,
   rect: EditorRect,
   pxPerPt: number,
-): Promise<{ uri: string; mainFont: string | null } | null> {
+): Promise<{ uri: string; mainFont: string | null; spill: PlacedPreview | null } | null> {
   const source = await editableCopy(sourceBytes);
   if (!source) return null;
   const original = await (await sharedPdfDocument(sourceBytes)).getPage(pageIndex + 1);
@@ -75,21 +97,47 @@ export async function removedTextPreview(
   const doc = await pdfjs.getDocument(pdfjsDocumentParams(bytes)).promise;
   try {
     const page = await doc.getPage(1);
-    const viewport = page.getViewport({
-      scale: pxPerPt,
-      offsetX: -rect.xPt * pxPerPt,
-      offsetY: -rect.yPt * pxPerPt,
-    });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(rect.wPt * pxPerPt));
-    canvas.height = Math.max(1, Math.round(rect.hPt * pxPerPt));
-    const context = canvas.getContext('2d');
-    if (!context) return null;
-    await page.render({ canvasContext: context, viewport, canvas }).promise;
-    return { uri: canvas.toDataURL('image/png'), mainFont };
+    const patch = await renderArea(page, rect, pxPerPt);
+    if (!patch) return null;
+    return { uri: patch.toDataURL('image/png'), mainFont, spill: await spillAround(original, page, rect, pxPerPt) };
   } finally {
     await doc.destroy();
   }
+}
+
+/** See {@link removedTextPreview}: `original` and `without` are the page before and after removal. */
+async function spillAround(
+  original: pdfjs.PDFPageProxy,
+  without: pdfjs.PDFPageProxy,
+  rect: EditorRect,
+  pxPerPt: number,
+): Promise<PlacedPreview | null> {
+  const { width: pageWidthPt, height: pageHeightPt } = original.getViewport({ scale: 1 });
+  const reachX = rect.hPt * SPILL_REACH_X;
+  const reachY = rect.hPt * SPILL_REACH_Y;
+  const xPt = Math.max(0, rect.xPt - reachX);
+  const yPt = Math.max(0, rect.yPt - reachY);
+  const area = {
+    xPt,
+    yPt,
+    wPt: Math.min(pageWidthPt, rect.xPt + rect.wPt + reachX) - xPt,
+    hPt: Math.min(pageHeightPt, rect.yPt + rect.hPt + reachY) - yPt,
+  };
+  const [before, after] = await Promise.all([renderArea(original, area, pxPerPt), renderArea(without, area, pxPerPt)]);
+  const beforeContext = before?.getContext('2d');
+  const afterContext = after?.getContext('2d');
+  if (!before || !after || !beforeContext || !afterContext) return null;
+  const { width, height } = before;
+  const pixels = spillPixels(
+    beforeContext.getImageData(0, 0, width, height).data,
+    afterContext.getImageData(0, 0, width, height).data,
+    width,
+    height,
+    { x: (rect.xPt - xPt) * pxPerPt, y: (rect.yPt - yPt) * pxPerPt, w: rect.wPt * pxPerPt, h: rect.hPt * pxPerPt },
+  );
+  if (!pixels) return null;
+  afterContext.putImageData(new ImageData(pixels, width, height), 0, 0);
+  return { uri: after.toDataURL('image/png'), ...area };
 }
 
 /**

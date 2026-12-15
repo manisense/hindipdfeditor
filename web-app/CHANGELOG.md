@@ -1,5 +1,10 @@
 # Changelog
 
+## Preview matches the download under edited lines, 15 December 2026
+
+### Fixed
+- When an edited line's matra (such as ू) reached below its box, the export removed it but the editor and Preview still showed its tail. The preview now also clears the removed glyphs' ink just outside the box, and nothing else.
+
 ## Editing a line on a tightly set scan keeps the lines around it, 15 December 2026
 
 ### Fixed

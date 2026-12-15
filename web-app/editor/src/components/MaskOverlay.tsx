@@ -27,6 +27,13 @@ type Props = {
 
 const kindOf = (mask: MaskEdit) => mask.kind ?? 'whiteout';
 
+/** CSS box (dp) of a rectangle given in pt. */
+function ptToDpBox(rect: { xPt: number; yPt: number; wPt: number; hPt: number }, viewWidthPx: number, pageWidthPt: number) {
+  const { xDp, yDp } = ptToDp(rect.xPt, rect.yPt, viewWidthPx, pageWidthPt);
+  const { wDp, hDp } = ptSizeToDp(rect.wPt, rect.hPt, viewWidthPx, pageWidthPt);
+  return { left: xDp, top: yDp, width: wDp, height: hDp };
+}
+
 export function MaskOverlay({
   masks,
   viewWidthPx,
@@ -108,6 +115,17 @@ export function MaskOverlay({
         const kind = kindOf(mask);
         return (
           <Fragment key={mask.id}>
+            {mask.previewSpill && (
+              <div
+                className="mask-overlay__spill"
+                aria-hidden="true"
+                style={{
+                  ...ptToDpBox(mask.previewSpill, viewWidthPx, pageWidthPt),
+                  backgroundImage: `url(${mask.previewSpill.uri})`,
+                  backgroundSize: '100% 100%',
+                }}
+              />
+            )}
             <div
               className={`mask-overlay__mask mask-overlay__mask--${kind}`}
               style={{
