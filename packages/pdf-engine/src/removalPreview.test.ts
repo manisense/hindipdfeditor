@@ -45,6 +45,7 @@ it('removes only the edited line, even when its mask reaches into the line above
   const result = await pageWithoutTextIn(doc, 0, rect);
 
   expect(result.removed).toBe(true);
+  expect(result.mainFont).toMatch(/\S/u);
   const text = await textOf(result.bytes);
   expect(text).toContain(LINES[0]);
   expect(text).not.toContain(LINES[1]);
@@ -57,4 +58,5 @@ it('reports nothing removed when the rectangle holds no text', async () => {
   const { doc } = await tightParagraph();
   const result = await pageWithoutTextIn(doc, 0, { x0: 40, x1: 300, y0: 20, y1: 60 });
   expect(result.removed).toBe(false);
+  expect(result.mainFont).toBeNull();
 });

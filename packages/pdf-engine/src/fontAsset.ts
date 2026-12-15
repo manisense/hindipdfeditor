@@ -12,7 +12,20 @@ export type DevanagariFontFamily = 'NotoSansDevanagari' | 'NotoSerifDevanagari';
  */
 export type MatchedFontFamily = 'Hind' | 'Tinos' | 'Arimo' | 'Carlito' | 'Caladea';
 
-export type EditFontFamily = DevanagariFontFamily | MatchedFontFamily;
+/**
+ * A font embedded in the opened PDF, registered for this session (see ownFontFace.ts). The name
+ * carries the bundled family it falls back to, for characters the embedded subset cannot draw and
+ * after a reload, when the embedded font is no longer registered.
+ */
+export type OwnFontFamily = `PdfOwn~${DevanagariFontFamily | MatchedFontFamily}~${string}`;
+
+export type EditFontFamily = DevanagariFontFamily | MatchedFontFamily | OwnFontFamily;
+
+/** The bundled family an embedded-font family falls back to, or null for a bundled family. */
+export function ownFontFallback(family: string): DevanagariFontFamily | MatchedFontFamily | null {
+  const match = /^PdfOwn~(NotoSansDevanagari|NotoSerifDevanagari|Hind|Tinos|Arimo|Carlito|Caladea)~[0-9a-f-]+$/u.exec(family);
+  return match ? (match[1] as DevanagariFontFamily | MatchedFontFamily) : null;
+}
 
 const NOTO_PATHS: Record<DevanagariFontFamily, string> = {
   NotoSansDevanagari: 'fonts/NotoSansDevanagari-Variable.ttf',
@@ -23,7 +36,7 @@ const SERIF_FAMILIES = new Set<string>(['NotoSerifDevanagari', 'Tinos', 'Caladea
 
 /** Whether a family is a serif face (drives the toolbar chip and the Devanagari fallback). */
 export function isSerifFamily(family: string): boolean {
-  return SERIF_FAMILIES.has(family);
+  return SERIF_FAMILIES.has(ownFontFallback(family) ?? family);
 }
 
 /**
@@ -31,6 +44,8 @@ export function isSerifFamily(family: string): boolean {
  * Noto faces are variable fonts; matched families ship the weights listed in the manifest.
  */
 export function availableWeights(family: string): number[] {
+  const fallback = ownFontFallback(family);
+  if (fallback) return availableWeights(fallback);
   if (family in NOTO_PATHS) return [300, 400, 500, 600, 700];
   const weights = new Set<number>();
   for (const font of replacementFonts) {
@@ -43,9 +58,12 @@ export function availableWeights(family: string): number[] {
 
 /**
  * CSS font stack for a family. Latin-only matched fonts fall back per character to the Noto face
- * of the same style, so Hindi inside a Times line still renders and shapes correctly.
+ * of the same style, so Hindi inside a Times line still renders and shapes correctly. A PDF's own
+ * embedded font comes first, falling back to its bundled family's stack.
  */
 export function cssFontStack(family: string): string {
+  const own = ownFontFallback(family);
+  if (own) return `'${family}', ${cssFontStack(own)}`;
   const fallback = isSerifFamily(family) ? 'NotoSerifDevanagari' : 'NotoSansDevanagari';
   return family === fallback
     ? `'${family}', system-ui, sans-serif`

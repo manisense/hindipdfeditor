@@ -52,9 +52,12 @@ import {
 import { ptSizeToImagePx, ptToImagePx } from "@hindipdfeditor/pdf-engine/coordinateMath";
 import { downloadPdfBlob, exportPdf } from "@hindipdfeditor/pdf-engine/exportPdf";
 import {
+  type DevanagariFontFamily,
   ensureFontsLoaded,
   type EditFontFamily,
   isSerifFamily,
+  type MatchedFontFamily,
+  ownFontFallback,
   measureTextWidthPt,
   normalLineHeightRatio,
 } from "@hindipdfeditor/pdf-engine/fontAsset";
@@ -70,7 +73,8 @@ import { PagesPanel } from "../components/PagesPanel";
 import { FloatingEditPanel } from "../components/FloatingEditPanel";
 import { lineReplacementFor } from "@hindipdfeditor/pdf-engine/lineReplacement";
 import { cleanedRegionPreview } from "@hindipdfeditor/pdf-engine/maskPreview";
-import { removedTextPreview } from "@hindipdfeditor/pdf-engine/removalPreview";
+import { ownFontFor, removedTextPreview, restoreOwnFonts } from "@hindipdfeditor/pdf-engine/removalPreview";
+import { inOwnFont } from "@hindipdfeditor/pdf-engine/ownFontFace";
 import { clampMaskToNeighbours } from "@hindipdfeditor/pdf-engine/maskBounds";
 import {
   type Bilingual,
@@ -152,20 +156,20 @@ type Status =
   | { state: "error"; message: Bilingual };
 
 /**
- * Preview of the area a replacement mask clears, matching what export leaves there; undefined keeps
- * the flat-colour fallback.
+ * Preview of the area a replacement mask clears, matching what export leaves there (undefined
+ * keeps the flat-colour fallback), and on text pages the font resource that drew the cleared text.
  */
 async function previewFor(
   page: PageState,
   rect: { xPt: number; yPt: number; wPt: number; hPt: number },
-): Promise<string | undefined> {
+): Promise<{ previewUri?: string; mainFont: string | null }> {
   const sourceBytes = getPdfBytes();
   if (sourceBytes) {
     try {
       // Text pages: the page redrawn without the glyphs the export will delete, so neighbouring
       // lines that reach into the area stay whole.
       const redrawn = await removedTextPreview(sourceBytes, page.pageIndex, rect, page.imagePxWidth / page.widthPt);
-      if (redrawn) return redrawn;
+      if (redrawn) return { previewUri: redrawn.uri, mainFont: redrawn.mainFont };
     } catch (error) {
       console.warn("Redrawing the page without the edited text failed; cleaning the image instead", error);
     }
@@ -173,10 +177,34 @@ async function previewFor(
   try {
     const { x, y } = ptToImagePx(rect.xPt, rect.yPt, page.imagePxWidth, page.widthPt);
     const { wPx, hPx } = ptSizeToImagePx(rect.wPt, rect.hPt, page.imagePxWidth, page.widthPt);
-    return await cleanedRegionPreview(page.backgroundImageUri, x, y, wPx, hPx);
+    return { previewUri: await cleanedRegionPreview(page.backgroundImageUri, x, y, wPx, hPx), mainFont: null };
   } catch (error) {
     console.warn("Edit preview failed; showing a flat patch", error);
-    return undefined;
+    return { mainFont: null };
+  }
+}
+
+/**
+ * A replacement for a line of the PDF's text, switched to the PDF's own font for that line when it
+ * is embedded and usable; otherwise unchanged.
+ */
+async function withOwnFont<T extends { fontFamily?: EditFontFamily; fontWeight?: FontWeight; fontStyle?: "italic"; fontSizePt: number; yPt: number; scaleX?: number }>(
+  page: PageState,
+  text: T,
+  line: OcrLine,
+  mainFont: string | null,
+): Promise<T> {
+  const sourceBytes = getPdfBytes();
+  const fallback = text.fontFamily;
+  if (!sourceBytes || !mainFont || !fallback || ownFontFallback(fallback) || line.source !== "embedded") return text;
+  try {
+    const own = await ownFontFor(sourceBytes, page.pageIndex, mainFont, fallback as DevanagariFontFamily | MatchedFontFamily);
+    if (!own) return text;
+    const geometry = await inOwnFont({ ...text, fontFamily: fallback, fontWeight: text.fontWeight ?? "normal" }, own, line.text);
+    return { ...text, scaleX: geometry.scaleX, fontFamily: geometry.fontFamily, yPt: geometry.yPt };
+  } catch (error) {
+    console.warn("Using the PDF’s own font failed; keeping the bundled match", error);
+    return text;
   }
 }
 
@@ -376,6 +404,14 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
       const legacyFontWarnings = await detectLegacyFontWarnings(pageCount);
       const restored = restore ? applyDraft(pages, restore) : null;
       if (restore && !restored) throw new Error("The kept draft does not match its PDF");
+      if (restored) {
+        await restoreOwnFonts(
+          bytes,
+          restored.pages.flatMap((page) =>
+            page.edits.flatMap((edit) => (edit.type === "text" ? [{ pageIndex: page.pageIndex, family: edit.fontFamily }] : [])),
+          ),
+        );
+      }
       const newDocument: DocumentState = {
         id: restore?.documentId ?? crypto.randomUUID(),
         sourceName: file.name,
@@ -962,7 +998,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
             ...maskRect,
             color: maskColor,
             kind: "replace",
-            previewUri: await previewFor(pageState, maskRect),
+            previewUri: (await previewFor(pageState, maskRect)).previewUri,
           });
           const textEdit = addTextEdit(pageIndex, {
             xPt: geo.text.xPt,
@@ -1102,7 +1138,8 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     } catch (error) {
       console.warn("sampleAverageColor failed, falling back to white", error);
     }
-    const previewUri = await previewFor(page, maskRect);
+    const { previewUri, mainFont } = await previewFor(page, maskRect);
+    const styled = consumedOcrLine ? await withOwnFont(page, text, consumedOcrLine, mainFont) : text;
 
     const currentDocument = useEditStore.getState().document;
     const currentPage = currentDocument?.pages[targetPageIndex];
@@ -1134,15 +1171,15 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
 
     const textEdit = addTextEdit(targetPageIndex, {
       xPt: text.xPt,
-      yPt: text.yPt,
+      yPt: styled.yPt,
       fontSizePt: text.fontSizePt,
       text: text.prefill,
       color: text.color ?? "#111111",
-      fontFamily: text.fontFamily ?? "NotoSansDevanagari",
+      fontFamily: styled.fontFamily ?? "NotoSansDevanagari",
       ...(text.fontWeight ? { fontWeight: text.fontWeight } : {}),
       ...(text.fontStyle ? { fontStyle: text.fontStyle } : {}),
       ...(text.strokeEm ? { strokeEm: text.strokeEm } : {}),
-      ...(text.scaleX ? { scaleX: text.scaleX } : {}),
+      ...(styled.scaleX ? { scaleX: styled.scaleX } : {}),
       ...(text.widthPt !== undefined ? { widthPt: text.widthPt } : {}),
       maskId: maskEdit.id,
       ...(consumedOcrLine
@@ -1193,7 +1230,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     updateMaskEdit(pageIndex, pairing.maskId, flowRect);
     // The old preview covers only the old area; stretched over the new one it would distort.
     const maskId = pairing.maskId;
-    void previewFor(pageState, flowRect).then((previewUri) => {
+    void previewFor(pageState, flowRect).then(({ previewUri }) => {
       const mask = useEditStore.getState().document?.pages[pageIndex]?.edits.find((e) => e.id === maskId);
       if (mask?.type !== "mask" || mask.yPt !== flowRect.yPt || mask.hPt !== flowRect.hPt) return;
       updateMaskEdit(pageIndex, maskId, { previewUri });
