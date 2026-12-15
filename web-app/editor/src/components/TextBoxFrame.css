@@ -1,0 +1,90 @@
+.text-box-frame {
+  pointer-events: none;
+  position: absolute;
+  z-index: 3;
+}
+
+.text-box-frame__edge {
+  cursor: move;
+  pointer-events: auto;
+  position: absolute;
+  touch-action: none;
+}
+
+.text-box-frame__edge--top,
+.text-box-frame__edge--bottom {
+  height: 8px;
+  left: 0;
+  right: 0;
+}
+
+.text-box-frame__edge--top {
+  top: -4px;
+}
+
+.text-box-frame__edge--bottom {
+  bottom: -4px;
+}
+
+.text-box-frame__edge--left,
+.text-box-frame__edge--right {
+  bottom: 0;
+  top: 0;
+  width: 8px;
+}
+
+.text-box-frame__edge--left {
+  left: -4px;
+}
+
+.text-box-frame__edge--right {
+  right: -4px;
+}
+
+.text-box-frame__handle {
+  background: var(--surface);
+  border: 1.5px solid var(--brand);
+  border-radius: 3px;
+  cursor: ew-resize;
+  height: 14px;
+  pointer-events: auto;
+  position: absolute;
+  top: 50%;
+  touch-action: none;
+  transform: translate(-50%, -50%);
+  width: 8px;
+}
+
+/* On the text's own edge, inside the frame padding, so a box against the page edge keeps them reachable. */
+.text-box-frame__handle--left {
+  left: 6px;
+}
+
+.text-box-frame__handle--right {
+  left: calc(100% - 6px);
+}
+
+/* Larger targets for touch. */
+.text-box-frame__handle::after {
+  content: '';
+  inset: -12px -10px;
+  position: absolute;
+}
+
+.text-box-frame__grip {
+  align-items: center;
+  background: var(--brand);
+  border-radius: 9999px;
+  color: #fff;
+  cursor: move;
+  display: flex;
+  height: 24px;
+  justify-content: center;
+  left: -34px;
+  pointer-events: auto;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  touch-action: none;
+  width: 24px;
+}

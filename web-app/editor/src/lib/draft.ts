@@ -1,7 +1,13 @@
 import type { DocumentState, Edit, OcrLine, PageState } from '@hindipdfeditor/pdf-engine/model';
 
 /** Link between a replacement edit and what it took over, kept so deleting it restores the line. */
-export type DraftPairing = { maskId?: string; ocrLine?: OcrLine; absorbed?: OcrLine[] };
+export type DraftPairing = {
+  maskId?: string;
+  ocrLine?: OcrLine;
+  absorbed?: OcrLine[];
+  /** Moved or resized by hand: it no longer takes in the next lines of its paragraph. */
+  placed?: boolean;
+};
 
 /** Unsaved work on one opened PDF, as kept in browser storage between visits. */
 export type Draft = {

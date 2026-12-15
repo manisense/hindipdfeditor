@@ -1,5 +1,5 @@
 import { AppButton } from './AppButton';
-import { Check, Trash2 } from 'lucide-react';
+import { Check, Copy, Trash2 } from 'lucide-react';
 import type { DevanagariFontFamily } from '@hindipdfeditor/pdf-engine/fontAsset';
 import { useTx } from '../lib/i18n';
 import './EditToolbar.css';
@@ -21,6 +21,7 @@ type Props = {
   onColorChange: (color: string) => void;
   onFontWeightChange: (fontWeight: 'normal' | 'bold') => void;
   onDelete: () => void;
+  onDuplicate: () => void;
   onDone: () => void;
   /** Whether English letters typed in the text are converted to Hindi. */
   romanTyping: boolean;
@@ -40,6 +41,7 @@ export function EditToolbar({
   onColorChange,
   onFontWeightChange,
   onDelete,
+  onDuplicate,
   onDone,
   romanTyping,
   onRomanTypingChange,
@@ -54,10 +56,6 @@ export function EditToolbar({
         if ((event.target as HTMLElement).closest('button')) event.preventDefault();
       }}
     >
-      <div className="edit-toolbar__heading">
-        <strong>{tx('Text style', 'टेक्स्ट स्टाइल')}</strong>
-        <span>{tx('Changes apply to the selected text', 'बदलाव चुने हुए टेक्स्ट पर लागू होंगे')}</span>
-      </div>
       <div className="edit-toolbar__row">
         <div className="edit-toolbar__group" aria-label={tx('Typeface', 'फॉन्ट')}>
           <button
@@ -123,13 +121,24 @@ export function EditToolbar({
         </div>
       </div>
       <div className="edit-toolbar__actions">
-        <AppButton
+        <button
+          type="button"
+          className="edit-toolbar__icon"
+          aria-label={tx('Duplicate', 'कॉपी बनाएं')}
+          title={tx('Duplicate', 'कॉपी बनाएं')}
+          onClick={onDuplicate}
+        >
+          <Copy size={16} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="edit-toolbar__icon edit-toolbar__icon--danger"
+          aria-label={tx('Delete', 'हटाएं')}
           title={tx('Delete', 'हटाएं')}
-          icon={<Trash2 size={15} aria-hidden="true" />}
-          small
-          variant="danger"
           onClick={onDelete}
-        />
+        >
+          <Trash2 size={16} aria-hidden="true" />
+        </button>
         <AppButton
           title={tx('Done', 'हो गया')}
           icon={<Check size={15} aria-hidden="true" />}
