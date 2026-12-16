@@ -104,8 +104,15 @@ function insideAnyTable(line: OcrLine, tables: readonly DetectedTable[] | undefi
   return tables.some((t) => cx >= t.xPt && cx <= t.xPt + t.wPt && cy >= t.yPt && cy <= t.yPt + t.hPt);
 }
 
+/**
+ * Page-number lines ("Page 3 of 9", "- 3 -", "पृष्ठ ३ / ५"), digit-normalised. They are running
+ * lines wherever they sit in the band: forms often set one page's footer higher than the next.
+ */
+const PAGE_NUMBER_KEY = /^(?:(?:page|pg\.?|पृष्ठ|पेज)\s*)?#(?:\s*(?:of|\/|का|में से)\s*#)?$|^-\s*#\s*-$/u;
+
 function samePlace(a: Candidate, cluster: Cluster): boolean {
-  if (Math.abs(a.yRatio - cluster.yRatio) > Y_TOLERANCE_RATIO) return false;
+  const yTolerance = PAGE_NUMBER_KEY.test(a.key) ? EDGE_BAND_RATIO : Y_TOLERANCE_RATIO;
+  if (Math.abs(a.yRatio - cluster.yRatio) > yTolerance) return false;
   return (
     Math.abs(a.xRatio - cluster.xRatio) <= X_TOLERANCE_RATIO ||
     Math.abs(a.rightRatio - cluster.rightRatio) <= X_TOLERANCE_RATIO ||
