@@ -527,9 +527,9 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
   );
 
   const blankCells = useBlankTableCells(page?.pageIndex);
-  /** Blank table cells nothing has been typed into, offered as fields to type into. */
+  /** Blank table cells nothing has been typed or placed into, offered as fields to type into. */
   const emptyCells = page
-    ? untypedCells(blankCells, page.edits.filter((e): e is TextEdit => e.type === "text"))
+    ? untypedCells(blankCells, page.edits.filter((e) => e.type === "text" || e.type === "image"))
     : [];
 
   const focusedEdit =

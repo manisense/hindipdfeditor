@@ -98,10 +98,11 @@ export function cellTextPlacement(cell: PtBox): { xPt: number; yPt: number; font
 }
 
 /**
- * Cells nothing has been typed into yet: no text box starts inside them.
+ * Cells nothing has been typed or placed into yet: no text box or picture (a signature) starts
+ * inside them.
  *
  * @param cells Cells, in pt.
- * @param edits The page's text edits; origins in pt.
+ * @param edits The page's text and image edits; origins in pt.
  */
 export function untypedCells(cells: readonly PtBox[], edits: readonly { xPt: number; yPt: number }[]): PtBox[] {
   return cells.filter((cell) => !edits.some((edit) => cellAt([cell], edit.xPt, edit.yPt)));
