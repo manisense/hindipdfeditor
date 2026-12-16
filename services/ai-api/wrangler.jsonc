@@ -6,6 +6,7 @@
   "workers_dev": true,
   "vars": {
     "GEMINI_MODEL": "gemini-3.5-flash",
+    "WORKERS_AI_MODEL": "@cf/meta/llama-4-scout-17b-16e-instruct",
     "ALLOWED_ORIGINS": "https://hindipdfeditor.com,https://www.hindipdfeditor.com",
     "TURNSTILE_HOSTNAMES": "hindipdfeditor.com,www.hindipdfeditor.com",
     "TURNSTILE_EXPECTED_ACTION": "ai-session",
@@ -19,6 +20,7 @@
       "TURNSTILE_SECRET_KEY",
     ],
   },
+  "ai": { "binding": "AI" },
   "d1_databases": [
     {
       "binding": "AI_DB",
