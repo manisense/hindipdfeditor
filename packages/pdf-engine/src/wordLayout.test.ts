@@ -165,6 +165,8 @@ describe('pageBlocks', () => {
       [table],
     );
     expect(blocks.map((b) => b.kind)).toEqual(['paragraph', 'table', 'paragraph']);
+    // The gap above the table is kept as space after the paragraph before it.
+    expect(blocks[0].kind === 'paragraph' && blocks[0].paragraph.spaceAfterPt).toBe(88);
     const grid = blocks[1].kind === 'table' ? blocks[1].table : null;
     expect(grid?.columnWidthsPt).toEqual([150, 150]);
     expect(grid?.rows.map((row) => row.cells.map((c) => [c.col, c.rowSpan, c.paragraphs.map((p) => p.text).join('|')]))).toEqual([
@@ -268,5 +270,28 @@ describe('pageBlocks', () => {
     ]);
     expect(blocks[1].kind === 'paragraph' && blocks[1].paragraph).toMatchObject({ text: 'Dear Sir,', spaceBeforePt: 29 });
   });
-});
 
+  it('shades table cells the PDF fills, and turns a coloured band with text into a shaded box', () => {
+    const blocks = pageBlocks(
+      [
+        line('(Information for E-payment, PF details and declaration)', 71, 135, 470, 11, true),
+        line('अनारक्षित', 205, 204, 60),
+      ],
+      595,
+      [{ ...table, ruled: true }],
+      [],
+      [
+        { xPt: 48, yPt: 130, wPt: 519, hPt: 28, color: 'b8cce3' },
+        // Green over the right column's lower cell only.
+        { xPt: 200, yPt: 219, wPt: 150, hPt: 21, color: 'ccffcc' },
+      ],
+    );
+    expect(blocks.map((b) => b.kind)).toEqual(['table', 'table']);
+    const band = blocks[0].kind === 'table' ? blocks[0].table : null;
+    expect(band).toMatchObject({ borders: false, xPt: 48, columnWidthsPt: [519] });
+    expect(band?.rows[0]).toMatchObject({ heightPt: 28, cells: [{ shading: 'b8cce3' }] });
+    expect(band?.rows[0].cells[0].paragraphs[0]).toMatchObject({ align: 'center' });
+    const grid = blocks[1].kind === 'table' ? blocks[1].table : null;
+    expect(grid?.rows.flatMap((row) => row.cells.map((cell) => cell.shading))).toEqual([undefined, undefined, 'ccffcc']);
+  });
+});

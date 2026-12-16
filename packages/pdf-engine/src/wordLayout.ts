@@ -1,3 +1,4 @@
+import type { ColorBox } from './pdfRulings';
 import type { DetectedTable } from './tableDetect';
 import { layoutItems as itemsOf, xyCutTree, type LayoutBox, type LayoutNode } from './xyCut';
 import type { OcrLine } from './model';
@@ -14,6 +15,8 @@ export type WordParagraph = {
   align: 'left' | 'center' | 'right' | 'both';
   /** Space above the paragraph, in PDF points. */
   spaceBeforePt: number;
+  /** Space below the paragraph, in PDF points (before a table, which has no space above). */
+  spaceAfterPt?: number;
   /** Indent from the left margin, in PDF points. */
   indentPt: number;
   /** Left tab stops for the tabs in `text`, from the left margin, in PDF points. */
@@ -226,7 +229,15 @@ function joinRows(lines: readonly OcrLine[]): Row[] {
 export type WordPicture = { xPt: number; yPt: number; wPt: number; hPt: number; jpeg: Uint8Array };
 
 /** One cell of a Word table: where it starts, what it spans, its paragraphs and pictures. */
-export type WordTableCell = { col: number; colSpan: number; rowSpan: number; paragraphs: WordParagraph[]; pictures?: WordPicture[] };
+export type WordTableCell = {
+  col: number;
+  colSpan: number;
+  rowSpan: number;
+  paragraphs: WordParagraph[];
+  pictures?: WordPicture[];
+  /** Background colour as six lowercase hex digits, when the PDF fills the cell. */
+  shading?: string;
+};
 
 /** A table for the Word document; sizes in PDF points. */
 export type WordTable = {
@@ -263,14 +274,19 @@ type PageItem =
  * @param pageWidthPt Page width, in PDF points.
  * @param tables Tables on the page (see `detectTables`, `detectAlignedTables`), boxes in PDF points.
  * @param pictures Pictures cut from the page, boxes in PDF points.
+ * @param fills Coloured filled rectangles on the page, boxes in PDF points: a fill over a table
+ *   cell shades the cell, and a fill with text on it outside tables (a coloured band) becomes a
+ *   shaded borderless table of one cell.
  */
 export function pageBlocks(
   lines: readonly OcrLine[],
   pageWidthPt: number,
-  tables: readonly DetectedTable[],
+  detectedTables: readonly DetectedTable[],
   pictures: readonly WordPicture[] = [],
+  fills: readonly ColorBox[] = [],
 ): WordBlock[] {
   const textLines = lines.filter((line) => line.text.trim());
+  const tables = [...detectedTables, ...bandTables(fills, textLines, detectedTables, pageWidthPt)];
   const margin = Math.min(...textLines.map((line) => line.xPt), pageWidthPt * 0.1);
   // Right edge of the page's content: headings are centred on it, not on the page.
   const contentRight = Math.max(
@@ -306,6 +322,17 @@ export function pageBlocks(
   const blocks: WordBlock[] = [];
   /** Bottom of the last table, picture or column block placed, in pt: the space above what follows. */
   let lastBottom = -Infinity;
+  /** Bottom of the last paragraphs placed, in pt, while they are the last blocks. */
+  let paragraphsBottom = -Infinity;
+  /** Places a table, with the PDF's gap above it as space after the paragraph before it. */
+  const pushTable = (table: WordTable, topPt: number) => {
+    const previous = blocks[blocks.length - 1];
+    if (previous?.kind === 'paragraph' && Number.isFinite(paragraphsBottom)) {
+      previous.paragraph = { ...previous.paragraph, spaceAfterPt: Math.max(0, Math.round(topPt - paragraphsBottom)) };
+    }
+    blocks.push({ kind: 'table', table });
+    paragraphsBottom = -Infinity;
+  };
   /** One region read top to bottom: paragraphs between its tables and pictures. */
   const regionBlocks = (items: readonly PageItem[], columnar: boolean) => {
     const regionLines: OcrLine[] = [];
@@ -346,22 +373,25 @@ export function pageBlocks(
         blocks.push({ kind: 'paragraph', paragraph: { ...paragraph, spaceBeforePt } });
       });
       lastBottom = -Infinity;
+      paragraphsBottom = Math.max(...chunk.map((line) => line.yPt + line.hPt));
     };
 
     for (const anchor of anchors) {
       paragraphsBetween(anchor.yPt);
       if ('table' in anchor && anchor.table) {
         const table = anchor.table;
-        blocks.push({
-          kind: 'table',
-          table: wordTable(
+        pushTable(
+          wordTable(
             table,
             textLines.filter((line) => inTable.get(line) === table),
             pictures.filter((p) => pictureTable.get(p) === table),
+            fills,
           ),
-        });
+          table.yPt,
+        );
       } else if ('picture' in anchor && anchor.picture) {
         blocks.push({ kind: 'picture', picture: anchor.picture, indentPt: Math.max(0, Math.round(anchor.picture.xPt - colMargin)) });
+        paragraphsBottom = -Infinity;
       }
       top = Math.max(top, anchor.bottomPt);
       lastBottom = anchor.bottomPt;
@@ -390,7 +420,7 @@ export function pageBlocks(
       visit(xyCutTree(trailing, pageWidthPt), inColumn);
       return;
     }
-    blocks.push({ kind: 'table', table: columnsTable(columns, margin, contentRight) });
+    pushTable(columnsTable(columns, margin, contentRight), Math.min(...columns.flat().map((box) => box.yPt)));
     lastBottom = Math.max(...columns.flat().map(bottomOf));
   };
   visit(tree, false);
@@ -475,7 +505,68 @@ function columnsTable(columns: readonly (readonly PageItem[])[], marginPt: numbe
   };
 }
 
-function wordTable(table: DetectedTable, lines: readonly OcrLine[], pictures: readonly WordPicture[] = []): WordTable {
+/** A fill shades a cell when it covers this share of the cell. */
+const SHADING_COVERAGE = 0.6;
+/** Fills covering this share of the page or more are page backgrounds, not bands. */
+const BACKGROUND_SHARE = 0.5;
+
+/** Area of the overlap of two boxes, in pt². */
+function overlapArea(a: { xPt: number; yPt: number; wPt: number; hPt: number }, b: { xPt: number; yPt: number; wPt: number; hPt: number }): number {
+  const w = Math.min(a.xPt + a.wPt, b.xPt + b.wPt) - Math.max(a.xPt, b.xPt);
+  const h = Math.min(a.yPt + a.hPt, b.yPt + b.hPt) - Math.max(a.yPt, b.yPt);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+/**
+ * Coloured bands with text on them, outside tables, as one-cell borderless tables (each is shaded
+ * by its own fill, see `wordTable`), so the band keeps its colour, size and place.
+ *
+ * @param pageWidthPt Page width, in PDF points (bands are judged against the page's area).
+ */
+function bandTables(fills: readonly ColorBox[], lines: readonly OcrLine[], tables: readonly DetectedTable[], pageWidthPt: number): DetectedTable[] {
+  const pageArea = pageWidthPt * Math.max(pageWidthPt, ...lines.map((line) => line.yPt + line.hPt));
+  const bands: DetectedTable[] = [];
+  for (const fill of fills) {
+    if (fill.wPt * fill.hPt >= pageArea * BACKGROUND_SHARE) continue;
+    if (tables.some((table) => overlapArea(table, fill) > 0)) continue;
+    if (bands.some((band) => overlapArea(band, fill) > 0)) continue;
+    const holdsText = lines.some((line) => {
+      const { x, y } = centreOf(line);
+      return x >= fill.xPt && x <= fill.xPt + fill.wPt && y >= fill.yPt && y <= fill.yPt + fill.hPt;
+    });
+    if (!holdsText) continue;
+    const { xPt, yPt, wPt, hPt } = fill;
+    bands.push({
+      xPt,
+      yPt,
+      wPt,
+      hPt,
+      columns: [xPt, xPt + wPt],
+      rows: [yPt, yPt + hPt],
+      cells: [{ row: 0, col: 0, rowSpan: 1, colSpan: 1, xPt, yPt, wPt, hPt }],
+      ruled: false,
+    });
+  }
+  return bands;
+}
+
+/** Colour of the fill covering most of a cell, when it covers enough of it. */
+function shadingOf(cell: { xPt: number; yPt: number; wPt: number; hPt: number }, fills: readonly ColorBox[]): string | undefined {
+  const area = cell.wPt * cell.hPt;
+  let best: { color: string; share: number } | undefined;
+  for (const fill of fills) {
+    const share = overlapArea(cell, fill) / Math.max(1, area);
+    if (share >= SHADING_COVERAGE && (!best || share > best.share)) best = { color: fill.color, share };
+  }
+  return best?.color;
+}
+
+function wordTable(
+  table: DetectedTable,
+  lines: readonly OcrLine[],
+  pictures: readonly WordPicture[] = [],
+  fills: readonly ColorBox[] = [],
+): WordTable {
   const rows = table.rows.slice(0, -1).map((y, r) => ({ heightPt: table.rows[r + 1] - y, cells: [] as WordTableCell[] }));
   for (const cell of table.cells) {
     const own = lines
@@ -491,12 +582,14 @@ function wordTable(table: DetectedTable, lines: readonly OcrLine[], pictures: re
       const y = p.yPt + p.hPt / 2;
       return x >= cell.xPt && x < cell.xPt + cell.wPt && y >= cell.yPt && y < cell.yPt + cell.hPt;
     });
+    const shading = shadingOf(cell, fills);
     rows[cell.row].cells.push({
       col: cell.col,
       colSpan: cell.colSpan,
       rowSpan: cell.rowSpan,
       paragraphs,
       ...(cellPictures.length > 0 ? { pictures: cellPictures } : {}),
+      ...(shading ? { shading } : {}),
     });
   }
   return {

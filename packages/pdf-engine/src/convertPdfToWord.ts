@@ -11,7 +11,7 @@ import { detectLegacyFonts, isConvertibleLegacyFont } from './legacyFontDetector
 import { detectTextLines, ocrPoolSize, readAreas } from './ocr';
 import { mayShowText, type PtBox } from './pdfImageRects';
 import { getPageCount, getPageSize, renderPage, renderPageCanvas, setPdfBytes } from './pdfToImages';
-import type { Ruling } from './pdfRulings';
+import type { ColorBox, Ruling } from './pdfRulings';
 import { rulingsFromImage } from './rasterRulings';
 import {
   filterScanPictures,
@@ -105,6 +105,8 @@ export async function convertPdfToWord(
     lines: OcrLine[];
     tables: DetectedTable[];
     pictures: WordPicture[];
+    /** Coloured filled rectangles (cell shading, bands), in pt. */
+    fills: ColorBox[];
   };
 
   // Pages are read side by side, one per OCR worker, and kept in page order.
@@ -143,11 +145,12 @@ export async function convertPdfToWord(
       return { backgroundImageUri: image.uri, imagePxWidth: image.pxWidth, imagePxHeight: image.pxHeight };
     };
     const rulings: Ruling[] = [];
+    const fills: ColorBox[] = [];
     const pictureBoxes: PtBox[] = [];
     const allow = allowPageOcr(pageIndex);
     // Text in a legacy font that cannot be converted must not be used; without OCR the page is unread.
     if (unconvertible && !allow()) {
-      return { widthPt: page.widthPt, heightPt: page.heightPt, lines: [], tables: [], pictures: [] };
+      return { widthPt: page.widthPt, heightPt: page.heightPt, lines: [], tables: [], pictures: [], fills: [] };
     }
     const forceOcr = unconvertible || (options.ocr === 'all' && allow());
     const lines = await detectTextLines(page, {
@@ -159,6 +162,7 @@ export async function convertPdfToWord(
       render,
       readTextImages: true,
       rulings,
+      fills,
       pictures: pictureBoxes,
     });
     // Without OCR, Hindi the PDF does not map to Unicode is missing letters: list the page.
@@ -198,6 +202,7 @@ export async function convertPdfToWord(
       lines: pageLines,
       tables,
       pictures: rotation ? [] : pictures,
+      fills: rotation ? [] : fills,
     };
   };
   const lanes = Math.max(1, Math.min(total, ocrPoolSize()));
@@ -217,7 +222,7 @@ export async function convertPdfToWord(
             const provisional: WordPage = {
               widthPt: raw.widthPt,
               heightPt: raw.heightPt,
-              blocks: pageBlocks(raw.lines, raw.widthPt, raw.tables, raw.pictures),
+              blocks: pageBlocks(raw.lines, raw.widthPt, raw.tables, raw.pictures, raw.fills),
             };
             pages[slot] = provisional;
             await options.resume.save(slot, { page: provisional, unread: unread.has(chosen[slot]) });
@@ -240,7 +245,7 @@ export async function convertPdfToWord(
       pages[i] = {
         widthPt: raw.widthPt,
         heightPt: raw.heightPt,
-        blocks: pageBlocks(bodyLines, raw.widthPt, raw.tables, raw.pictures),
+        blocks: pageBlocks(bodyLines, raw.widthPt, raw.tables, raw.pictures, raw.fills),
       };
     }
     if (running.header.length > 0 || running.footer.length > 0) {
@@ -253,7 +258,7 @@ export async function convertPdfToWord(
         pages[i] = {
           widthPt: raw.widthPt,
           heightPt: raw.heightPt,
-          blocks: pageBlocks(raw.lines, raw.widthPt, raw.tables, raw.pictures),
+          blocks: pageBlocks(raw.lines, raw.widthPt, raw.tables, raw.pictures, raw.fills),
         };
       }
     }

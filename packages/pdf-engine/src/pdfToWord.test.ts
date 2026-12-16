@@ -107,6 +107,28 @@ describe('buildWordDocument', () => {
     expect(xml).toMatch(/<w:tblBorders>[\s\S]*?<w:insideV w:val="single"/);
   });
 
+  it('shades the cells the PDF fills', async () => {
+    const blob = await buildWordDocument([
+      {
+        widthPt: 595,
+        heightPt: 842,
+        blocks: [
+          {
+            kind: 'table',
+            table: {
+              xPt: 48,
+              borders: false,
+              columnWidthsPt: [519],
+              rows: [{ heightPt: 28, cells: [{ col: 0, colSpan: 1, rowSpan: 1, paragraphs: [], shading: 'b8cce3' }] }],
+            },
+          },
+        ],
+      },
+    ]);
+    const xml = strFromU8(unzipSync(new Uint8Array(await blob.arrayBuffer()))['word/document.xml']);
+    expect(xml).toMatch(/<w:shd [^>]*w:fill="B8CCE3"/);
+  });
+
   it('writes a table aligned by space without borders', async () => {
     const cell = (text: string) => ({ text, fontSizePt: 10, bold: false, italic: false, align: 'left' as const, spaceBeforePt: 0, indentPt: 0 });
     const blob = await buildWordDocument([

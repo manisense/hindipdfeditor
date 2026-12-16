@@ -9,6 +9,7 @@ import {
   PageNumber,
   PageOrientation,
   Paragraph,
+  ShadingType,
   Tab,
   Table,
   TableBorders,
@@ -67,7 +68,7 @@ function wordParagraph(paragraph: WordParagraph): Paragraph {
   const pieces = paragraph.text.split('\t');
   return new Paragraph({
     alignment: ALIGNMENTS[paragraph.align],
-    spacing: { before: paragraph.spaceBeforePt * TWIPS_PER_PT, after: 0 },
+    spacing: { before: paragraph.spaceBeforePt * TWIPS_PER_PT, after: (paragraph.spaceAfterPt ?? 0) * TWIPS_PER_PT },
     indent: paragraph.indentPt > 0 ? { left: paragraph.indentPt * TWIPS_PER_PT } : undefined,
     ...(paragraph.tabStopsPt
       ? { tabStops: paragraph.tabStopsPt.map((pt) => ({ type: TabStopType.LEFT, position: Math.round(pt * TWIPS_PER_PT) })) }
@@ -132,6 +133,7 @@ function wordTable(table: WordTable): Table {
                 rowSpan: cell.rowSpan > 1 ? cell.rowSpan : undefined,
                 width: { size: twips(table.columnWidthsPt.slice(cell.col, cell.col + cell.colSpan).reduce((sum, w) => sum + w, 0)), type: WidthType.DXA },
                 margins: { top: twips(1), bottom: twips(1), left: twips(CELL_PADDING_PT), right: twips(CELL_PADDING_PT) },
+                ...(cell.shading ? { shading: { type: ShadingType.CLEAR, color: 'auto', fill: cell.shading.toUpperCase() } } : {}),
                 children:
                   cell.paragraphs.length > 0 || cell.pictures?.length
                     ? [

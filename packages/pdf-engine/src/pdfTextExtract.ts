@@ -17,7 +17,7 @@ import {
   isPureScanImageLayout,
 } from './invisibleOcrLayer';
 import { pageContents } from './pdfPageContents';
-import { rulingsFromOperators, type Ruling } from './pdfRulings';
+import { fillsFromOperators, rulingsFromOperators, type ColorBox, type Ruling } from './pdfRulings';
 import { fillPerItem, strokeEmPerItem, strokeRunsFromOperators } from './textStroke';
 import type { FontHint, OcrLine } from './model';
 
@@ -183,6 +183,8 @@ export async function extractEmbeddedTextLines(
     readTextImages?: (rows: PtBox[]) => Promise<(string | null)[]>;
     /** Filled with the page's ruling segments (table borders), in editor space (pt, top-left origin). */
     rulings?: Ruling[];
+    /** Filled with the page's coloured filled rectangles (shading, bands), in editor space (pt). */
+    fills?: ColorBox[];
     /**
      * Filled with the rows of text drawn as images that the text layer does not cover (see
      * `textImageRows`), in editor space (pt), without reading them.
@@ -397,6 +399,12 @@ export async function extractEmbeddedTextLines(
         );
       }
       options.rulings?.push(...rulings);
+    }
+    if (options.fills) {
+      for (const fill of fillsFromOperators(operators.fnArray, operators.argsArray, OPS)) {
+        const [x1, y1, x2, y2] = viewport.convertToViewportRectangle([fill.x1, fill.y1, fill.x2, fill.y2]);
+        options.fills.push({ xPt: Math.min(x1, x2), yPt: Math.min(y1, y2), wPt: Math.abs(x2 - x1), hPt: Math.abs(y2 - y1), color: fill.color });
+      }
     }
     const images =
       options.readTextImages || options.textImageRows || options.pictures
