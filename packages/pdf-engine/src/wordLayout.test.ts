@@ -294,6 +294,40 @@ describe('pageBlocks', () => {
     expect(grid?.rows[0].cells[0].paragraphs[0].indentPt).toBe(5);
   });
 
+  it('keeps text set beside a table on a scan: left of it before the table, right of it after', () => {
+    const ocr = (text: string, xPt: number, yPt: number, wPt: number): OcrLine => ({
+      ...line(text, xPt, yPt, wPt), source: 'ocr', fontSizePt: 12,
+    });
+    const blocks = pageBlocks(
+      [
+        ocr('Heading above', 50, 100, 200),
+        ocr('Above, right', 400, 150, 60),
+        ocr('अनारक्षित', 205, 204, 60),
+        ocr('Note to the right', 400, 214, 120),
+        ocr('Text below', 50, 300, 200),
+      ],
+      595,
+      [{ ...table, xPt: 150, columns: [150, 200, 350], cells: table.cells.map((c) => (c.col === 0 ? { ...c, xPt: 150, wPt: 50 } : c)) }],
+    );
+    const texts = blocks.map((b) => (b.kind === 'paragraph' ? b.paragraph.text : b.kind));
+    expect(texts).toEqual(['Heading above', 'Above, right', 'table', 'Note to the right', 'Text below']);
+  });
+
+  it('keeps text set left of a table before it, and beside a picture', () => {
+    const ocr = (text: string, xPt: number, yPt: number, wPt: number): OcrLine => ({
+      ...line(text, xPt, yPt, wPt), source: 'ocr', fontSizePt: 12,
+    });
+    const picture = { xPt: 50, yPt: 300, wPt: 80, hPt: 80, jpeg: new Uint8Array() };
+    const blocks = pageBlocks(
+      [ocr('Side label', 10, 210, 30), ocr('अनारक्षित', 205, 204, 60), ocr('₹ 500 fee', 200, 330, 100)],
+      595,
+      [table],
+      [picture],
+    );
+    const texts = blocks.map((b) => (b.kind === 'paragraph' ? b.paragraph.text : b.kind));
+    expect(texts).toEqual(['Side label', 'table', 'picture', '₹ 500 fee']);
+  });
+
   it('is plain paragraphs when the page has no tables', () => {
     const blocks = pageBlocks([line('One', 50, 100, 100), line('Two', 50, 200, 100)], 595, []);
     expect(blocks.map((b) => b.kind)).toEqual(['paragraph', 'paragraph']);
