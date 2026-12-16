@@ -3,6 +3,9 @@ import type { DetectedTable } from './tableDetect';
 import { layoutItems as itemsOf, xyCutTree, type LayoutBox, type LayoutNode } from './xyCut';
 import type { OcrLine } from './model';
 
+/** A piece of a paragraph in one look, for paragraphs that mix looks. */
+export type WordRun = { text: string; bold: boolean; italic: boolean; color?: string; superscript?: boolean };
+
 /** A paragraph for the Word document, with its look taken from the PDF lines it came from. */
 export type WordParagraph = {
   /** Text; a tab (`\t`) separates pieces of a row that sit apart, at `tabStopsPt`. */
@@ -34,6 +37,11 @@ export type WordParagraph = {
   family?: string;
   /** Whether the original font is a serif one (picks the Word font when the family is unknown). */
   serif?: boolean;
+  /**
+   * The text in pieces of one look, when it mixes looks (a bold label, then plain text; a
+   * superscript); their texts joined are `text`. Weight, slant and colour then come from the runs.
+   */
+  runs?: WordRun[];
 };
 
 /** Font size as a share of an OCR line's box height (boxes include ascenders and descenders). */
@@ -71,8 +79,34 @@ const JUSTIFIED_EDGE_PT = 1.5;
 
 const baseline = (line: OcrLine) => line.baselineYPt ?? line.yPt + line.hPt;
 
-/** A visual row: its line, and where tabs in its text start (pt, the lines' own coordinates). */
-type Row = { line: OcrLine; tabsAt: number[] };
+/** A visual row: its line, where tabs in its text start (pt, the lines' own coordinates), its runs. */
+type Row = { line: OcrLine; tabsAt: number[]; runs: WordRun[] };
+
+/** Runs that look alike: same weight, slant, colour and position. */
+const runKey = (run: WordRun) => `${run.bold}|${run.italic}|${run.color ?? ''}|${Boolean(run.superscript)}`;
+
+/** A detected line's runs: its pieces by look when they still spell its text, else one run. */
+function runsOfLine(line: OcrLine): WordRun[] {
+  const text = line.text.trim();
+  const look = (font: OcrLine['font']) => ({
+    bold: Boolean(font?.bold),
+    italic: Boolean(font?.italic),
+    ...(font?.color ? { color: font.color } : {}),
+  });
+  if (line.spans && line.spans.map((span) => span.text).join('') === text) {
+    return line.spans.map((span) => ({ text: span.text, ...look(span.font), ...(span.superscript ? { superscript: true } : {}) }));
+  }
+  return [{ text, ...look(line.font) }];
+}
+
+/** Appends runs to runs, merging a run into the one before it when they look alike. */
+function appendRuns(runs: WordRun[], more: readonly WordRun[]): void {
+  for (const run of more) {
+    const last = runs[runs.length - 1];
+    if (last && runKey(last) === runKey(run)) last.text += run.text;
+    else runs.push({ ...run });
+  }
+}
 
 /** Width of a line's first word, in pt, estimated from its average character width. */
 function firstWordWidthPt(line: OcrLine): number {
@@ -172,7 +206,7 @@ export function paragraphsFromLines(
     const hanging = firstTabsOf.get(paragraph)?.[0];
     return Math.abs(line.xPt - above.xPt) < line.hPt || (hanging !== undefined && Math.abs(line.xPt - hanging) < line.hPt / 2);
   };
-  rows.forEach(({ line, tabsAt }, i) => {
+  rows.forEach(({ line, tabsAt, runs }, i) => {
     const align = aligns[i];
     const previous = out[out.length - 1];
     const previousLines = previous ? linesOf.get(previous) : undefined;
@@ -183,6 +217,15 @@ export function paragraphsFromLines(
         ? above.wPt + firstWordWidthPt(line) + above.hPt > width
         : wrapRight - (above.xPt + above.wPt) <= firstWordWidthPt(line) + 1.5 * above.hPt) &&
       !(ENDS_CLAUSE.test(above.text.trim()) && STARTS_CAPITAL.test(line.text.trim()));
+    // Lines continue a paragraph in the look it ended in (a bold label's text runs on plainly).
+    const previousRuns = previous?.runs ?? (previous ? [{ text: previous.text, bold: previous.bold, italic: previous.italic, ...(previous.color ? { color: previous.color } : {}) }] : []);
+    const lastRun = previousRuns[previousRuns.length - 1];
+    const sameEdgeLook =
+      above !== undefined &&
+      lastRun !== undefined &&
+      Math.abs(look(above).fontSizePt - look(line).fontSizePt) <= 1 &&
+      look(above).underline === look(line).underline &&
+      runKey({ ...lastRun, superscript: false }) === runKey({ ...runs[0], superscript: false });
     const joins =
       !options.keepLines &&
       previous !== undefined &&
@@ -191,10 +234,14 @@ export function paragraphsFromLines(
       align !== 'right' &&
       (align === 'center' ? previous.align === 'center' : previous.align === 'left' && continuesAt(previous, above, line)) &&
       follows(above, line) &&
-      sameLook(above, line) &&
+      sameEdgeLook &&
       wrapped;
     if (joins) {
       previous.text = `${previous.text} ${line.text.trim()}`;
+      const joined = previousRuns.map((run) => ({ ...run }));
+      joined[joined.length - 1].text += ' ';
+      appendRuns(joined, runs);
+      previous.runs = joined;
       previousLines?.push(line);
       return;
     }
@@ -214,6 +261,7 @@ export function paragraphsFromLines(
       ...(underline ? { underline } : {}),
       ...(family ? { family } : {}),
       serif: Boolean(line.font?.serif),
+      runs: runs.map((run) => ({ ...run })),
     };
     out.push(paragraph);
     linesOf.set(paragraph, [line]);
@@ -228,6 +276,12 @@ export function paragraphsFromLines(
     if (Math.abs(restX - first.xPt) < 2) continue;
     paragraph.indentPt = Math.max(0, Math.round(restX - margin));
     paragraph.firstLineIndentPt = Math.round(first.xPt - restX);
+  }
+  // Runs are kept only where the look changes within a paragraph.
+  for (const paragraph of out) {
+    const runs = paragraph.runs ?? [];
+    const plain = runs.every((run) => !run.superscript && run.bold === paragraph.bold && run.italic === paragraph.italic && run.color === paragraph.color);
+    if (plain) delete paragraph.runs;
   }
   // Justified: two or more full lines that end at one edge.
   for (const paragraph of out) {
@@ -260,21 +314,26 @@ function joinRows(lines: readonly OcrLine[]): Row[] {
       (other, k) => k !== rowIndex && Math.abs(k - rowIndex) <= ALIGNED_ROWS && other.some((piece) => Math.abs(piece.xPt - x) <= ALIGNED_PT),
     );
   return ordered.map((row, rowIndex) => {
-    if (row.length === 1) return { line: row[0], tabsAt: [] };
+    if (row.length === 1) return { line: row[0], tabsAt: [], runs: runsOfLine(row[0]) };
     const widest = row.reduce((a, b) => (b.wPt > a.wPt ? b : a));
     const right = Math.max(...row.map((l) => l.xPt + l.wPt));
     const tabsAt: number[] = [];
+    const runs = runsOfLine(row[0]);
     let text = row[0].text.trim();
     for (let i = 1; i < row.length; i++) {
       const [before, piece] = [row[i - 1], row[i]];
       const gap = (piece.xPt - (before.xPt + before.wPt)) / Math.max(before.hPt, piece.hPt);
       const apart = piece.source !== 'ocr' && (gap >= TAB_GAP || (gap >= ALIGNED_TAB_GAP && aligned(rowIndex, piece.xPt)));
       if (apart) tabsAt.push(piece.xPt);
-      text += `${apart ? '\t' : ' '}${piece.text.trim()}`;
+      const separator = apart ? '\t' : ' ';
+      text += `${separator}${piece.text.trim()}`;
+      runs[runs.length - 1].text += separator;
+      appendRuns(runs, runsOfLine(piece));
     }
     return {
-      line: { ...widest, text, xPt: row[0].xPt, wPt: right - row[0].xPt, hPt: Math.max(...row.map((l) => l.hPt)) },
+      line: { ...widest, text, spans: undefined, xPt: row[0].xPt, wPt: right - row[0].xPt, hPt: Math.max(...row.map((l) => l.hPt)) },
       tabsAt,
+      runs,
     };
   });
 }

@@ -147,6 +147,37 @@ describe('paragraphsFromLines keeps the shape of forms and headings', () => {
     expect(paragraphs.map((p) => p.align)).toEqual(['left']);
   });
 
+  it('keeps a line’s bold and plain pieces and its superscripts as runs, and continues in the last look', () => {
+    const bold = { serif: true, bold: true, italic: false };
+    const plain = { serif: true, bold: false, italic: false };
+    const paragraphs = page([
+      {
+        ...line('of quarter of the financial year in which the bids are opened(B) as on 1st date of the Quarter in', 72, 314, 480, 11),
+        font: bold,
+        spans: [
+          { text: 'of quarter of the financial year in which the bids are opened(B) ', font: bold },
+          { text: 'as on 1', font: plain },
+          { text: 'st', font: plain, superscript: true },
+          { text: ' date of the Quarter in', font: plain },
+        ],
+      },
+      { ...line('which First Envelope Bids are to be opened.', 72, 328, 220, 11), font: plain },
+    ]);
+    expect(paragraphs).toHaveLength(1);
+    expect(paragraphs[0].runs?.map((run) => [run.text, run.bold, Boolean(run.superscript)])).toEqual([
+      ['of quarter of the financial year in which the bids are opened(B) ', true, false],
+      ['as on 1', false, false],
+      ['st', false, true],
+      [' date of the Quarter in which First Envelope Bids are to be opened.', false, false],
+    ]);
+  });
+
+  it('ignores pieces by look that no longer spell the line’s text', () => {
+    const [paragraph] = page([{ ...line('Changed text', 48, 100, 100, 11), spans: [{ text: 'Old ', font: { serif: false, bold: true, italic: false } }, { text: 'text' }] }]);
+    expect(paragraph.runs).toBeUndefined();
+    expect(paragraph.text).toBe('Changed text');
+  });
+
   it('joins the spread-out words of a justified line with spaces, not tabs', () => {
     const [cell] = paragraphsFromLines(
       [line('Small', 2, 24, 30, 11), line('&', 42, 24, 8, 11), line('Medium', 60, 24, 40, 11), line('Act 2006, if', 110, 24, 176, 11)],

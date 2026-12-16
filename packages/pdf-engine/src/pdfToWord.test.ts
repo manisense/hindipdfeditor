@@ -77,6 +77,38 @@ describe('buildWordDocument', () => {
     expect(xml).toMatch(/<w:t xml:space="preserve">Name<\/w:t><w:tab\/><w:t xml:space="preserve">:<\/w:t>/);
   });
 
+  it('writes a paragraph that mixes looks as runs, with superscripts', async () => {
+    const blob = await buildWordDocument([
+      {
+        widthPt: 595,
+        heightPt: 842,
+        blocks: [
+          {
+            kind: 'paragraph',
+            paragraph: {
+              text: 'opened(B) as on 1st date',
+              fontSizePt: 11,
+              bold: true,
+              italic: false,
+              align: 'left',
+              spaceBeforePt: 0,
+              indentPt: 0,
+              runs: [
+                { text: 'opened(B) ', bold: true, italic: false },
+                { text: 'as on 1', bold: false, italic: false },
+                { text: 'st', bold: false, italic: false, superscript: true },
+                { text: ' date', bold: false, italic: false },
+              ],
+            },
+          },
+        ],
+      },
+    ]);
+    const xml = strFromU8(unzipSync(new Uint8Array(await blob.arrayBuffer()))['word/document.xml']);
+    expect(xml.match(/<w:r>/g)).toHaveLength(4);
+    expect(xml).toMatch(/<w:vertAlign w:val="superscript"\/>.*?<w:t xml:space="preserve">st<\/w:t>/);
+  });
+
   it('writes a ruled table with column widths and merged cells', async () => {
     const cell = (text: string) => ({ text, fontSizePt: 10, bold: false, italic: false, align: 'left' as const, spaceBeforePt: 0, indentPt: 0 });
     const blob = await buildWordDocument([

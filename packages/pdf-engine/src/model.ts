@@ -103,7 +103,15 @@ export type OcrLine = {
   repaired?: true;
   /** Clockwise degrees applied to the page image to read a sideways scan upright. */
   rotation?: 90 | 270;
+  /**
+   * The line's pieces in reading order when they differ in look; their texts joined are `text`.
+   * Absent when the whole line has one look (then `font` is its look).
+   */
+  spans?: TextSpan[];
 };
+
+/** A piece of a line in one look, when a line mixes looks (a bold label, then plain text). */
+export type TextSpan = { text: string; font?: FontHint; superscript?: boolean };
 
 export type FontHint = {
   serif: boolean;

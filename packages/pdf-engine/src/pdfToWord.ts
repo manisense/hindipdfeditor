@@ -80,7 +80,13 @@ function wordIndent(paragraph: WordParagraph): { left?: number; hanging?: number
 }
 
 function wordParagraph(paragraph: WordParagraph): Paragraph {
-  const pieces = paragraph.text.split('\t');
+  const base = {
+    size: paragraph.fontSizePt * 2,
+    sizeComplexScript: paragraph.fontSizePt * 2,
+    font: wordFonts(paragraph),
+    ...(paragraph.underline ? { underline: {} } : {}),
+  };
+  const runs = paragraph.runs ?? [{ text: paragraph.text, bold: paragraph.bold, italic: paragraph.italic, ...(paragraph.color ? { color: paragraph.color } : {}) }];
   return new Paragraph({
     alignment: ALIGNMENTS[paragraph.align],
     spacing: { before: paragraph.spaceBeforePt * TWIPS_PER_PT, after: (paragraph.spaceAfterPt ?? 0) * TWIPS_PER_PT },
@@ -88,20 +94,19 @@ function wordParagraph(paragraph: WordParagraph): Paragraph {
     ...(paragraph.tabStopsPt
       ? { tabStops: paragraph.tabStopsPt.map((pt) => ({ type: TabStopType.LEFT, position: Math.round(pt * TWIPS_PER_PT) })) }
       : {}),
-    children: [
-      new TextRun({
-        children: pieces.flatMap((piece, i) => (i === 0 ? [piece] : [new Tab(), piece])),
-        bold: paragraph.bold,
-        boldComplexScript: paragraph.bold,
-        italics: paragraph.italic,
-        italicsComplexScript: paragraph.italic,
-        size: paragraph.fontSizePt * 2,
-        sizeComplexScript: paragraph.fontSizePt * 2,
-        font: wordFonts(paragraph),
-        ...(paragraph.color ? { color: paragraph.color.toUpperCase() } : {}),
-        ...(paragraph.underline ? { underline: {} } : {}),
-      }),
-    ],
+    children: runs.map(
+      (run) =>
+        new TextRun({
+          ...base,
+          children: run.text.split('\t').flatMap((piece, i) => (i === 0 ? [piece] : [new Tab(), piece])),
+          bold: run.bold,
+          boldComplexScript: run.bold,
+          italics: run.italic,
+          italicsComplexScript: run.italic,
+          ...(run.color ? { color: run.color.toUpperCase() } : {}),
+          ...(run.superscript ? { superScript: true } : {}),
+        }),
+    ),
   });
 }
 

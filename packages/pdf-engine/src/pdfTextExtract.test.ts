@@ -32,6 +32,54 @@ function run(
 }
 
 describe('clusterRunsIntoLines', () => {
+  it('joins a small raised run to its word as a superscript, even when it sorts ahead of its line', () => {
+    const plain = { serif: true, bold: false, italic: false };
+    // From a tender: "as on 1st date", the st 8 pt tall and 2.4 pt higher than the 13 pt line.
+    const [first] = clusterRunsIntoLines([
+      run('as on 1', 489, 42.6, { yPt: 72.9, hPt: 12.9, baselineYPt: 83, trailingSpace: true, font: plain }),
+      run('st', 532.2, 6.1, { yPt: 74.3, hPt: 8.2, baselineYPt: 80.6, font: plain }),
+      run('date', 541, 23.2, { yPt: 72.9, hPt: 12.9, baselineYPt: 83, leadingSpace: true, font: plain }),
+    ]);
+    expect(first.text).toBe('as on 1st date');
+    expect(first.spans?.map((span) => [span.text, Boolean(span.superscript)])).toEqual([
+      ['as on 1', false],
+      ['st', true],
+      [' date', false],
+    ]);
+    // The st sorts ahead of its line (its baseline is higher) and must not split the line in three.
+    const bold = { serif: true, bold: true, italic: false };
+    expect(
+      clusterRunsIntoLines([
+        run('B.', 41, 9.3, { yPt: 72.9, hPt: 11, baselineYPt: 83.4, font: bold }),
+        run('yet to be completed as on the 1', 59.1, 472.5, { yPt: 72.9, hPt: 11, baselineYPt: 83.4, font: bold }),
+        run('st', 532.2, 6.1, { yPt: 74.3, hPt: 7, baselineYPt: 80.9, font: bold }),
+        run('date', 541, 23.2, { yPt: 72.9, hPt: 11, baselineYPt: 83.4, leadingSpace: true, hasEol: true, font: bold }),
+      ]).map((line) => line.text),
+    ).toEqual(['B.', 'yet to be completed as on the 1st date']);
+    const lines = clusterRunsIntoLines([
+      run('of the year, as on 1', 300, 129.7, { yPt: 85.9, hPt: 12.9, baselineYPt: 96.0, font: plain }),
+      run('st', 429.8, 5.5, { yPt: 87.2, hPt: 8.2, baselineYPt: 93.5, font: plain }),
+      run('date', 438, 21.5, { yPt: 85.9, hPt: 12.9, baselineYPt: 96.0, leadingSpace: true, font: plain }),
+    ]);
+    expect(lines.map((line) => line.text)).toEqual(['of the year, as on 1st date']);
+  });
+
+  it('keeps the pieces of a line that mixes looks, and none for a line of one look', () => {
+    const bold = { serif: true, bold: true, italic: false };
+    const plain = { serif: true, bold: false, italic: false };
+    const [mixed] = clusterRunsIntoLines([
+      run('opened(B)', 0, 50, { font: bold }),
+      run('as on date', 53, 48, { font: plain, leadingSpace: true }),
+    ]);
+    expect(mixed.text).toBe('opened(B) as on date');
+    expect(mixed.spans).toEqual([
+      { text: 'opened(B) ', font: bold },
+      { text: 'as on date', font: plain },
+    ]);
+    const [single] = clusterRunsIntoLines([run('one', 0, 20, { font: plain }), run('look', 23, 20, { font: plain, leadingSpace: true })]);
+    expect(single.spans).toBeUndefined();
+  });
+
   it('keeps runs of one baseline in one line when their fonts differ in height', () => {
     const lines = clusterRunsIntoLines([
       run('नाम', 0, 20, { yPt: 8, hPt: 14, baselineYPt: 20 }),
