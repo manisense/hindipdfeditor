@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bboxKey, fontSizeOfRowHeight, hocrLines, textBandOfLine } from "./ocrLineGeometry";
+import { bboxKey, fontSizeOfRowHeight, hocrLines, tableCellSizes, textBandOfLine, withHeadingSizes } from "./ocrLineGeometry";
 
 it("ignores a tall row number when finding a line's text band", () => {
   // Bank of Baroda row 1: an 18 pt line box (36 px at 2×) around 7.5 pt words.
@@ -40,5 +40,33 @@ describe('hocrLines', () => {
     expect(lines.get(bboxKey({ x0: 136, y0: 120, x1: 940, y1: 152 }))).toEqual({ rowHeight: 29.5, baseline: 149.02 });
     expect(lines.get(bboxKey({ x0: 10, y0: 200, x1: 90, y1: 260 }))).toEqual({ rowHeight: 48.2 });
     expect(lines.size).toBe(2);
+  });
+});
+
+describe('tableCellSizes', () => {
+  it("keeps a cell's own size near its table's, and gives the table's to the rest", () => {
+    // Two tables: one with a misread single-digit cell and an unread cell, one never read.
+    expect(tableCellSizes([12, 12.4, 7.5, undefined, undefined], [0, 0, 0, 0, 1])).toEqual([12, 12.4, 12, 12, undefined]);
+  });
+});
+
+describe('withHeadingSizes', () => {
+  // The scanned notice (12 pt body): Tesseract reads its 17 pt "सूचना" as 12.8 pt, though its text
+  // band is 17 pt tall and its letters are wide.
+  const ocr = (text: string, wPt: number, hPt: number, fontSizePt: number) => ({ text, wPt, hPt, fontSizePt, source: 'ocr' });
+  const body = [
+    ocr('विद्यालय प्रबंधन समिति, आदर्श नगर', 154.5, 11.5, 12.3),
+    ocr('आदर्श उच्चतर माध्यमिक विद्यालय', 144.5, 11.5, 11.9),
+  ];
+
+  it('raises a short heading that is both taller and wider than its size', () => {
+    const [heading] = withHeadingSizes([ocr('सूचना', 39, 17, 12.8), ...body]);
+    expect(heading.fontSizePt).toBeCloseTo(16, 0);
+  });
+
+  it('leaves lines whose readings do not both say so', () => {
+    // Tall band from a mark below, but letters of body width; a short line with a low band.
+    const lines = [ocr('होगा।', 23, 16, 12.3), ocr('समय पर पहुँचें।', 65.5, 8.5, 13.6), ...body];
+    expect(withHeadingSizes(lines).map((line) => line.fontSizePt)).toEqual(lines.map((line) => line.fontSizePt));
   });
 });

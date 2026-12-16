@@ -39,6 +39,23 @@ export function fontSizeOfRowHeight(rowHeightPt: number): number {
   return rowHeightPt * SIZE_PER_ROW_HEIGHT;
 }
 
+/**
+ * Font size per row height in a table cell read on its own: Tesseract's rows there run about a
+ * tenth shorter than on the full page (cells of 12, 10 and 9 pt text on three scans read 11.3,
+ * 9 and 7.5 pt with the page's factor).
+ */
+const SIZE_PER_CELL_ROW_HEIGHT = SIZE_PER_ROW_HEIGHT * 1.1;
+
+/**
+ * A table cell's font size from the OCR engine's row height in the cell's own crop.
+ *
+ * @param rowHeightPt Row height, in pt.
+ * @returns Font size, in pt.
+ */
+export function fontSizeOfCellRowHeight(rowHeightPt: number): number {
+  return rowHeightPt * SIZE_PER_CELL_ROW_HEIGHT;
+}
+
 /** A line box as a map key. */
 export function bboxKey(box: PxBBox): string {
   return `${box.x0},${box.y0},${box.x1},${box.y1}`;
@@ -70,4 +87,64 @@ export function hocrLines(hocr: string): Map<string, HocrLine> {
     });
   }
   return lines;
+}
+
+/** A cell's size this far (share) from its table's median is a misreading of a short cell. */
+const CELL_SIZE_SPREAD = 0.1;
+
+/**
+ * Font sizes for a scan's table cells: each cell's own size (from its OCR rows) when it is near
+ * its table's median, else the median. Text in a table is mostly one size, and a short cell (a
+ * single digit) gives OCR few letters to judge its row by.
+ *
+ * @param sizes Each cell's font size, in pt, or undefined when OCR found no rows.
+ * @param tableOf Each cell's table, as an index.
+ * @returns Each cell's font size, in pt, or undefined when its table has none.
+ */
+export function tableCellSizes(sizes: readonly (number | undefined)[], tableOf: readonly number[]): (number | undefined)[] {
+  const medians = new Map<number, number>();
+  for (const table of new Set(tableOf)) {
+    const known = sizes.filter((size, i): size is number => tableOf[i] === table && size !== undefined);
+    if (known.length > 0) medians.set(table, median(known));
+  }
+  return sizes.map((size, i) => {
+    const typical = medians.get(tableOf[i]);
+    if (typical === undefined) return undefined;
+    return size !== undefined && Math.abs(size - typical) <= CELL_SIZE_SPREAD * typical ? size : typical;
+  });
+}
+
+/** A line's other readings must both be this many times its row-height size to overrule it. */
+const UNDERSIZED = 1.2;
+/** Lines with at least this many letters (grapheme clusters) set the page's letter width. */
+const BODY_LETTERS = 10;
+
+const letterCount = (text: string) => [...new Intl.Segmenter('hi', { granularity: 'grapheme' }).segment(text.replace(/\s+/gu, ''))].length;
+
+/**
+ * Scanned lines with font sizes that heading lines keep: Tesseract's row height undercounts a
+ * short, large line among smaller ones (a 17 pt "सूचना" over 12 pt text read as 13 pt). Such a line
+ * is taller than its size (its text band) and its letters are wider than the page's letters at
+ * that size; when both say so, it takes the smaller of the two sizes they give.
+ *
+ * @param lines A page's lines; boxes in pt, `hPt` the line's text band (see `textBandOfLine`).
+ * @returns The lines, with `fontSizePt` raised on undersized OCR lines.
+ */
+export function withHeadingSizes<T extends { text: string; wPt: number; hPt: number; fontSizePt?: number; source?: string }>(
+  lines: readonly T[],
+): T[] {
+  const sized = lines.filter((line) => line.source === 'ocr' && line.fontSizePt !== undefined && line.text.trim());
+  const widths = sized
+    .map((line) => ({ letters: letterCount(line.text), line }))
+    .filter(({ letters }) => letters >= BODY_LETTERS)
+    .map(({ letters, line }) => line.wPt / letters / (line.fontSizePt ?? 1));
+  if (widths.length === 0) return [...lines];
+  const letterWidth = median(widths);
+  return lines.map((line) => {
+    const size = line.fontSizePt;
+    if (line.source !== 'ocr' || size === undefined || !line.text.trim()) return line;
+    const byWidth = line.wPt / letterCount(line.text) / letterWidth;
+    if (line.hPt < UNDERSIZED * size || byWidth < UNDERSIZED * size) return line;
+    return { ...line, fontSizePt: Math.min(line.hPt, byWidth) };
+  });
 }

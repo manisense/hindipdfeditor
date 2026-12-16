@@ -39,6 +39,24 @@ describe('paragraphsFromLines', () => {
     expect(paragraphs.map((p) => p.text.split(' ').pop())).toEqual(['होगा।', 'लाएँ।']);
   });
 
+  it('joins a short last line that OCR sizes apart from its paragraph', () => {
+    // The scanned notice: "समय पर पहुँचें।" reads as 13.6 pt by row height but 8.5 pt by its band.
+    const ocr = (text: string, yPt: number, wPt: number, hPt: number, fontSizePt: number): OcrLine => ({
+      id: text, text, xPt: 57, yPt, wPt, hPt, baselineYPt: yPt + hPt - 1, fontSizePt, source: 'ocr',
+    });
+    const paragraphs = paragraphsFromLines(
+      [
+        ocr('अधिक जानकारी के लिए श्री राजेंद्र प्रसाद त्रिपाठी (प्रधानाचार्य) से फ़ोन पर', 429.5, 453, 11, 11.9),
+        ocr('ज़रूरी सूचनाएँ विद्यालय की वेबसाइट और WhatsApp समूह पर भी दी जाएँगी। कृपया', 448.5, 456, 11.5, 11.5),
+        ocr('समय पर पहुँचें।', 472, 65.5, 8.5, 13.6),
+      ],
+      595,
+      54,
+      540,
+    );
+    expect(paragraphs).toHaveLength(1);
+  });
+
   it('joins the paragraphs of a narrow block in the middle of a wide page, not centring them', () => {
     // A portrait notice scanned onto a landscape page and turned upright: text 252–589 pt of 842.
     const ocr = (text: string, xPt: number, yPt: number, wPt: number): OcrLine => ({

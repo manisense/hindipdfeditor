@@ -85,6 +85,22 @@ const JUSTIFIED_EDGE_PT = 1.5;
 
 const baseline = (line: OcrLine) => line.baselineYPt ?? line.yPt + line.hPt;
 
+/**
+ * The sizes a scanned line may be, in pt: between its row-height size and its text band's height,
+ * which OCR measures apart (a short line's few letters give it little to go by).
+ */
+function sizeRange(line: OcrLine): [number, number] {
+  const size = fontSizePtOf(line);
+  if (line.source !== 'ocr' || line.fontSizePt === undefined) return [size, size];
+  return [Math.min(size, line.hPt), Math.max(size, line.hPt)];
+}
+
+/** Lines are one size: within a point, or, scanned, when the sizes each may be overlap. */
+function sameSize(a: OcrLine, b: OcrLine): boolean {
+  if (Math.abs(fontSizePtOf(a) - fontSizePtOf(b)) <= 1) return true;
+  const [[a1, a2], [b1, b2]] = [sizeRange(a), sizeRange(b)];
+  return a1 <= b2 && b1 <= a2;
+}
 
 /** A visual row: its line, where tabs in its text start (pt, the lines' own coordinates), its runs. */
 type Row = { line: OcrLine; tabsAt: number[]; runs: WordRun[] };
@@ -162,7 +178,7 @@ export function paragraphsFromLines(
   });
   const sameLook = (a: OcrLine, b: OcrLine) => {
     const [la, lb] = [look(a), look(b)];
-    return Math.abs(la.fontSizePt - lb.fontSizePt) <= 1 && la.bold === lb.bold && la.color === lb.color && la.underline === lb.underline;
+    return sameSize(a, b) && la.bold === lb.bold && la.color === lb.color && la.underline === lb.underline;
   };
   const follows = (above: OcrLine, below: OcrLine) =>
     baseline(below) - baseline(above) <=
@@ -242,7 +258,7 @@ export function paragraphsFromLines(
     const sameEdgeLook =
       above !== undefined &&
       lastRun !== undefined &&
-      Math.abs(look(above).fontSizePt - look(line).fontSizePt) <= 1 &&
+      sameSize(above, line) &&
       look(above).underline === look(line).underline &&
       runKey({ ...lastRun, superscript: false }) === runKey({ ...runs[0], superscript: false });
     const joins =
