@@ -32,7 +32,7 @@ import {
   type PtBox,
 } from "./embeddedTextVerification";
 import { isUnreadableOcrLine, mergeOcrLines, mergeWordReadings, type RecognizedWord } from "./mergeOcrLines";
-import { bboxKey, fontSizeOfRowHeight, rowHeightsOfHocr, textBandOfLine } from "./ocrLineGeometry";
+import { bboxKey, fontSizeOfRowHeight, hocrLines, textBandOfLine } from "./ocrLineGeometry";
 import {
   hasFailedFont,
   mustVerifyPage,
@@ -238,7 +238,7 @@ function tesseractPageToRecognized(
   latinWords?: readonly RecognizedWord[],
 ): RecognizedLine[] {
   const lines: RecognizedLine[] = [];
-  const rowHeights = page.hocr ? rowHeightsOfHocr(page.hocr) : undefined;
+  const hocr = page.hocr ? hocrLines(page.hocr) : undefined;
 
   const pushLine = (
     text: string,
@@ -277,11 +277,11 @@ function tesseractPageToRecognized(
           line.confidence,
           line.baseline?.has_baseline
             ? (line.baseline.y0 + line.baseline.y1) / 2
-            : undefined,
+            : hocr?.get(bboxKey(line.bbox))?.baseline,
           line.words.length > 0
             ? line.words.filter((word) => word.confidence >= SURE_WORD_CONFIDENCE).length / line.words.length
             : undefined,
-          rowHeights?.get(bboxKey(line.bbox)),
+          hocr?.get(bboxKey(line.bbox))?.rowHeight,
         );
       }
     }

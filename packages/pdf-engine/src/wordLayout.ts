@@ -60,6 +60,11 @@ export function fontSizePtOf(line: Pick<OcrLine, 'hPt' | 'source' | 'fontSizePt'
 }
 /** Line steps up to this many line heights stay in one paragraph. */
 const SAME_PARAGRAPH_STEP = 1.7;
+/**
+ * More line heights an OCR line may step from the one above and stay in its paragraph: OCR boxes
+ * are tight and their baselines jitter (a short last line read 3 pt low on a scanned notice).
+ */
+const OCR_STEP_SLACK = 0.3;
 /** Text-layer pieces of a row this many line heights apart are separated by a tab. */
 const TAB_GAP = 2;
 /**
@@ -158,7 +163,9 @@ export function paragraphsFromLines(
     const [la, lb] = [look(a), look(b)];
     return Math.abs(la.fontSizePt - lb.fontSizePt) <= 1 && la.bold === lb.bold && la.color === lb.color && la.underline === lb.underline;
   };
-  const follows = (above: OcrLine, below: OcrLine) => baseline(below) - baseline(above) <= SAME_PARAGRAPH_STEP * below.hPt;
+  const follows = (above: OcrLine, below: OcrLine) =>
+    baseline(below) - baseline(above) <=
+    (below.source === 'ocr' ? (SAME_PARAGRAPH_STEP + OCR_STEP_SLACK) * fontSizePtOf(below) : SAME_PARAGRAPH_STEP * below.hPt);
   const offCentre = (line: OcrLine) => Math.abs(line.xPt + line.wPt / 2 - middle);
   // Text wraps at its own right edge, which can sit inside the content's (a table runs wider):
   // the furthest line starting at the margin, when that is most of the width.

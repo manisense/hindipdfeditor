@@ -44,20 +44,30 @@ export function bboxKey(box: PxBBox): string {
   return `${box.x0},${box.y0},${box.x1},${box.y1}`;
 }
 
+/** What Tesseract's hOCR tells of a line: its row height and baseline, in image px. */
+export type HocrLine = { rowHeight: number; baseline?: number };
+
 /**
- * Each line's row height (x_size) from Tesseract's hOCR, by the line's box (see {@link bboxKey}).
+ * Each line's row height (x_size) and baseline from Tesseract's hOCR, by the line's box (see
+ * {@link bboxKey}). The baseline is taken at the line's middle: hOCR gives it as a slope and an
+ * offset from the box's bottom left corner.
  *
  * @param hocr hOCR markup.
- * @returns Row heights, in image px.
+ * @returns Lines by box, in image px.
  */
-export function rowHeightsOfHocr(hocr: string): Map<string, number> {
-  const heights = new Map<string, number>();
+export function hocrLines(hocr: string): Map<string, HocrLine> {
+  const lines = new Map<string, HocrLine>();
   for (const [, title] of hocr.matchAll(/class=['"]ocr_(?:line|header|caption|textfloat)['"][^>]*?title=['"]([^'"]*)['"]/gu)) {
     const box = /bbox (\d+) (\d+) (\d+) (\d+)/u.exec(title);
     const size = /x_size ([\d.]+)/u.exec(title);
     if (!box || !size) continue;
     const [x0, y0, x1, y1] = box.slice(1).map(Number);
-    heights.set(bboxKey({ x0, y0, x1, y1 }), Number(size[1]));
+    const slope = /baseline (-?[\d.]+) (-?[\d.]+)/u.exec(title);
+    lines.set(bboxKey({ x0, y0, x1, y1 }), {
+      rowHeight: Number(size[1]),
+      // "baseline <slope> <offset>", from the bottom left corner.
+      ...(slope ? { baseline: y1 + Number(slope[2]) + Number(slope[1]) * ((x1 - x0) / 2) } : {}),
+    });
   }
-  return heights;
+  return lines;
 }

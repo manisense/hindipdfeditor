@@ -22,6 +22,23 @@ describe('paragraphsFromLines', () => {
     expect(paragraphs[1].spaceBeforePt).toBeGreaterThan(10);
   });
 
+  it('joins scanned lines whose baselines jitter, and keeps the next paragraph apart', () => {
+    // A scanned notice: 12.3 pt text, tight 11.5 pt boxes, a short last line read 3 pt low.
+    const ocr = (text: string, yPt: number, wPt: number, baselineYPt: number): OcrLine => ({
+      id: text, text, xPt: 54.5, yPt, wPt, hPt: 11.5, baselineYPt, fontSizePt: 12.3, source: 'ocr',
+    });
+    const paragraphs = paragraphsFromLines(
+      [
+        ocr('सभी अभिभावकों को सूचित किया जाता है कि विद्यालय का वार्षिक कार्यक्रम', 193, 477, 203.4),
+        ocr('से आयोजित होगा। कार्यक्रम में छात्र-छात्राओं की प्रस्तुतियाँ और पुरस्कार वितरण', 211.5, 478, 222),
+        ocr('होगा।', 233, 23, 244),
+        ocr('कक्षा ९ से १२ के विद्यार्थी अपना पहचान पत्र साथ लाएँ।', 263, 471.5, 272.1),
+      ],
+      595,
+    );
+    expect(paragraphs.map((p) => p.text.split(' ').pop())).toEqual(['होगा।', 'लाएँ।']);
+  });
+
   it('keeps headings separate, with their size and weight', () => {
     const [heading, body] = paragraphsFromLines([line('Title', 72, 60, 120, 24, true), line('Body text', 72, 100, 300)], 600);
     expect(heading).toMatchObject({ text: 'Title', bold: true });
