@@ -342,11 +342,14 @@ describe('pageBlocks', () => {
         line('Address', 48, 220, 40, 11, true),
         line('Regional Head Quarter, Plot No.54,', 400, 220, 160, 11),
         line('Dear Sir,', 48, 260, 40, 11),
+        line('We are furnishing the following details of Statutory Registration Numbers and details of Bank.', 48, 310, 500, 11),
       ],
       595,
       [],
     );
-    expect(blocks.map((b) => b.kind)).toEqual(['table', 'paragraph']);
+    expect(blocks.map((b) => b.kind)).toEqual(['table', 'paragraph', 'paragraph']);
+    // The gap under the greeting, read in a part of the page of its own, is kept.
+    expect(blocks[2].kind === 'paragraph' && blocks[2].paragraph.spaceBeforePt).toBe(39);
     const columns = blocks[0].kind === 'table' ? blocks[0].table : null;
     expect(columns?.rows[0].cells.map((cell) => cell.paragraphs.map((p) => p.text))).toEqual([
       ['Bidder’s Name and Address :', 'Name', 'Address'],
