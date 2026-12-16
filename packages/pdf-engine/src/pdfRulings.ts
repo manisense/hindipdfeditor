@@ -66,14 +66,37 @@ function rulingFromBox(x1: number, y1: number, x2: number, y2: number): Ruling |
   return null;
 }
 
-/** One straight subpath, in user space, and how it was painted. */
-type Subpath = { points: [number, number][]; stroked: boolean; filled: boolean; fill: string };
+/**
+ * One subpath, in user space, and how it was painted. A curved subpath's points include its
+ * control points, so they bound it.
+ */
+type Subpath = { points: [number, number][]; curved: boolean; stroked: boolean; filled: boolean; fill: string };
+
+/** Every straight subpath the page paints (subpaths with curves are skipped), in user space. */
+function straightSubpaths(fnArray: readonly number[], argsArray: readonly unknown[], ops: PathOps): Subpath[] {
+  return subpathsOf(fnArray, argsArray, ops).filter((subpath) => !subpath.curved);
+}
+
+/** Wider or taller than this (pt), a curved shape is a drawing, not a radio button. */
+const MAX_CURVED_SYMBOL_PT = 20;
 
 /**
- * Every straight subpath the page paints (subpaths with curves are skipped), in user space, with
- * the fill colour current when it was painted.
+ * Boxes of the small curved shapes the page paints (a radio button drawn as a circle), in PDF user
+ * space (pt): x1, y1, x2, y2.
  */
-function straightSubpaths(fnArray: readonly number[], argsArray: readonly unknown[], ops: PathOps): Subpath[] {
+export function curvedShapesFromOperators(fnArray: readonly number[], argsArray: readonly unknown[], ops: PathOps): [number, number, number, number][] {
+  return subpathsOf(fnArray, argsArray, ops)
+    .filter((subpath) => subpath.curved)
+    .map((subpath): [number, number, number, number] => {
+      const xs = subpath.points.map(([x]) => x);
+      const ys = subpath.points.map(([, y]) => y);
+      return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    })
+    .filter(([x1, y1, x2, y2]) => x2 - x1 <= MAX_CURVED_SYMBOL_PT && y2 - y1 <= MAX_CURVED_SYMBOL_PT);
+}
+
+/** Every subpath the page paints, in user space, with the fill colour current when it was painted. */
+function subpathsOf(fnArray: readonly number[], argsArray: readonly unknown[], ops: PathOps): Subpath[] {
   const stroking = new Set([ops.stroke, ops.closeStroke, ops.fillStroke, ops.eoFillStroke, ops.closeFillStroke, ops.closeEOFillStroke]);
   const filling = new Set([ops.fill, ops.eoFill, ops.fillStroke, ops.eoFillStroke, ops.closeFillStroke, ops.closeEOFillStroke]);
   const subpaths: Subpath[] = [];
@@ -101,7 +124,7 @@ function straightSubpaths(fnArray: readonly number[], argsArray: readonly unknow
       let points: [number, number][] = [];
       let curved = false;
       const flush = () => {
-        if (points.length >= 2 && !curved) subpaths.push({ points, stroked: stroking.has(paint), filled: filling.has(paint), fill });
+        if (points.length >= 2) subpaths.push({ points, curved, stroked: stroking.has(paint), filled: filling.has(paint), fill });
         points = [];
         curved = false;
       };
@@ -116,9 +139,11 @@ function straightSubpaths(fnArray: readonly number[], argsArray: readonly unknow
           k += 3;
         } else if (op === CURVE_TO) {
           curved = true;
+          for (let p = 1; p < 7; p += 2) points.push(apply(ctm, data[k + p], data[k + p + 1]));
           k += 7;
         } else if (op === QUAD_TO) {
           curved = true;
+          for (let p = 1; p < 5; p += 2) points.push(apply(ctm, data[k + p], data[k + p + 1]));
           k += 5;
         } else if (op === CLOSE) {
           if (points.length > 0) points.push(points[0]);

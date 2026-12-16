@@ -5,6 +5,7 @@ import {
   type Page as TesseractPage,
 } from "tesseract.js";
 
+import { readSymbolImages } from "./formSymbolImages";
 import {
   imagePxSizeToPt,
   imagePxToPt,
@@ -917,6 +918,7 @@ async function readPageLines(
         convertLegacy: options?.convertLegacy,
         devanagariTextByFont: textByFont,
         readTextImages: options?.readTextImages && options.ocr !== "off" ? (rows) => readImageRows(page.pageIndex, rows) : undefined,
+        readSymbols: options?.readSymbols ? (boxes) => readSymbolImages(page.pageIndex, boxes) : undefined,
         rulings: options?.rulings,
         fills: options?.fills,
         pictures: options?.pictures,
@@ -1002,6 +1004,8 @@ export type PageReadOptions = {
   convertLegacy?: boolean;
   render?: PageRenderer;
   readTextImages?: boolean;
+  /** Write radio buttons and tick boxes drawn as pictures as characters in their lines (PDF to Word). */
+  readSymbols?: boolean;
   rulings?: Ruling[];
   /** Filled with the page's coloured filled rectangles, in editor space (pt). */
   fills?: ColorBox[];

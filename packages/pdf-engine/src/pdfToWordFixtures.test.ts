@@ -11,7 +11,9 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it } from 'vitest';
 
 import { detectAlignedTables } from './alignedTables';
+import { RADIO_OFF, RADIO_ON } from './formSymbols';
 import type { OcrLine } from './model';
+import type { PtBox } from './pdfImageRects';
 import { extractEmbeddedTextLines } from './pdfTextExtract';
 import type { ColorBox, Ruling } from './pdfRulings';
 import { buildWordDocument } from './pdfToWord';
@@ -31,7 +33,13 @@ async function convertFixture(file: string): Promise<{ body: string; footer: str
     const viewport = (await document.getPage(pageIndex + 1)).getViewport({ scale: 1 });
     const rulings: Ruling[] = [];
     const fills: ColorBox[] = [];
-    const lines: OcrLine[] = withUnderlines(await extractEmbeddedTextLines(new Uint8Array(bytes), pageIndex, { rulings, fills }), rulings);
+    // Pictures are read from the page render in the browser; here each symbol box reads as the
+    // fixture draws them, an empty button then a chosen one.
+    const readSymbols = async (boxes: PtBox[]) => boxes.map((_, i) => (i % 2 === 0 ? RADIO_OFF : RADIO_ON));
+    const lines: OcrLine[] = withUnderlines(
+      await extractEmbeddedTextLines(new Uint8Array(bytes), pageIndex, { rulings, fills, readSymbols }),
+      rulings,
+    );
     const ruled = detectTables(rulings);
     const tables = [...ruled, ...detectAlignedTables(lines, ruled)].sort((a, b) => a.yPt - b.yPt);
     raw.push({ widthPt: viewport.width, heightPt: viewport.height, lines, tables, fills });
@@ -99,6 +107,10 @@ describe('PDF to Word on the tender form fixture', async () => {
     expect(paragraphWith(body, 'हम घोषणा करते हैं')?.text).toBe('हम घोषणा करते हैं कि ऊपर दी गई जानकारी सही है और भुगतान ऊपर बताए गए बैंक खाते में किया जाए।');
     expect(paragraphWith(body, 'Remarks:')?.xml).toContain('<w:u w:val="single"/>');
     expect(paragraphWith(body, 'proprietary firm')?.text).toMatch(/every page attached to it\.$/u);
+  });
+
+  it('writes the radio buttons drawn as pictures as characters before their labels', () => {
+    expect(body).toContain('Type of Account: ○ Saving Account ◉ Current Account');
   });
 
   it('puts the page numbers in the footer, not the text', () => {

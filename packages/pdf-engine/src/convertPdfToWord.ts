@@ -170,6 +170,7 @@ export async function convertPdfToWord(
       convertLegacy: legacy.length > 0,
       render,
       readTextImages: true,
+      readSymbols: true,
       rulings,
       fills,
       pictures: pictureBoxes,

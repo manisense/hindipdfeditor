@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { fillsFromOperators, rulingsFromOperators, type PathOps } from './pdfRulings';
+import { curvedShapesFromOperators, fillsFromOperators, rulingsFromOperators, type PathOps } from './pdfRulings';
 
 const OPS: PathOps = {
   save: 10,
@@ -81,5 +81,32 @@ describe('fillsFromOperators', () => {
       [OPS.fill, [Float32Array.from([0, 0, 0, 2, 10, 10, 20, 20, 30, 30, 4])], null],
     ];
     expect(fillsFromOperators(fn, args, OPS)).toEqual([]);
+  });
+});
+
+describe('curvedShapesFromOperators', () => {
+  // A circle of radius r around (cx, cy), as four curves.
+  const circle = (cx: number, cy: number, r: number) => {
+    const k = 0.5523 * r;
+    return [
+      0, cx + r, cy,
+      2, cx + r, cy + k, cx + k, cy + r, cx, cy + r,
+      2, cx - k, cy + r, cx - r, cy + k, cx - r, cy,
+      2, cx - r, cy - k, cx - k, cy - r, cx, cy - r,
+      2, cx + k, cy - r, cx + r, cy - k, cx + r, cy,
+      4,
+    ];
+  };
+
+  it('boxes small circles by the current matrix, and leaves out large curves and straight paths', () => {
+    const fn = [OPS.transform, OPS.constructPath, OPS.constructPath, OPS.constructPath];
+    const args = [
+      [1, 0, 0, 1, 100, 200],
+      [OPS.stroke, [Float32Array.from(circle(0, 0, 4.5))], null],
+      [OPS.fill, [Float32Array.from(circle(0, 0, 40))], null],
+      [OPS.stroke, [Float32Array.from(rect(0, 0, 9, 9))], null],
+    ];
+    const shapes = curvedShapesFromOperators(fn, args, OPS).map((box) => box.map((n) => Math.round(n * 10) / 10));
+    expect(shapes).toEqual([[95.5, 195.5, 104.5, 204.5]]);
   });
 });
