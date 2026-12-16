@@ -17,8 +17,13 @@ export type WordParagraph = {
   spaceBeforePt: number;
   /** Space below the paragraph, in PDF points (before a table, which has no space above). */
   spaceAfterPt?: number;
-  /** Indent from the left margin, in PDF points. */
+  /** Indent from the left margin of every line but the first, in PDF points. */
   indentPt: number;
+  /**
+   * Where the first line starts relative to the others, in PDF points: negative for a hanging
+   * indent (a list item's number), positive for a first-line indent; absent when they match.
+   */
+  firstLineIndentPt?: number;
   /** Left tab stops for the tabs in `text`, from the left margin, in PDF points. */
   tabStopsPt?: number[];
   /** Text colour as six lowercase hex digits, when not black. */
@@ -31,8 +36,19 @@ export type WordParagraph = {
   serif?: boolean;
 };
 
-/** Font size as a share of a detected line's box height (boxes include ascenders and descenders). */
-const SIZE_PER_HEIGHT = 0.8;
+/** Font size as a share of an OCR line's box height (boxes include ascenders and descenders). */
+const SIZE_PER_OCR_HEIGHT = 0.8;
+
+/**
+ * A line's font size, in pt, to the half point: a text-layer line's height is its font size; an
+ * OCR line's box also holds ascenders and descenders.
+ *
+ * @param line Detected line, box in PDF points.
+ */
+export function fontSizePtOf(line: Pick<OcrLine, 'hPt' | 'source'>): number {
+  const size = line.source === 'ocr' ? line.hPt * SIZE_PER_OCR_HEIGHT : line.hPt;
+  return Math.max(6, Math.round(size * 2) / 2);
+}
 /** Line steps up to this many line heights stay in one paragraph. */
 const SAME_PARAGRAPH_STEP = 1.7;
 /** Text-layer pieces of a row this many line heights apart are separated by a tab. */
@@ -98,7 +114,7 @@ export function paragraphsFromLines(
   const middle = (margin + right) / 2;
   const centreTolerance = Math.max(3, width * 0.015);
   const look = (line: OcrLine) => ({
-    fontSizePt: Math.max(6, Math.round(line.hPt * SIZE_PER_HEIGHT * 2) / 2),
+    fontSizePt: fontSizePtOf(line),
     bold: Boolean(line.font?.bold),
     color: line.font?.color,
     underline: Boolean(line.font?.underline),
@@ -109,16 +125,30 @@ export function paragraphsFromLines(
   };
   const follows = (above: OcrLine, below: OcrLine) => baseline(below) - baseline(above) <= SAME_PARAGRAPH_STEP * below.hPt;
   const offCentre = (line: OcrLine) => Math.abs(line.xPt + line.wPt / 2 - middle);
+  // Text wraps at its own right edge, which can sit inside the content's (a table runs wider):
+  // the furthest line starting at the margin, when that is most of the width.
+  const textRight = Math.max(...rows.filter(({ line }) => Math.abs(line.xPt - margin) < line.hPt).map(({ line }) => line.xPt + line.wPt));
+  const wrapRight = textRight >= margin + width / 2 ? textRight : right;
   const leftGap = (line: OcrLine) => line.xPt - margin;
   const rightGap = (line: OcrLine) => right - (line.xPt + line.wPt);
 
-  // A line followed by a line of the same look at its left edge starts a left-aligned paragraph.
-  const startsParagraph = (i: number) => {
-    const [line, next] = [rows[i].line, rows[i + 1]?.line];
-    return next !== undefined && sameLook(line, next) && follows(line, next) && Math.abs(next.xPt - line.xPt) < line.hPt / 2;
+  // A line sharing its left edge with a line next to it, but not its right edge, is part of a
+  // left-aligned paragraph or list, however near the middle it happens to sit; so is a line that
+  // starts at the tab stop of the row above (the wrapped text of a list item).
+  const leftAligned = (i: number) => {
+    const line = rows[i].line;
+    const neighbours = [rows[i - 1], rows[i + 1]].filter((row): row is Row => row !== undefined);
+    const sharesLeft = neighbours.some(
+      ({ line: other }) =>
+        Math.abs(other.xPt - line.xPt) < line.hPt / 3 &&
+        Math.abs(other.xPt + other.wPt - (line.xPt + line.wPt)) >= line.hPt / 3 &&
+        (follows(other, line) || follows(line, other)),
+    );
+    const continuesItem = rows[i - 1]?.tabsAt.some((x) => Math.abs(x - line.xPt) < line.hPt / 3) ?? false;
+    return sharesLeft || continuesItem;
   };
   const aligns = rows.map(({ line }, i): WordParagraph['align'] => {
-    if (offCentre(line) <= centreTolerance && leftGap(line) >= 6 && rightGap(line) >= 6 && !startsParagraph(i)) return 'center';
+    if (offCentre(line) <= centreTolerance && leftGap(line) >= 6 && rightGap(line) >= 6 && !leftAligned(i)) return 'center';
     if (rightGap(line) <= 6 && leftGap(line) > width * 0.4) return 'right';
     return 'left';
   });
@@ -133,6 +163,15 @@ export function paragraphsFromLines(
   const out: WordParagraph[] = [];
   /** The lines of each paragraph so far. */
   const linesOf = new Map<WordParagraph, OcrLine[]>();
+  /** Tab positions of each paragraph's first row (pt): its wrapped lines may start at the first. */
+  const firstTabsOf = new Map<WordParagraph, number[]>();
+  /** Where a line continuing a paragraph may start: under the line above, or at a list item's tab. */
+  const continuesAt = (paragraph: WordParagraph, above: OcrLine, line: OcrLine) => {
+    const lines = linesOf.get(paragraph) ?? [];
+    if (lines.length > 1) return Math.abs(line.xPt - above.xPt) < line.hPt;
+    const hanging = firstTabsOf.get(paragraph)?.[0];
+    return Math.abs(line.xPt - above.xPt) < line.hPt || (hanging !== undefined && Math.abs(line.xPt - hanging) < line.hPt / 2);
+  };
   rows.forEach(({ line, tabsAt }, i) => {
     const align = aligns[i];
     const previous = out[out.length - 1];
@@ -142,7 +181,7 @@ export function paragraphsFromLines(
       above !== undefined &&
       (align === 'center'
         ? above.wPt + firstWordWidthPt(line) + above.hPt > width
-        : rightGap(above) <= firstWordWidthPt(line) + 1.5 * above.hPt) &&
+        : wrapRight - (above.xPt + above.wPt) <= firstWordWidthPt(line) + 1.5 * above.hPt) &&
       !(ENDS_CLAUSE.test(above.text.trim()) && STARTS_CAPITAL.test(line.text.trim()));
     const joins =
       !options.keepLines &&
@@ -150,7 +189,7 @@ export function paragraphsFromLines(
       above !== undefined &&
       tabsAt.length === 0 &&
       align !== 'right' &&
-      (align === 'center' ? previous.align === 'center' : previous.align === 'left' && Math.abs(line.xPt - above.xPt) < line.hPt) &&
+      (align === 'center' ? previous.align === 'center' : previous.align === 'left' && continuesAt(previous, above, line)) &&
       follows(above, line) &&
       sameLook(above, line) &&
       wrapped;
@@ -178,7 +217,18 @@ export function paragraphsFromLines(
     };
     out.push(paragraph);
     linesOf.set(paragraph, [line]);
+    firstTabsOf.set(paragraph, tabsAt);
   });
+  // A paragraph whose wrapped lines start elsewhere than its first line (a list item's text, or
+  // a first-line indent) is indented by its wrapped lines, with the first line set off from them.
+  for (const paragraph of out) {
+    const [first, ...rest] = linesOf.get(paragraph) ?? [];
+    if (!first || rest.length === 0 || paragraph.align !== 'left') continue;
+    const restX = Math.min(...rest.map((line) => line.xPt));
+    if (Math.abs(restX - first.xPt) < 2) continue;
+    paragraph.indentPt = Math.max(0, Math.round(restX - margin));
+    paragraph.firstLineIndentPt = Math.round(first.xPt - restX);
+  }
   // Justified: two or more full lines that end at one edge.
   for (const paragraph of out) {
     const full = (linesOf.get(paragraph) ?? []).slice(0, -1);

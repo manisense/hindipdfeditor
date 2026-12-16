@@ -65,6 +65,7 @@ describe('buildWordDocument', () => {
           paragraph('Attachment-6', { align: 'right' }),
           paragraph('Long justified text', { align: 'both' }),
           paragraph('Name\t:', { tabStopsPt: [49] }),
+          paragraph('A.\tMaximum value', { indentPt: 24, firstLineIndentPt: -24, tabStopsPt: [24] }),
         ],
       },
     ]);
@@ -72,6 +73,7 @@ describe('buildWordDocument', () => {
     expect(xml).toContain('<w:jc w:val="right"/>');
     expect(xml).toContain('<w:jc w:val="both"/>');
     expect(xml).toMatch(/<w:tab w:val="left" w:pos="980"\/>/);
+    expect(xml).toMatch(/<w:ind w:left="480" w:hanging="480"\/>/);
     expect(xml).toMatch(/<w:t xml:space="preserve">Name<\/w:t><w:tab\/><w:t xml:space="preserve">:<\/w:t>/);
   });
 

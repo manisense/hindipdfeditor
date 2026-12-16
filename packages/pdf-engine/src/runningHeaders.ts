@@ -10,6 +10,7 @@
 
 import type { DetectedTable } from './tableDetect';
 import type { OcrLine } from './model';
+import { fontSizePtOf } from './wordLayout';
 
 export type RunningRun = { kind: 'text'; text: string } | { kind: 'pageNumber' };
 
@@ -47,8 +48,6 @@ const X_TOLERANCE_RATIO = 0.08;
 const SAME_BAND_ROW_RATIO = 0.012;
 /** Fewest pages a repeated line must appear on to count as a running header or footer. */
 const MIN_PAGES = 3;
-/** Font size as a share of box height (matches `wordLayout.ts`). */
-const SIZE_PER_HEIGHT = 0.8;
 
 const ZERO_WIDTH = /[\u200B-\u200D\uFEFF]/gu;
 const DIGITS = /[0-9\u0966-\u096F]+/gu;
@@ -173,7 +172,7 @@ function buildRunningLine(cluster: Cluster): RunningLine | null {
 
   return {
     runs,
-    fontSizePt: Math.max(6, Math.round(sample.hPt * SIZE_PER_HEIGHT * 2) / 2),
+    fontSizePt: fontSizePtOf(sample),
     bold: Boolean(sample.font?.bold),
     italic: Boolean(sample.font?.italic),
     align,

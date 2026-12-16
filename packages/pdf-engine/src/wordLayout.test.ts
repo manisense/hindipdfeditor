@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DetectedTable } from './tableDetect';
-import { pageBlocks, pageMargins, paragraphsFromLines } from './wordLayout';
+import { fontSizePtOf, pageBlocks, pageMargins, paragraphsFromLines } from './wordLayout';
 import type { OcrLine } from './model';
 
 const line = (text: string, xPt: number, yPt: number, wPt: number, hPt = 12, bold = false): OcrLine => ({
@@ -74,6 +74,15 @@ describe('paragraphsFromLines keeps the shape of forms and headings', () => {
     expect(paragraphs).toHaveLength(1);
   });
 
+  it('judges wrapping against the text’s own right edge when a table runs wider', () => {
+    const paragraphs = page([
+      line('We hereby declare that the above information are true and correct and we agree that the payment on account', 48, 300, 498, 10),
+      line('of thisContract, in the event of award, be made in the above account maintained in the above mentioned', 48, 313, 490, 10),
+      line('Bank.', 48, 326, 24, 10),
+    ]);
+    expect(paragraphs).toHaveLength(1);
+  });
+
   it('centres a wide heading line with the centred line it wraps into', () => {
     const red = { serif: true, bold: true, italic: false, color: 'ff0000' };
     const paragraphs = page([
@@ -116,6 +125,26 @@ describe('paragraphsFromLines keeps the shape of forms and headings', () => {
     ]);
     expect(paragraphs).toHaveLength(1);
     expect(paragraphs[0].text).toMatch(/^1\.\tWe confirm .* regarding eligibility/u);
+  });
+
+  it('keeps a list item’s wrapped lines under its text with a hanging indent', () => {
+    const paragraphs = page([
+      line('A.', 48, 300, 10, 11),
+      line('Maximum value of Transmission & Distribution (T&D) works (including substation, Transmission lines,', 72, 300, 490, 11),
+      line('distribution for all verticals), executed in any one financial year during the last 5 financial years taking', 72, 314, 495, 11),
+      line('into account the completed as well as the works in progress. (T)', 72, 328, 300, 11),
+    ]);
+    expect(paragraphs).toHaveLength(1);
+    expect(paragraphs[0]).toMatchObject({ align: 'left', indentPt: 24, firstLineIndentPt: -24, tabStopsPt: [24] });
+  });
+
+  it('does not centre a wrapped line that sits under the text of a list item', () => {
+    const paragraphs = page([
+      line('B.', 48, 300, 10, 11, true),
+      line('Value of existing commitments and ongoing similar works yet to be completed as on the 1st date', 72, 300, 495, 11, true),
+      line('of quarter of the financial year in which the bids are opened(B) as on 1st date of the Quarter in', 72, 314, 480, 11, true),
+    ]);
+    expect(paragraphs.map((p) => p.align)).toEqual(['left']);
   });
 
   it('joins the spread-out words of a justified line with spaces, not tabs', () => {
@@ -306,6 +335,14 @@ describe('pageBlocks', () => {
     const blocks = pageBlocks([line('3b.', 60, 254, 14, 11), line('Are you a MSE owned by SC/ST', 104, 203, 200, 11)], 595, [tall]);
     const grid = blocks[0].kind === 'table' ? blocks[0].table : null;
     expect(grid?.rows[0].cells.map((cell) => cell.verticalAlign)).toEqual(['center', undefined]);
+  });
+});
+
+describe('fontSizePtOf', () => {
+  it('takes a text-layer line’s height as its size, and most of an OCR box’s height', () => {
+    expect(fontSizePtOf({ hPt: 10 })).toBe(10);
+    expect(fontSizePtOf({ hPt: 10, source: 'embedded' })).toBe(10);
+    expect(fontSizePtOf({ hPt: 15, source: 'ocr' })).toBe(12);
   });
 });
 

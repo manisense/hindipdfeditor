@@ -68,12 +68,23 @@ const ALIGNMENTS = {
   both: AlignmentType.BOTH,
 } as const;
 
+/** A paragraph's left indent, and its first line's offset (hanging or first-line), in twips. */
+function wordIndent(paragraph: WordParagraph): { left?: number; hanging?: number; firstLine?: number } | undefined {
+  const first = paragraph.firstLineIndentPt ?? 0;
+  if (paragraph.indentPt <= 0 && first === 0) return undefined;
+  return {
+    ...(paragraph.indentPt > 0 ? { left: Math.round(paragraph.indentPt * TWIPS_PER_PT) } : {}),
+    ...(first < 0 ? { hanging: Math.round(-first * TWIPS_PER_PT) } : {}),
+    ...(first > 0 ? { firstLine: Math.round(first * TWIPS_PER_PT) } : {}),
+  };
+}
+
 function wordParagraph(paragraph: WordParagraph): Paragraph {
   const pieces = paragraph.text.split('\t');
   return new Paragraph({
     alignment: ALIGNMENTS[paragraph.align],
     spacing: { before: paragraph.spaceBeforePt * TWIPS_PER_PT, after: (paragraph.spaceAfterPt ?? 0) * TWIPS_PER_PT },
-    indent: paragraph.indentPt > 0 ? { left: paragraph.indentPt * TWIPS_PER_PT } : undefined,
+    indent: wordIndent(paragraph),
     ...(paragraph.tabStopsPt
       ? { tabStops: paragraph.tabStopsPt.map((pt) => ({ type: TabStopType.LEFT, position: Math.round(pt * TWIPS_PER_PT) })) }
       : {}),
