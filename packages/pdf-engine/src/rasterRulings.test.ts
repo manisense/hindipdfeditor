@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { eraseCellBorders, rulingsFromImage } from './rasterRulings';
 import { detectTables } from './tableDetect';
 
-/** A white RGBA image with dark rectangles drawn on it. */
-function image(w: number, h: number, rects: [number, number, number, number][]): Uint8ClampedArray {
+/** A white RGBA image with dark rectangles (grey level 20 unless given) drawn on it. */
+function image(w: number, h: number, rects: ([number, number, number, number] | [number, number, number, number, number])[]): Uint8ClampedArray {
   const pixels = new Uint8ClampedArray(w * h * 4).fill(255);
-  for (const [x, y, rw, rh] of rects) {
-    for (let yy = y; yy < y + rh; yy++) for (let xx = x; xx < x + rw; xx++) pixels.set([20, 20, 20, 255], (yy * w + xx) * 4);
+  for (const [x, y, rw, rh, grey = 20] of rects) {
+    for (let yy = y; yy < y + rh; yy++) for (let xx = x; xx < x + rw; xx++) pixels.set([grey, grey, grey, 255], (yy * w + xx) * 4);
   }
   return pixels;
 }
@@ -49,6 +49,45 @@ describe('rulingsFromImage', () => {
     expect(rulings.filter((r) => r.horizontal)).toHaveLength(3);
     const [table] = detectTables(rulings);
     expect(table?.cells).toHaveLength(4);
+  });
+
+  it('joins the pieces of a turned line that turns grey where it steps to the next row', () => {
+    // 2 px per pt. Each 600 px horizontal line climbs 2 px every 50 px, with 12 px left out (grey,
+    // lighter than ink) at each step: pieces of 38 px (19 pt), shorter than a 30 pt ruling on their
+    // own, and further apart than the 3 px gap bridged on one row.
+    const w = 700;
+    const h = 260;
+    const rects: [number, number, number, number][] = [];
+    for (const top of [60, 120, 180]) {
+      for (let x = 20, step = 0; x < 620; x += 50, step++) rects.push([x, top - 2 * step, 38, 2]);
+    }
+    for (const left of [20, 320, 600]) rects.push([left, 34, 2, 150]);
+    const rulings = rulingsFromImage(image(w, h, rects), w, h, 2);
+    expect(rulings.filter((r) => r.horizontal)).toHaveLength(3);
+    const [table] = detectTables(rulings);
+    expect(table?.cells).toHaveLength(4);
+  });
+
+  it('finds the grey lines of a blurred scan', () => {
+    // Horizontal lines grey 172, vertical ones grey 160: lighter than ink.
+    const w = 400;
+    const h = 200;
+    const rects: [number, number, number, number, number][] = [
+      [20, 20, 300, 2, 172],
+      [20, 80, 300, 2, 172],
+      [20, 140, 300, 2, 172],
+      [20, 20, 2, 122, 160],
+      [170, 20, 2, 122, 160],
+      [318, 20, 2, 122, 160],
+    ];
+    const [table] = detectTables(rulingsFromImage(image(w, h, rects), w, h, 2));
+    expect(table?.cells).toHaveLength(4);
+  });
+
+  it('does not join the headlines of separate words on one row into a line', () => {
+    // Four 20 pt words 4 pt apart on one row: not a 92 pt ruling.
+    const rects: [number, number, number, number][] = [0, 1, 2, 3].map((i) => [20 + i * 48, 40, 40, 2]);
+    expect(rulingsFromImage(image(300, 100, rects), 300, 100, 2)).toEqual([]);
   });
 
   it('ignores filled shapes and blank pages', () => {
