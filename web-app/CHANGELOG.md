@@ -11,6 +11,7 @@
 - Radio buttons and tick boxes drawn as pictures or small circles come across as characters (○ ◉ ☐ ☑) before their labels, chosen or not as the form shows.
 
 ### Fixed
+- PDF to Word joins the wrapped lines of sideways scans and of text set in the middle of a wide page into paragraphs.
 - PDF to Word keeps the frame of a box drawn around a note, as a one-cell table.
 - Photos on scanned pages, such as a cover, no longer turn into a table of stray text in PDF to Word.
 - PDFs with form fields no longer get an empty table made of the fields' boxes.

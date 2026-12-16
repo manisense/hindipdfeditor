@@ -168,9 +168,17 @@ export function paragraphsFromLines(
     (below.source === 'ocr' ? (SAME_PARAGRAPH_STEP + OCR_STEP_SLACK) * fontSizePtOf(below) : SAME_PARAGRAPH_STEP * below.hPt);
   const offCentre = (line: OcrLine) => Math.abs(line.xPt + line.wPt / 2 - middle);
   // Text wraps at its own right edge, which can sit inside the content's (a table runs wider):
-  // the furthest line starting at the margin, when that is most of the width.
-  const textRight = Math.max(...rows.filter(({ line }) => Math.abs(line.xPt - margin) < line.hPt).map(({ line }) => line.xPt + line.wPt));
-  const wrapRight = textRight >= margin + width / 2 ? textRight : right;
+  // the furthest line starting at the text's left edge, when that is most of the width from there.
+  // That edge is the margin, or the leftmost line when all the text stands well in from it (a
+  // narrow block in the middle of a page, like a portrait notice scanned onto a landscape page) and
+  // two lines that fill most of the width from there start together (not a lone centred line, nor
+  // two short centred lines that happen to line up).
+  const full = rows.map(({ line }) => line).filter((line) => line.wPt >= (right - line.xPt) / 2);
+  const startTogether = full.some((a) => full.some((b) => a !== b && Math.abs(a.xPt - b.xPt) < a.hPt / 3));
+  const leftmost = Math.min(...rows.map(({ line }) => line.xPt));
+  const textLeft = startTogether && leftmost - margin >= 0.1 * (right - margin) ? leftmost : margin;
+  const textRight = Math.max(...rows.filter(({ line }) => Math.abs(line.xPt - textLeft) < line.hPt).map(({ line }) => line.xPt + line.wPt));
+  const wrapRight = textRight >= textLeft + (right - textLeft) / 2 ? textRight : right;
   const leftGap = (line: OcrLine) => line.xPt - margin;
   const rightGap = (line: OcrLine) => right - (line.xPt + line.wPt);
 
@@ -190,7 +198,9 @@ export function paragraphsFromLines(
     return sharesLeft || continuesItem;
   };
   const aligns = rows.map(({ line }, i): WordParagraph['align'] => {
-    if (offCentre(line) <= centreTolerance && leftGap(line) >= 6 && rightGap(line) >= 6 && !leftAligned(i)) return 'center';
+    // Stands in from the text's own left edge too: in a narrow block centred on the page, a full
+    // line is in the middle without being centred.
+    if (offCentre(line) <= centreTolerance && leftGap(line) >= 6 && line.xPt - textLeft >= 6 && rightGap(line) >= 6 && !leftAligned(i)) return 'center';
     if (rightGap(line) <= 6 && leftGap(line) > width * 0.4) return 'right';
     return 'left';
   });

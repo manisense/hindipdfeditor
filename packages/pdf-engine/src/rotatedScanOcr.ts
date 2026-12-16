@@ -210,9 +210,9 @@ export function mapRotatedLinesToPage(
       pageHeightPx,
       rotation,
     );
-    const { baseline: _dropped, ...rest } = line;
-    void _dropped;
-    return { ...rest, ...mapped };
+    // The baseline is a row of the turned image, not of the page: it is kept as such.
+    const { baseline, ...rest } = line;
+    return { ...rest, ...mapped, ...(baseline !== undefined ? { uprightBaseline: baseline } : {}) };
   });
 }
 

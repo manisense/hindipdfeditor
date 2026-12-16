@@ -16,6 +16,11 @@ export type RecognizedLine = {
   /** Baseline, in background-image px from the top, when the engine reports one. */
   baseline?: number;
   /**
+   * For a line read on a page image turned upright (whose box was mapped back to the page): its
+   * baseline in the turned image, in background-image px from that image's top.
+   */
+  uprightBaseline?: number;
+  /**
    * The engine's row height (Tesseract's row_height: x-height plus ascender and descender room),
    * in background-image px, when it reports one: a steadier guide to font size than the box.
    */

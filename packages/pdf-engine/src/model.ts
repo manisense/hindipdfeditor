@@ -101,6 +101,12 @@ export type OcrLine = {
   font?: FontHint;
   /** Read through a font whose text map was rebuilt from the font itself (web ADR 0022). */
   repaired?: true;
+  /**
+   * For a line of a sideways scan (see `rotation`): its baseline on the page turned upright, in PDF
+   * points from that page's top. `baselineYPt` is left out for such lines, as no row of the page
+   * itself is their baseline.
+   */
+  uprightBaselineYPt?: number;
   /** Clockwise degrees applied to the page image to read a sideways scan upright. */
   rotation?: 90 | 270;
   /**

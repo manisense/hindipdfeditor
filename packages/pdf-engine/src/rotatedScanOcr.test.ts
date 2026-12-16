@@ -80,7 +80,7 @@ describe('rotatedScanOcr coordinate mapping', () => {
     expect(back.hPt).toBeCloseTo(uprightBox.height / 2, 4);
   });
 
-  it('drops horizontal baseline when mapping rotated lines to original page coordinates', () => {
+  it('keeps the baseline as a row of the turned image when mapping rotated lines to the page', () => {
     const lines: RecognizedLine[] = [
       { text: 'सूचना पत्र', x: 100, y: 50, width: 300, height: 24, confidence: 82, baseline: 70 },
     ];
@@ -88,6 +88,7 @@ describe('rotatedScanOcr coordinate mapping', () => {
     expect(mapped).toHaveLength(1);
     expect(mapped[0].text).toBe('सूचना पत्र');
     expect(mapped[0].baseline).toBeUndefined();
+    expect(mapped[0].uprightBaseline).toBe(70);
     expect(mapped[0].x).toBe(50);
     expect(mapped[0].y).toBe(400);
     expect(mapped[0].width).toBe(24);

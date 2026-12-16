@@ -39,6 +39,30 @@ describe('paragraphsFromLines', () => {
     expect(paragraphs.map((p) => p.text.split(' ').pop())).toEqual(['होगा।', 'लाएँ।']);
   });
 
+  it('joins the paragraphs of a narrow block in the middle of a wide page, not centring them', () => {
+    // A portrait notice scanned onto a landscape page and turned upright: text 252–589 pt of 842.
+    const ocr = (text: string, xPt: number, yPt: number, wPt: number): OcrLine => ({
+      id: text, text, xPt, yPt, wPt, hPt: 8, baselineYPt: yPt + 7, fontSizePt: 8.9, source: 'ocr',
+    });
+    const paragraphs = paragraphsFromLines(
+      [
+        ocr('सूचना', 405.5, 71.5, 27.5),
+        ocr('सभी अभिभावकों को सूचित किया जाता है कि विद्यालय का वार्षिक कार्यक्रम शुक्रवार को', 252.5, 130, 331),
+        ocr('से आयोजित होगा। कार्यक्रम में छात्र-छात्राओं की सांस्कृतिक प्रस्तुतियाँ होंगी।', 253, 142.5, 317.5),
+        ocr('अधिक जानकारी के लिए श्री राजेंद्र प्रसाद त्रिपाठी से फ़ोन पर संपर्क करें।', 255, 293.5, 314),
+        ocr('ज़रूरी सूचनाएँ विद्यालय की वेबसाइट और समूह पर भी दी जाएँगी।', 254.5, 307, 316),
+      ],
+      842,
+      84,
+      758,
+    );
+    expect(paragraphs.map((p) => [p.align, p.text.split(' ')[0]])).toEqual([
+      ['center', 'सूचना'],
+      ['left', 'सभी'],
+      ['left', 'अधिक'],
+    ]);
+  });
+
   it('keeps headings separate, with their size and weight', () => {
     const [heading, body] = paragraphsFromLines([line('Title', 72, 60, 120, 24, true), line('Body text', 72, 100, 300)], 600);
     expect(heading).toMatchObject({ text: 'Title', bold: true });
