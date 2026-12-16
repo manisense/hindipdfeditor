@@ -68,6 +68,34 @@ function covered(lines: readonly Ruling[], at: number, from: number, to: number)
  * @returns Tables of at least two cells, top to bottom.
  */
 export function detectTables(rulings: readonly Ruling[]): DetectedTable[] {
+  return grids(rulings).filter((grid) => grid.cells.length >= 2);
+}
+
+/**
+ * Boxes on a page: rectangles drawn on all four sides with no lines across them (a frame around a
+ * note, or around the whole page), as one-cell tables.
+ *
+ * @param rulings Ruling segments in editor space (pt, top-left origin).
+ */
+export function detectBoxes(rulings: readonly Ruling[]): DetectedTable[] {
+  const lines = mergeCollinear(rulings);
+  return grids(rulings).filter((grid) => {
+    if (grid.columns.length !== 2 || grid.rows.length !== 2) return false;
+    const [left, right] = grid.columns;
+    const [top, bottom] = grid.rows;
+    const horizontals = lines.filter((l) => l.horizontal);
+    const verticals = lines.filter((l) => !l.horizontal);
+    return (
+      covered(horizontals, top, left, right) &&
+      covered(horizontals, bottom, left, right) &&
+      covered(verticals, left, top, bottom) &&
+      covered(verticals, right, top, bottom)
+    );
+  });
+}
+
+/** Grids of crossing lines on a page, of one cell or more, top to bottom. */
+function grids(rulings: readonly Ruling[]): DetectedTable[] {
   const lines = mergeCollinear(rulings);
   const seen = new Set<Ruling>();
   const tables: DetectedTable[] = [];
@@ -92,7 +120,7 @@ export function detectTables(rulings: readonly Ruling[]): DetectedTable[] {
     const verticals = group.filter((l) => !l.horizontal);
     const columns = cluster(verticals.map((l) => l.at));
     const rows = cluster(horizontals.map((l) => l.at));
-    if (columns.length < 2 || rows.length < 2 || (columns.length - 1) * (rows.length - 1) < 2) continue;
+    if (columns.length < 2 || rows.length < 2) continue;
 
     const nRows = rows.length - 1;
     const nCols = columns.length - 1;

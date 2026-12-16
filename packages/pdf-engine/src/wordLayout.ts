@@ -741,6 +741,52 @@ function bandTables(fills: readonly ColorBox[], lines: readonly OcrLine[], table
   return bands;
 }
 
+/**
+ * Boxes drawn around text, kept as one-cell ruled tables so the frame stays: a box holding text
+ * whose lines all sit inside it, with no other text level with it, smaller than a page background,
+ * and clear of tables and of boxes kept before it. Frames around the whole page and empty boxes
+ * are left out.
+ *
+ * @param boxes One-cell boxes (see `detectBoxes`), in pt.
+ * @param lines The page's lines, in pt.
+ * @param tables The page's tables, in pt.
+ * @param pageWidthPt Page width, in pt.
+ * @param pageHeightPt Page height, in pt.
+ */
+export function textBoxes(
+  boxes: readonly DetectedTable[],
+  lines: readonly OcrLine[],
+  tables: readonly DetectedTable[],
+  pageWidthPt: number,
+  pageHeightPt: number,
+): DetectedTable[] {
+  const kept: DetectedTable[] = [];
+  const inside = (box: DetectedTable, line: OcrLine) => {
+    const { x, y } = centreOf(line);
+    return x >= box.xPt && x <= box.xPt + box.wPt && y >= box.yPt && y <= box.yPt + box.hPt;
+  };
+  for (const box of boxes) {
+    if (box.wPt * box.hPt >= BACKGROUND_SHARE * pageWidthPt * pageHeightPt) continue;
+    if ([...tables, ...kept].some((table) => overlapArea(table, box) > 0)) continue;
+    const held = lines.filter((line) => line.text.trim() && inside(box, line));
+    if (held.length === 0) continue;
+    // A box beside other text (a photo box next to a form) stays out: the page is read top to
+    // bottom, and text level with a table is not read.
+    const beside = lines.some((line) => line.text.trim() && !held.includes(line) && line.yPt < box.yPt + box.hPt && line.yPt + line.hPt > box.yPt);
+    if (beside) continue;
+    const slack = 1;
+    const within = held.every(
+      (line) =>
+        line.xPt >= box.xPt - slack &&
+        line.xPt + line.wPt <= box.xPt + box.wPt + slack &&
+        line.yPt >= box.yPt - slack &&
+        line.yPt + line.hPt <= box.yPt + box.hPt + slack,
+    );
+    if (within) kept.push(box);
+  }
+  return kept;
+}
+
 /** Gaps above and below a cell's text closer than this share of the larger one are centred text. */
 const CENTRED_GAPS = 0.3;
 /** Gaps smaller than this many line heights are padding, not placement. */

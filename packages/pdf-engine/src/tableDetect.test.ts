@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Ruling } from './pdfRulings';
-import { detectTables } from './tableDetect';
+import { detectBoxes, detectTables } from './tableDetect';
 
 const h = (at: number, from: number, to: number): Ruling => ({ horizontal: true, at, from, to });
 const v = (at: number, from: number, to: number): Ruling => ({ horizontal: false, at, from, to });
@@ -54,5 +54,18 @@ describe('detectTables', () => {
   it('keeps separate tables apart, top to bottom', () => {
     const tables = detectTables([...grid([50, 100, 150], [400, 420]), ...grid([50, 100, 150], [100, 120])]);
     expect(tables.map((t) => t.yPt)).toEqual([100, 400]);
+  });
+});
+
+describe('detectBoxes', () => {
+  it('finds a rectangle drawn on all four sides as a one-cell box', () => {
+    const boxes = detectBoxes([h(70, 50, 300), h(90, 50, 300), v(50, 70, 90), v(300, 70, 90)]);
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0]).toMatchObject({ xPt: 50, yPt: 70, wPt: 250, hPt: 20, cells: [{ row: 0, col: 0 }] });
+  });
+
+  it('leaves out an open frame and a grid of several cells', () => {
+    expect(detectBoxes([h(70, 50, 300), h(90, 50, 300), v(50, 70, 90), v(300, 70, 75)])).toEqual([]);
+    expect(detectBoxes([h(70, 50, 300), h(90, 50, 300), v(50, 70, 90), v(150, 70, 90), v(300, 70, 90)])).toEqual([]);
   });
 });

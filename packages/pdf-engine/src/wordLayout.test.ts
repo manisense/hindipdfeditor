@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DetectedTable } from './tableDetect';
-import { fontSizePtOf, pageBlocks, pageMargins, paragraphsFromLines } from './wordLayout';
+import { fontSizePtOf, pageBlocks, pageMargins, paragraphsFromLines, textBoxes } from './wordLayout';
 import type { OcrLine } from './model';
 
 const line = (text: string, xPt: number, yPt: number, wPt: number, hPt = 12, bold = false): OcrLine => ({
@@ -456,5 +456,29 @@ describe('pageMargins', () => {
 
   it('keeps half an inch on an empty page', () => {
     expect(pageMargins([], [], 595, 842)).toEqual({ leftPt: 36, rightPt: 36, topPt: 36, bottomPt: 36 });
+  });
+});
+
+describe('textBoxes', () => {
+  const box = (xPt: number, yPt: number, wPt: number, hPt: number): DetectedTable => ({
+    xPt, yPt, wPt, hPt, columns: [xPt, xPt + wPt], rows: [yPt, yPt + hPt], cells: [{ row: 0, col: 0, rowSpan: 1, colSpan: 1, xPt, yPt, wPt, hPt }], ruled: true,
+  });
+
+  it('keeps a box around a note and leaves out a page frame and an empty box', () => {
+    const note = line('नमूना दस्तावेज़ — केवल परीक्षण के लिए', 56, 72, 220, 9);
+    const body = line('सभी अभिभावकों को सूचित किया जाता है', 56, 200, 400);
+    const kept = textBoxes([box(54, 70, 226, 13), box(20, 20, 555, 800), box(300, 300, 100, 60)], [note, body], [], 595, 842);
+    expect(kept.map((b) => b.yPt)).toEqual([70]);
+  });
+
+  it('leaves out a box beside other text', () => {
+    const photo = line('Recent Passport Size Photograph', 480, 115, 60, 9);
+    const body = line('Certificate No.: ........ Date: ........', 68, 115, 330, 9);
+    expect(textBoxes([box(471, 110, 75, 65)], [photo, body], [], 595, 842)).toEqual([]);
+  });
+
+  it('leaves out a box that text runs across', () => {
+    const across = line('Label: value written over the box edge', 56, 72, 300, 9);
+    expect(textBoxes([box(54, 70, 120, 13)], [across], [], 595, 842)).toEqual([]);
   });
 });

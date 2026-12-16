@@ -23,8 +23,8 @@ import { detectRunningHeadersFooters } from './runningHeaders';
 import { withUnderlines } from './textUnderline';
 import { missingGlyphPagesOf, sharedPdfDocument } from './sharedPdfDocument';
 import { OPS, Util } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { detectTables, type DetectedTable } from './tableDetect';
-import { pageBlocks, pageMargins, type WordPicture } from './wordLayout';
+import { detectBoxes, detectTables, type DetectedTable } from './tableDetect';
+import { pageBlocks, pageMargins, textBoxes, type WordPicture } from './wordLayout';
 import type { OcrLine, PageState } from './model';
 
 /** Scale pages are rendered at for reading, in px per PDF point (as the editor uses). */
@@ -206,6 +206,8 @@ export async function convertPdfToWord(
         pageLines = await withCellText(pageIndex, pageLines, scanned, rotation);
       }
     }
+    // Boxes drawn around text (a framed note) keep their frame as a one-cell table.
+    if (!rotation) tables = [...tables, ...textBoxes(detectBoxes(rulings), pageLines, tables, page.widthPt, page.heightPt)];
     // Tables without drawn lines, found from how their text lines up.
     tables = [...tables, ...detectAlignedTables(pageLines, tables)].sort((a, b) => a.yPt - b.yPt);
     return {
