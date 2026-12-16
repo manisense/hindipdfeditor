@@ -243,14 +243,14 @@ describe("translation chunking", () => {
     return { run } as unknown as Ai & { run: typeof run };
   }
 
-  it("splits into parallel chunks of ten and keeps line order", async () => {
+  it("splits into parallel chunks of five and keeps line order", async () => {
     const ai = echoAi();
     const response = await translateWithProviders(
       big,
       environment(ai),
       vi.fn<typeof fetch>(),
     );
-    expect(ai.run).toHaveBeenCalledTimes(3);
+    expect(ai.run).toHaveBeenCalledTimes(5);
     expect(response.results.map((result) => result.id)).toEqual(
       lines.map((line) => line.id),
     );

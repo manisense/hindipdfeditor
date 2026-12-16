@@ -33,12 +33,20 @@ function interactionText(value: unknown): string {
   return text;
 }
 
+type GeminiCall = { model: string; attempts: number; timeoutMs: number };
+
 async function geminiRequest(
   env: Env,
   body: Record<string, unknown>,
   fetchImpl: typeof fetch,
+  call: GeminiCall = {
+    model: env.GEMINI_MODEL,
+    attempts: 2,
+    timeoutMs: 30_000,
+  },
 ): Promise<unknown> {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  const last = call.attempts - 1;
+  for (let attempt = 0; attempt <= last; attempt += 1) {
     let response: Response;
     try {
       response = await fetchImpl(GEMINI_ENDPOINT, {
@@ -48,14 +56,14 @@ async function geminiRequest(
           "x-goog-api-key": env.GEMINI_API_KEY,
         },
         body: JSON.stringify({
-          model: env.GEMINI_MODEL,
+          model: call.model,
           store: false,
           ...body,
         }),
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(call.timeoutMs),
       });
     } catch {
-      if (attempt === 0) continue;
+      if (attempt < last) continue;
       throw new ApiError(
         "TEMPORARILY_UNAVAILABLE",
         "Gemini is temporarily unavailable.",
@@ -65,7 +73,7 @@ async function geminiRequest(
     }
     const json: unknown = await response.json().catch(() => null);
     if (response.ok) return json;
-    if (attempt === 0 && [429, 500, 503, 504].includes(response.status))
+    if (attempt < last && [429, 500, 503, 504].includes(response.status))
       continue;
     if (response.status === 429) {
       throw new ApiError(
@@ -90,32 +98,58 @@ async function geminiRequest(
   );
 }
 
+/** Translation models to try in order: `GEMINI_TRANSLATION_MODELS` (comma list), else `GEMINI_MODEL`. */
+function translationModels(env: Env): string[] {
+  const listed = (env.GEMINI_TRANSLATION_MODELS ?? "")
+    .split(",")
+    .map((model) => model.trim())
+    .filter(Boolean);
+  return listed.length > 0 ? listed : [env.GEMINI_MODEL];
+}
+
+/**
+ * Translates with Gemini's fast models, minimal thinking, 15 s per try. A busy
+ * (429/503), timed-out or malformed answer hands over to the next model.
+ */
 export async function translateWithGemini(
   request: TranslationRequest,
   env: Env,
   fetchImpl: typeof fetch,
 ): Promise<TranslationResponse> {
-  return translateLines(request, {
-    name: env.GEMINI_MODEL,
-    label: "Gemini",
-    generate: async ({ system, input, schema }) =>
-      interactionText(
-        await geminiRequest(
-          env,
-          {
-            system_instruction: system,
-            input,
-            generation_config: { thinking_level: "medium" },
-            response_format: {
-              type: "text",
-              mime_type: "application/json",
-              schema,
-            },
-          },
-          fetchImpl,
-        ),
-      ),
-  });
+  const models = translationModels(env);
+  // A lone model keeps one retry; with several, a busy model hands over instead.
+  const attempts = models.length === 1 ? 2 : 1;
+  let lastError: unknown;
+  for (const model of models) {
+    try {
+      return await translateLines(request, {
+        name: model,
+        label: "Gemini",
+        generate: async ({ system, input, schema }) =>
+          interactionText(
+            await geminiRequest(
+              env,
+              {
+                system_instruction: system,
+                input,
+                generation_config: { thinking_level: "minimal" },
+                response_format: {
+                  type: "text",
+                  mime_type: "application/json",
+                  schema,
+                },
+              },
+              fetchImpl,
+              { model, attempts, timeoutMs: 15_000 },
+            ),
+          ),
+      });
+    } catch (error) {
+      lastError = error;
+      if (!(error instanceof ApiError) || !error.retryable) throw error;
+    }
+  }
+  throw lastError;
 }
 
 export async function ocrWithGemini(

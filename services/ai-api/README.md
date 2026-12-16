@@ -5,8 +5,9 @@ Shared Cloudflare Worker for Android and web translation plus explicitly consent
 ## Security model
 
 - Translation runs on Cloudflare Workers AI (`AI` binding, model in `WORKERS_AI_MODEL`) in chunks
-  of 10 lines; a chunk falls back to Gemini on error, timeout or bad JSON, and lines that fail
-  validation are retried on Gemini. AI OCR uses Gemini only. See web ADR 0035.
+  of 5 lines; a chunk falls back to Gemini on error, timeout or bad JSON, and lines that fail
+  validation are retried on Gemini. The fallback tries `GEMINI_TRANSLATION_MODELS` in order
+  (fast lite models, minimal thinking). AI OCR uses `GEMINI_MODEL`. See web ADR 0035.
 - The Gemini key exists only as the `GEMINI_API_KEY` Worker secret.
 - Gemini Interactions requests are stateless (`store: false`).
 - Translation sends recognized line text, not PDF files.

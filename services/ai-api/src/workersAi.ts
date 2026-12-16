@@ -9,8 +9,9 @@ import { translateLines } from "./translation";
 
 // Lines per request are capped at 40, so a full answer fits well inside this.
 const MAX_OUTPUT_TOKENS = 4096;
-// Leaves room for a Gemini fallback inside the apps' 35 s request timeout.
-const CALL_TIMEOUT_MS = 20_000;
+// A 5-line call takes ~5 s; this leaves room for a Gemini fallback inside the
+// apps' 35 s request timeout.
+const CALL_TIMEOUT_MS = 12_000;
 
 type WorkersAiOutput = {
   response?: unknown;

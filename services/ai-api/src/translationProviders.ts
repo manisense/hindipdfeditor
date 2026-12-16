@@ -8,9 +8,9 @@ import { asApiError } from "./errors";
 import { translateWithGemini } from "./gemini";
 import { translateWithWorkersAi, workersAiConfigured } from "./workersAi";
 
-// Workers AI writes ~25 tokens/s; 10 lines per call keeps each call near 10 s,
-// well inside the apps' 35 s request timeout, when chunks run in parallel.
-const WORKERS_AI_CHUNK_LINES = 10;
+// Workers AI writes ~25 tokens/s. Measured 16 Dec 2026: 40 lines as 8 parallel
+// 5-line calls took 5.6 s, as 4 x 10 lines 11 s, as one call 31-45 s.
+const WORKERS_AI_CHUNK_LINES = 5;
 
 /**
  * Workers AI first; Gemini (when its key is set) takes over a chunk if Workers AI
