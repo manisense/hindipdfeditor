@@ -50,6 +50,30 @@ describe('detectRunningHeadersFooters', () => {
     ]);
   });
 
+  it('finds a page-number footer that sits at a different height on each page', () => {
+    // A tender form: "Page 1 of 3" at 777 pt, the next two at 805 and 810 pt; a fourth page has none.
+    const pages = [777, 805, 810, null].map((y, i) => ({
+      widthPt: 595,
+      heightPt: 842,
+      lines: [
+        line(`Body text of page ${i + 1}`, 60, 300, 300, 12),
+        ...(y === null ? [] : [line(`Page ${i + 1} of 3`, i === 2 ? 469 : 505, y, 35)]),
+      ],
+    }));
+    const res = detectRunningHeadersFooters(pages);
+    expect(res.omittedPerPage.map((s) => [...s].map((l) => l.text))).toEqual([['Page 1 of 3'], ['Page 2 of 3'], ['Page 3 of 3'], []]);
+    expect(res.footer[0]?.runs).toEqual([{ kind: 'text', text: 'Page ' }, { kind: 'pageNumber' }, { kind: 'text', text: ' of 3' }]);
+  });
+
+  it('keeps other repeated bottom lines at different heights in the body', () => {
+    const pages = [777, 805, 810].map((y, i) => ({
+      widthPt: 595,
+      heightPt: 842,
+      lines: [line(`Signed copy ${i + 1}`, 60, y, 100)],
+    }));
+    expect(detectRunningHeadersFooters(pages).omittedPerPage.map((s) => s.size)).toEqual([0, 0, 0]);
+  });
+
   it('never drops lines on documents with fewer than 3 pages', () => {
     const pages = [1, 2].map((n) => ({
       widthPt: 595,

@@ -482,7 +482,7 @@ export function pageBlocks(
   const tree: LayoutNode<PageItem> = isDigital ? xyCutTree(layoutItems, pageWidthPt) : { kind: 'leaf', items: layoutItems };
 
   const blocks: WordBlock[] = [];
-  /** Bottom of the last table, picture or column block placed, in pt: the space above what follows. */
+  /** Bottom of the last block placed (paragraphs, table, picture or columns), in pt: the space above what follows. */
   let lastBottom = -Infinity;
   /** Bottom of the last paragraphs placed, in pt, while they are the last blocks. */
   let paragraphsBottom = -Infinity;
@@ -534,8 +534,9 @@ export function pageBlocks(
         const spaceBeforePt = i === 0 && Number.isFinite(lastBottom) ? Math.max(0, Math.round(chunkTop - lastBottom)) : paragraph.spaceBeforePt;
         blocks.push({ kind: 'paragraph', paragraph: { ...paragraph, spaceBeforePt } });
       });
-      lastBottom = -Infinity;
       paragraphsBottom = Math.max(...chunk.map((line) => line.yPt + line.hPt));
+      // What follows in another part of the page keeps its gap under these paragraphs.
+      lastBottom = paragraphsBottom;
     };
 
     for (const anchor of anchors) {
