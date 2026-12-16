@@ -134,7 +134,32 @@ export function textImageRows(
   // A row whose area is mostly under the page's own text is a background or underline, not text.
   return rows
     .filter((row) => textLines.reduce((sum, line) => sum + overlapArea(row, line), 0) < 0.5 * row.wPt * row.hPt)
+    .filter((row) => !isSymbolBesideText(row, textLines))
     .slice(0, MAX_TEXT_IMAGE_ROWS);
+}
+
+/** An image row no wider than this many times its height holds one glyph at most. */
+const SYMBOL_ASPECT = 1.5;
+
+/**
+ * Whether an image row adds at most one glyph-sized symbol (a radio button, a tick box, a bullet)
+ * to a line the text layer already has: its width not under that line's text, within two heights
+ * of it, holds one glyph at most. A form field drawn as a picture of a button and its label is
+ * one such row; reading it would only return the label, already in the text layer, a second time.
+ *
+ * @param row Image row, in pt.
+ * @param textLines The page's text-layer lines, in pt.
+ */
+function isSymbolBesideText(row: PtBox, textLines: readonly PtBox[]): boolean {
+  const middle = row.yPt + row.hPt / 2;
+  const onLine = textLines.filter((line) => middle >= line.yPt - row.hPt / 2 && middle <= line.yPt + line.hPt + row.hPt / 2);
+  const near = onLine.some((line) => Math.max(line.xPt - (row.xPt + row.wPt), row.xPt - (line.xPt + line.wPt)) < 2 * row.hPt);
+  if (!near) return false;
+  const covered = onLine.reduce(
+    (sum, line) => sum + Math.max(0, Math.min(row.xPt + row.wPt, line.xPt + line.wPt) - Math.max(row.xPt, line.xPt)),
+    0,
+  );
+  return row.wPt - covered <= SYMBOL_ASPECT * row.hPt;
 }
 
 /** Where one area is cut from the page render and where it sits on the stacked sheet, in px. */

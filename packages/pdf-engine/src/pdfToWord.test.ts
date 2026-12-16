@@ -28,6 +28,87 @@ describe('buildWordDocument', () => {
     expect(xml).toMatch(/w:orient="landscape"/);
   });
 
+  it('sets text in its colour and its original font, or a font of its kind', async () => {
+    const paragraph = (text: string, look: object) => ({
+      kind: 'paragraph' as const,
+      paragraph: { text, fontSizePt: 11, bold: false, italic: false, align: 'left' as const, spaceBeforePt: 0, indentPt: 0, ...look },
+    });
+    const blob = await buildWordDocument([
+      {
+        widthPt: 595,
+        heightPt: 842,
+        blocks: [
+          paragraph('Red Cambria', { color: 'ff0000', family: 'Cambria', serif: true, underline: true }),
+          paragraph('Unknown serif', { serif: true }),
+          paragraph('Unknown sans', { serif: false }),
+        ],
+      },
+    ]);
+    const xml = strFromU8(unzipSync(new Uint8Array(await blob.arrayBuffer()))['word/document.xml']);
+    expect(xml).toContain('<w:color w:val="FF0000"/>');
+    expect(xml).toContain('<w:u w:val="single"/>');
+    expect(xml).toContain('w:ascii="Cambria"');
+    expect(xml).toContain('w:ascii="Times New Roman"');
+    expect(xml).toContain('w:ascii="Calibri"');
+  });
+
+  it('writes right and justified alignment, and tabs at their stops', async () => {
+    const paragraph = (text: string, more: object) => ({
+      kind: 'paragraph' as const,
+      paragraph: { text, fontSizePt: 11, bold: false, italic: false, align: 'left' as const, spaceBeforePt: 0, indentPt: 0, ...more },
+    });
+    const blob = await buildWordDocument([
+      {
+        widthPt: 595,
+        heightPt: 842,
+        blocks: [
+          paragraph('Attachment-6', { align: 'right' }),
+          paragraph('Long justified text', { align: 'both' }),
+          paragraph('Name\t:', { tabStopsPt: [49] }),
+          paragraph('A.\tMaximum value', { indentPt: 24, firstLineIndentPt: -24, tabStopsPt: [24] }),
+        ],
+      },
+    ]);
+    const xml = strFromU8(unzipSync(new Uint8Array(await blob.arrayBuffer()))['word/document.xml']);
+    expect(xml).toContain('<w:jc w:val="right"/>');
+    expect(xml).toContain('<w:jc w:val="both"/>');
+    expect(xml).toMatch(/<w:tab w:val="left" w:pos="980"\/>/);
+    expect(xml).toMatch(/<w:ind w:left="480" w:hanging="480"\/>/);
+    expect(xml).toMatch(/<w:t xml:space="preserve">Name<\/w:t><w:tab\/><w:t xml:space="preserve">:<\/w:t>/);
+  });
+
+  it('writes a paragraph that mixes looks as runs, with superscripts', async () => {
+    const blob = await buildWordDocument([
+      {
+        widthPt: 595,
+        heightPt: 842,
+        blocks: [
+          {
+            kind: 'paragraph',
+            paragraph: {
+              text: 'opened(B) as on 1st date',
+              fontSizePt: 11,
+              bold: true,
+              italic: false,
+              align: 'left',
+              spaceBeforePt: 0,
+              indentPt: 0,
+              runs: [
+                { text: 'opened(B) ', bold: true, italic: false },
+                { text: 'as on 1', bold: false, italic: false },
+                { text: 'st', bold: false, italic: false, superscript: true },
+                { text: ' date', bold: false, italic: false },
+              ],
+            },
+          },
+        ],
+      },
+    ]);
+    const xml = strFromU8(unzipSync(new Uint8Array(await blob.arrayBuffer()))['word/document.xml']);
+    expect(xml.match(/<w:r>/g)).toHaveLength(4);
+    expect(xml).toMatch(/<w:vertAlign w:val="superscript"\/>.*?<w:t xml:space="preserve">st<\/w:t>/);
+  });
+
   it('writes a ruled table with column widths and merged cells', async () => {
     const cell = (text: string) => ({ text, fontSizePt: 10, bold: false, italic: false, align: 'left' as const, spaceBeforePt: 0, indentPt: 0 });
     const blob = await buildWordDocument([
@@ -59,6 +140,28 @@ describe('buildWordDocument', () => {
     expect(xml).toContain('आरक्षक / रसोइया');
     expect(xml.match(/<w:tr[ >]/g)).toHaveLength(2);
     expect(xml).toMatch(/<w:tblBorders>[\s\S]*?<w:insideV w:val="single"/);
+  });
+
+  it('shades the cells the PDF fills', async () => {
+    const blob = await buildWordDocument([
+      {
+        widthPt: 595,
+        heightPt: 842,
+        blocks: [
+          {
+            kind: 'table',
+            table: {
+              xPt: 48,
+              borders: false,
+              columnWidthsPt: [519],
+              rows: [{ heightPt: 28, cells: [{ col: 0, colSpan: 1, rowSpan: 1, paragraphs: [], shading: 'b8cce3' }] }],
+            },
+          },
+        ],
+      },
+    ]);
+    const xml = strFromU8(unzipSync(new Uint8Array(await blob.arrayBuffer()))['word/document.xml']);
+    expect(xml).toMatch(/<w:shd [^>]*w:fill="B8CCE3"/);
   });
 
   it('writes a table aligned by space without borders', async () => {

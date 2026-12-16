@@ -9,17 +9,21 @@ import {
   PageNumber,
   PageOrientation,
   Paragraph,
+  ShadingType,
+  Tab,
   Table,
   TableBorders,
   TableCell,
   TableLayoutType,
   TableRow,
+  TabStopType,
   TextRun,
+  VerticalAlign,
   WidthType,
 } from 'docx';
 
 import type { RunningLine } from './runningHeaders';
-import type { WordBlock, WordParagraph, WordPicture, WordTable } from './wordLayout';
+import type { PageMargins, WordBlock, WordParagraph, WordPicture, WordTable } from './wordLayout';
 
 /** One PDF page's text for the Word document. */
 export type WordPage = {
@@ -28,6 +32,8 @@ export type WordPage = {
   heightPt: number;
   /** Paragraphs and tables in reading order. */
   blocks: WordBlock[];
+  /** Margins that put the content where the PDF has it (see `pageMargins`); half an inch when absent. */
+  margins?: PageMargins;
 };
 
 /** Optional document-wide running headers and footers emitted once on the first Word section. */
@@ -38,29 +44,69 @@ export type WordDocumentOptions = {
 
 /** Twentieths of a point (twips), Word's page-layout unit. */
 const TWIPS_PER_PT = 20;
-/** Page margins, in PDF points (half an inch). */
+/** Page margins when a page gives none, in PDF points (half an inch). */
 const MARGIN_PT = 36;
+const DEFAULT_MARGINS: PageMargins = { leftPt: MARGIN_PT, rightPt: MARGIN_PT, topPt: MARGIN_PT, bottomPt: MARGIN_PT };
 /** Latin text font, and the font for Hindi (Word sets Devanagari with the complex-script font). */
 const LATIN_FONT = 'Calibri';
+const LATIN_SERIF_FONT = 'Times New Roman';
 const HINDI_FONT = 'Nirmala UI';
+/** Fonts that hold Devanagari: Hindi in one of them keeps it. */
+const DEVANAGARI_FAMILIES = new Set(['Mangal', 'Nirmala UI', 'Kokila', 'Aparajita', 'Utsaah', 'Arial Unicode MS']);
+
+/** Word fonts for a paragraph: its original family when known, else a common font of its kind. */
+function wordFonts(paragraph: Pick<WordParagraph, 'family' | 'serif'>) {
+  const latin = paragraph.family ?? (paragraph.serif ? LATIN_SERIF_FONT : LATIN_FONT);
+  const cs = paragraph.family && DEVANAGARI_FAMILIES.has(paragraph.family) ? paragraph.family : HINDI_FONT;
+  return { ascii: latin, hAnsi: latin, cs, eastAsia: latin };
+}
+
+const ALIGNMENTS = {
+  left: AlignmentType.LEFT,
+  center: AlignmentType.CENTER,
+  right: AlignmentType.RIGHT,
+  both: AlignmentType.BOTH,
+} as const;
+
+/** A paragraph's left indent, and its first line's offset (hanging or first-line), in twips. */
+function wordIndent(paragraph: WordParagraph): { left?: number; hanging?: number; firstLine?: number } | undefined {
+  const first = paragraph.firstLineIndentPt ?? 0;
+  if (paragraph.indentPt <= 0 && first === 0) return undefined;
+  return {
+    ...(paragraph.indentPt > 0 ? { left: Math.round(paragraph.indentPt * TWIPS_PER_PT) } : {}),
+    ...(first < 0 ? { hanging: Math.round(-first * TWIPS_PER_PT) } : {}),
+    ...(first > 0 ? { firstLine: Math.round(first * TWIPS_PER_PT) } : {}),
+  };
+}
 
 function wordParagraph(paragraph: WordParagraph): Paragraph {
+  const base = {
+    size: paragraph.fontSizePt * 2,
+    sizeComplexScript: paragraph.fontSizePt * 2,
+    font: wordFonts(paragraph),
+    ...(paragraph.underline ? { underline: {} } : {}),
+  };
+  const runs = paragraph.runs ?? [{ text: paragraph.text, bold: paragraph.bold, italic: paragraph.italic, ...(paragraph.color ? { color: paragraph.color } : {}) }];
   return new Paragraph({
-    alignment: paragraph.align === 'center' ? AlignmentType.CENTER : AlignmentType.LEFT,
-    spacing: { before: paragraph.spaceBeforePt * TWIPS_PER_PT, after: 0 },
-    indent: paragraph.indentPt > 0 ? { left: paragraph.indentPt * TWIPS_PER_PT } : undefined,
-    children: [
-      new TextRun({
-        text: paragraph.text,
-        bold: paragraph.bold,
-        boldComplexScript: paragraph.bold,
-        italics: paragraph.italic,
-        italicsComplexScript: paragraph.italic,
-        size: paragraph.fontSizePt * 2,
-        sizeComplexScript: paragraph.fontSizePt * 2,
-        font: { ascii: LATIN_FONT, hAnsi: LATIN_FONT, cs: HINDI_FONT, eastAsia: LATIN_FONT },
-      }),
-    ],
+    alignment: ALIGNMENTS[paragraph.align],
+    spacing: { before: paragraph.spaceBeforePt * TWIPS_PER_PT, after: (paragraph.spaceAfterPt ?? 0) * TWIPS_PER_PT },
+    indent: wordIndent(paragraph),
+    ...(paragraph.tabStopsPt
+      ? { tabStops: paragraph.tabStopsPt.map((pt) => ({ type: TabStopType.LEFT, position: Math.round(pt * TWIPS_PER_PT) })) }
+      : {}),
+    children: runs.map(
+      (run) =>
+        new TextRun({
+          ...base,
+          children: run.text.split('\t').flatMap((piece, i) => (i === 0 ? [piece] : [new Tab(), piece])),
+          bold: run.bold,
+          boldComplexScript: run.bold,
+          italics: run.italic,
+          italicsComplexScript: run.italic,
+          ...(run.color ? { color: run.color.toUpperCase() } : {}),
+          ...(run.superscript ? { superScript: true } : {}),
+        }),
+    ),
   });
 }
 
@@ -89,14 +135,15 @@ function wordPicture(picture: WordPicture, indentPt: number, maxWidthPt: number)
 /** Cell padding, in PDF points (Word's default is about 5.4 pt left and right). */
 const CELL_PADDING_PT = 3;
 
-function wordTable(table: WordTable): Table {
+/** @param marginLeftPt The page's left margin, in PDF points (the table is indented from it). */
+function wordTable(table: WordTable, marginLeftPt: number): Table {
   const twips = (pt: number) => Math.max(0, Math.round(pt * TWIPS_PER_PT));
   return new Table({
     layout: TableLayoutType.FIXED,
     borders: table.borders ? undefined : TableBorders.NONE,
     width: { size: twips(table.columnWidthsPt.reduce((sum, w) => sum + w, 0)), type: WidthType.DXA },
     columnWidths: table.columnWidthsPt.map(twips),
-    indent: { size: twips(table.xPt - MARGIN_PT), type: WidthType.DXA },
+    indent: { size: twips(table.xPt - marginLeftPt), type: WidthType.DXA },
     rows: table.rows.map(
       (row) =>
         new TableRow({
@@ -108,6 +155,8 @@ function wordTable(table: WordTable): Table {
                 rowSpan: cell.rowSpan > 1 ? cell.rowSpan : undefined,
                 width: { size: twips(table.columnWidthsPt.slice(cell.col, cell.col + cell.colSpan).reduce((sum, w) => sum + w, 0)), type: WidthType.DXA },
                 margins: { top: twips(1), bottom: twips(1), left: twips(CELL_PADDING_PT), right: twips(CELL_PADDING_PT) },
+                ...(cell.verticalAlign ? { verticalAlign: cell.verticalAlign === 'center' ? VerticalAlign.CENTER : VerticalAlign.BOTTOM } : {}),
+                ...(cell.shading ? { shading: { type: ShadingType.CLEAR, color: 'auto', fill: cell.shading.toUpperCase() } } : {}),
                 children:
                   cell.paragraphs.length > 0 || cell.pictures?.length
                     ? [
@@ -171,7 +220,9 @@ export async function buildWordDocument(
       : undefined;
   const document = new Document({
     creator: 'Hindi PDF Editor',
-    sections: pages.map((page, index) => ({
+    sections: pages.map((page, index) => {
+      const margins = page.margins ?? DEFAULT_MARGINS;
+      return {
       properties: {
         page: {
           size: {
@@ -180,10 +231,10 @@ export async function buildWordDocument(
             orientation: page.widthPt > page.heightPt ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT,
           },
           margin: {
-            top: MARGIN_PT * TWIPS_PER_PT,
-            bottom: MARGIN_PT * TWIPS_PER_PT,
-            left: MARGIN_PT * TWIPS_PER_PT,
-            right: MARGIN_PT * TWIPS_PER_PT,
+            top: margins.topPt * TWIPS_PER_PT,
+            bottom: margins.bottomPt * TWIPS_PER_PT,
+            left: margins.leftPt * TWIPS_PER_PT,
+            right: margins.rightPt * TWIPS_PER_PT,
           },
         },
       },
@@ -193,13 +244,14 @@ export async function buildWordDocument(
         page.blocks.length > 0
           ? page.blocks.map((block) =>
               block.kind === 'table'
-                ? wordTable(block.table)
+                ? wordTable(block.table, margins.leftPt)
                 : block.kind === 'picture'
-                  ? wordPicture(block.picture, block.indentPt, page.widthPt - 2 * MARGIN_PT - block.indentPt)
+                  ? wordPicture(block.picture, block.indentPt, page.widthPt - margins.leftPt - margins.rightPt - block.indentPt)
                   : wordParagraph(block.paragraph),
             )
           : [new Paragraph({})],
-    })),
+      };
+    }),
   });
   return Packer.toBlob(document);
 }

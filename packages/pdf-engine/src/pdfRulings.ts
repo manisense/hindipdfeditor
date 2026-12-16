@@ -22,6 +22,8 @@ export type PathOps = {
   eoFillStroke: number;
   closeFillStroke: number;
   closeEOFillStroke: number;
+  /** Sets the fill colour (pdf.js gives every device colour as `#rrggbb`); needed for fills only. */
+  setFillRGBColor?: number;
 };
 
 /** pdf.js's encoding of path commands inside constructPath data (DrawOPS). */
@@ -33,6 +35,15 @@ const CLOSE = 4;
 
 /** A ruling segment in PDF user space, in pt: horizontal (y fixed) or vertical (x fixed). */
 export type Ruling = { horizontal: boolean; at: number; from: number; to: number };
+
+/** A coloured box in editor space (pt, top-left origin), colour as six lowercase hex digits. */
+export type ColorBox = { xPt: number; yPt: number; wPt: number; hPt: number; color: string };
+
+/** A filled rectangle with its colour, in PDF user space (pt); colour as six lowercase hex digits. */
+export type PathFill = { x1: number; y1: number; x2: number; y2: number; color: string };
+
+/** Fills this light in every channel are paper, not colour. */
+const WHITE_CHANNEL = 0xf5;
 
 /** Thicker than this (pt), a filled rectangle is a shape, not a line. */
 const MAX_RULE_THICKNESS_PT = 3;
@@ -55,52 +66,42 @@ function rulingFromBox(x1: number, y1: number, x2: number, y2: number): Ruling |
   return null;
 }
 
+/** One straight subpath, in user space, and how it was painted. */
+type Subpath = { points: [number, number][]; stroked: boolean; filled: boolean; fill: string };
+
 /**
- * Every ruling segment the page draws, in PDF user space (pt).
- *
- * @param fnArray pdf.js operator codes.
- * @param argsArray Their arguments; constructPath's are [paint op, [path data], bbox].
+ * Every straight subpath the page paints (subpaths with curves are skipped), in user space, with
+ * the fill colour current when it was painted.
  */
-export function rulingsFromOperators(fnArray: readonly number[], argsArray: readonly unknown[], ops: PathOps): Ruling[] {
+function straightSubpaths(fnArray: readonly number[], argsArray: readonly unknown[], ops: PathOps): Subpath[] {
   const stroking = new Set([ops.stroke, ops.closeStroke, ops.fillStroke, ops.eoFillStroke, ops.closeFillStroke, ops.closeEOFillStroke]);
   const filling = new Set([ops.fill, ops.eoFill, ops.fillStroke, ops.eoFillStroke, ops.closeFillStroke, ops.closeEOFillStroke]);
-  const rulings: Ruling[] = [];
-  const stack: Matrix[] = [];
-  let ctm: Matrix = IDENTITY;
+  const subpaths: Subpath[] = [];
+  type State = { ctm: Matrix; fill: string };
+  const stack: State[] = [];
+  let state: State = { ctm: IDENTITY, fill: '000000' };
   fnArray.forEach((fn, i) => {
     const args = argsArray[i] as unknown[] | null;
-    if (fn === ops.save) stack.push(ctm);
-    else if (fn === ops.restore) ctm = stack.pop() ?? ctm;
-    else if (fn === ops.transform && args) ctm = multiply(ctm, args.slice(0, 6).map(Number) as Matrix);
-    else if (fn === ops.paintFormXObjectBegin) {
-      stack.push(ctm);
+    if (fn === ops.save) stack.push({ ...state });
+    else if (fn === ops.restore) state = stack.pop() ?? state;
+    else if (fn === ops.transform && args) state = { ...state, ctm: multiply(state.ctm, args.slice(0, 6).map(Number) as Matrix) };
+    else if (fn === ops.setFillRGBColor && ops.setFillRGBColor !== undefined) {
+      const hex = String(args?.[0] ?? '').replace(/^#/u, '').toLowerCase();
+      if (/^[0-9a-f]{6}$/u.test(hex)) state = { ...state, fill: hex };
+    } else if (fn === ops.paintFormXObjectBegin) {
+      stack.push({ ...state });
       const matrix = args?.[0] as ArrayLike<number> | null | undefined;
-      if (matrix && matrix.length >= 6) ctm = multiply(ctm, Array.from(matrix).slice(0, 6) as Matrix);
-    } else if (fn === ops.paintFormXObjectEnd) ctm = stack.pop() ?? ctm;
+      if (matrix && matrix.length >= 6) state = { ...state, ctm: multiply(state.ctm, Array.from(matrix).slice(0, 6) as Matrix) };
+    } else if (fn === ops.paintFormXObjectEnd) state = stack.pop() ?? state;
     else if (fn === ops.constructPath && args) {
       const paint = Number(args[0]);
       const data = (args[1] as ArrayLike<unknown> | undefined)?.[0] as ArrayLike<number> | null | undefined;
       if (!data || !(stroking.has(paint) || filling.has(paint))) return;
-      // Split into subpaths of straight segments; a subpath with a curve is not a ruling.
+      const { ctm, fill } = state;
       let points: [number, number][] = [];
       let curved = false;
       const flush = () => {
-        if (points.length >= 2 && !curved) {
-          const xs = points.map((p) => p[0]);
-          const ys = points.map((p) => p[1]);
-          if (filling.has(paint)) {
-            const ruling = rulingFromBox(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys));
-            if (ruling) rulings.push(ruling);
-          }
-          if (stroking.has(paint)) {
-            for (let k = 1; k < points.length; k++) {
-              const [ax, ay] = points[k - 1];
-              const [bx, by] = points[k];
-              const ruling = rulingFromBox(ax, ay, bx, by);
-              if (ruling && Math.min(Math.abs(bx - ax), Math.abs(by - ay)) < 0.5) rulings.push(ruling);
-            }
-          }
-        }
+        if (points.length >= 2 && !curved) subpaths.push({ points, stroked: stroking.has(paint), filled: filling.has(paint), fill });
         points = [];
         curved = false;
       };
@@ -127,5 +128,58 @@ export function rulingsFromOperators(fnArray: readonly number[], argsArray: read
       flush();
     }
   });
+  return subpaths;
+}
+
+/**
+ * Every ruling segment the page draws, in PDF user space (pt).
+ *
+ * @param fnArray pdf.js operator codes.
+ * @param argsArray Their arguments; constructPath's are [paint op, [path data], bbox].
+ */
+export function rulingsFromOperators(fnArray: readonly number[], argsArray: readonly unknown[], ops: PathOps): Ruling[] {
+  const rulings: Ruling[] = [];
+  for (const { points, stroked, filled } of straightSubpaths(fnArray, argsArray, ops)) {
+    const xs = points.map((p) => p[0]);
+    const ys = points.map((p) => p[1]);
+    if (filled) {
+      const ruling = rulingFromBox(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys));
+      if (ruling) rulings.push(ruling);
+    }
+    if (stroked) {
+      for (let k = 1; k < points.length; k++) {
+        const [ax, ay] = points[k - 1];
+        const [bx, by] = points[k];
+        const ruling = rulingFromBox(ax, ay, bx, by);
+        if (ruling && Math.min(Math.abs(bx - ax), Math.abs(by - ay)) < 0.5) rulings.push(ruling);
+      }
+    }
+  }
   return rulings;
+}
+
+/**
+ * Filled rectangles the page paints in a colour (cell shading, coloured bands), in PDF user space
+ * (pt). Lines (see `rulingsFromOperators`), white boxes and shapes that are not upright
+ * rectangles are left out.
+ *
+ * @param fnArray pdf.js operator codes.
+ * @param argsArray Their arguments; constructPath's are [paint op, [path data], bbox].
+ */
+export function fillsFromOperators(fnArray: readonly number[], argsArray: readonly unknown[], ops: PathOps): PathFill[] {
+  const fills: PathFill[] = [];
+  for (const { points, filled, fill } of straightSubpaths(fnArray, argsArray, ops)) {
+    if (!filled) continue;
+    const xs = points.map((p) => p[0]);
+    const ys = points.map((p) => p[1]);
+    const [x1, x2, y1, y2] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    if (x2 - x1 <= MAX_RULE_THICKNESS_PT || y2 - y1 <= MAX_RULE_THICKNESS_PT) continue;
+    // Upright rectangles only: every corner on the box.
+    const onBox = points.every(([x, y]) => (Math.abs(x - x1) < 0.5 || Math.abs(x - x2) < 0.5) && (Math.abs(y - y1) < 0.5 || Math.abs(y - y2) < 0.5));
+    if (!onBox || points.length < 4) continue;
+    const channels = [0, 2, 4].map((at) => parseInt(fill.slice(at, at + 2), 16));
+    if (channels.every((c) => c >= WHITE_CHANNEL)) continue;
+    fills.push({ x1, y1, x2, y2, color: fill });
+  }
+  return fills;
 }

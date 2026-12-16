@@ -103,7 +103,15 @@ export type OcrLine = {
   repaired?: true;
   /** Clockwise degrees applied to the page image to read a sideways scan upright. */
   rotation?: 90 | 270;
+  /**
+   * The line's pieces in reading order when they differ in look; their texts joined are `text`.
+   * Absent when the whole line has one look (then `font` is its look).
+   */
+  spans?: TextSpan[];
 };
+
+/** A piece of a line in one look, when a line mixes looks (a bold label, then plain text). */
+export type TextSpan = { text: string; font?: FontHint; superscript?: boolean };
 
 export type FontHint = {
   serif: boolean;
@@ -111,6 +119,12 @@ export type FontHint = {
   italic: boolean;
   /** Bundled family that matches the original exactly or by metrics, when there is one. */
   match?: 'Hind' | 'Tinos' | 'Arimo' | 'Carlito' | 'Caladea';
+  /** The original font's family as Word and Windows name it (`Times New Roman`), when it is a common one. */
+  family?: string;
+  /** Fill colour of the text as six lowercase hex digits (`ff0000`), when it is not black. */
+  color?: string;
+  /** The text is underlined (the PDF draws a line under it). */
+  underline?: boolean;
   /**
    * Stroke painted around the glyphs to embolden them ("faux bold", text render mode 2), as a
    * share of the font size; absent when the text is only filled.

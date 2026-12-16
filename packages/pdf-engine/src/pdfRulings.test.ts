@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { rulingsFromOperators, type PathOps } from './pdfRulings';
+import { fillsFromOperators, rulingsFromOperators, type PathOps } from './pdfRulings';
 
 const OPS: PathOps = {
   save: 10,
@@ -17,6 +17,7 @@ const OPS: PathOps = {
   eoFillStroke: 25,
   closeFillStroke: 26,
   closeEOFillStroke: 27,
+  setFillRGBColor: 30,
 };
 // DrawOPS: moveTo 0, lineTo 1, curveTo 2, closePath 4.
 const rect = (x: number, y: number, w: number, h: number) => [0, x, y, 1, x + w, y, 1, x + w, y + h, 1, x, y + h, 4];
@@ -47,5 +48,38 @@ describe('rulingsFromOperators', () => {
       { horizontal: true, at: 0, from: 0, to: 100 },
       { horizontal: false, at: 100, from: 0, to: 50 },
     ]);
+  });
+});
+
+describe('fillsFromOperators', () => {
+  it('reads coloured filled rectangles with their colour, and skips white ones and lines', () => {
+    const fn = [OPS.save, OPS.setFillRGBColor, OPS.constructPath, OPS.restore, OPS.constructPath, OPS.setFillRGBColor, OPS.constructPath, OPS.constructPath];
+    const args = [
+      null,
+      ['#b8cce3'],
+      [OPS.fill, [Float32Array.from(rect(48, 700, 520, 28))], null],
+      null,
+      // Black after restore: kept (a black box is a fill too).
+      [OPS.fill, [Float32Array.from(rect(10, 10, 20, 20))], null],
+      ['#ffffff'],
+      [OPS.fill, [Float32Array.from(rect(0, 0, 595, 842))], null],
+      [OPS.fill, [Float32Array.from(rect(0, 0, 200, 0.5))], null],
+    ];
+    expect(fillsFromOperators(fn, args, OPS)).toEqual([
+      { x1: 48, y1: 700, x2: 568, y2: 728, color: 'b8cce3' },
+      { x1: 10, y1: 10, x2: 30, y2: 30, color: '000000' },
+    ]);
+  });
+
+  it('skips stroked-only paths, curves and shapes that are not rectangles', () => {
+    const triangle = [0, 0, 0, 1, 50, 0, 1, 25, 40, 4];
+    const fn = [OPS.setFillRGBColor, OPS.constructPath, OPS.constructPath, OPS.constructPath];
+    const args = [
+      ['#ccffcc'],
+      [OPS.stroke, [Float32Array.from(rect(0, 0, 50, 50))], null],
+      [OPS.fill, [Float32Array.from(triangle)], null],
+      [OPS.fill, [Float32Array.from([0, 0, 0, 2, 10, 10, 20, 20, 30, 30, 4])], null],
+    ];
+    expect(fillsFromOperators(fn, args, OPS)).toEqual([]);
   });
 });

@@ -17,9 +17,9 @@ import {
   isPureScanImageLayout,
 } from './invisibleOcrLayer';
 import { pageContents } from './pdfPageContents';
-import { rulingsFromOperators, type Ruling } from './pdfRulings';
-import { strokeEmPerItem, strokeRunsFromOperators } from './textStroke';
-import type { FontHint, OcrLine } from './model';
+import { fillsFromOperators, rulingsFromOperators, type ColorBox, type Ruling } from './pdfRulings';
+import { fillPerItem, strokeEmPerItem, strokeRunsFromOperators } from './textStroke';
+import type { FontHint, OcrLine, TextSpan } from './model';
 
 export type EmbeddedTextRun = {
   text: string;
@@ -39,6 +39,8 @@ export type EmbeddedTextRun = {
   unmeasured?: boolean;
   /** Drawn with a font whose text map was rebuilt from the font itself (web ADR 0022). */
   repaired?: boolean;
+  /** A line's pieces by look, when they differ (see `OcrLine.spans`). */
+  spans?: TextSpan[];
 };
 
 const LINE_Y_TOLERANCE_RATIO = 0.55;
@@ -183,6 +185,8 @@ export async function extractEmbeddedTextLines(
     readTextImages?: (rows: PtBox[]) => Promise<(string | null)[]>;
     /** Filled with the page's ruling segments (table borders), in editor space (pt, top-left origin). */
     rulings?: Ruling[];
+    /** Filled with the page's coloured filled rectangles (shading, bands), in editor space (pt). */
+    fills?: ColorBox[];
     /**
      * Filled with the rows of text drawn as images that the text layer does not cover (see
      * `textImageRows`), in editor space (pt), without reading them.
@@ -263,10 +267,10 @@ export async function extractEmbeddedTextLines(
         }, '');
       }
     }
-    const itemStrokes = strokeEmPerItem(
-      textContent.items.map((item) => ('str' in item ? item.str : '')),
-      strokeRunsFromOperators(operators.fnArray, operators.argsArray, OPS),
-    );
+    const itemStrings = textContent.items.map((item) => ('str' in item ? item.str : ''));
+    const paintRuns = strokeRunsFromOperators(operators.fnArray, operators.argsArray, OPS);
+    const itemStrokes = strokeEmPerItem(itemStrings, paintRuns);
+    const itemFills = fillPerItem(itemStrings, paintRuns);
     const runs: EmbeddedTextRun[] = [];
     const runOfItem = new Map<number, EmbeddedTextRun>();
     let degraded = false;
@@ -353,12 +357,15 @@ export async function extractEmbeddedTextLines(
         baselineYPt: baselineY,
         // Converted KrutiDev runs carry no usable style information (pdf.js guesses "serif");
         // Noto Sans is the closer look for them.
-        font: legacyFonts.has(item.fontName)
-          ? { serif: false, bold: false, italic: Math.abs(item.transform[2]) > 0.001 }
-          : withStroke(
-              fontHintFromPdfFont(fontNameOf(item.fontName), style?.fontFamily, Math.abs(item.transform[2]) > 0.001),
-              itemStrokes[itemIndex],
-            ),
+        font: withColor(
+          legacyFonts.has(item.fontName)
+            ? { serif: false, bold: false, italic: Math.abs(item.transform[2]) > 0.001 }
+            : withStroke(
+                fontHintFromPdfFont(fontNameOf(item.fontName), style?.fontFamily, Math.abs(item.transform[2]) > 0.001),
+                itemStrokes[itemIndex],
+              ),
+          itemFills[itemIndex],
+        ),
       };
       runs.push(run);
       runOfItem.set(itemIndex, run);
@@ -395,6 +402,12 @@ export async function extractEmbeddedTextLines(
       }
       options.rulings?.push(...rulings);
     }
+    if (options.fills) {
+      for (const fill of fillsFromOperators(operators.fnArray, operators.argsArray, OPS)) {
+        const [x1, y1, x2, y2] = viewport.convertToViewportRectangle([fill.x1, fill.y1, fill.x2, fill.y2]);
+        options.fills.push({ xPt: Math.min(x1, x2), yPt: Math.min(y1, y2), wPt: Math.abs(x2 - x1), hPt: Math.abs(y2 - y1), color: fill.color });
+      }
+    }
     const images =
       options.readTextImages || options.textImageRows || options.pictures
         ? imageRectsFromOperators(operators.fnArray, operators.argsArray, OPS).map((rect) => {
@@ -427,9 +440,11 @@ export async function extractEmbeddedTextLines(
 
     const lines = clusterRunsIntoLines(withUnmeasuredRunsJoined(withoutRepeatedRuns(runs)), { spacesDrawn: spaceAfter !== null }).map((line) => {
       const repaired = options.glyphReadings ? repairText(line.text, options.glyphReadings, isGlyphPlaceholder) : line.text;
-      if (options.keepGlyphPlaceholders || !hasGlyphPlaceholder(repaired)) return { ...line, text: repaired };
+      // Pieces by look hold the text as it was: they no longer apply once it changes.
+      const withText = (text: string) => (text === line.text ? line : { ...line, text, spans: undefined });
+      if (options.keepGlyphPlaceholders || !hasGlyphPlaceholder(repaired)) return withText(repaired);
       degraded = true;
-      return { ...line, text: [...repaired].filter((c) => !isGlyphPlaceholder(c)).join('').replace(/\s+/gu, ' ').trim() };
+      return withText([...repaired].filter((c) => !isGlyphPlaceholder(c)).join('').replace(/\s+/gu, ' ').trim());
     });
     // Producers that draw spaces split one font into subsets that each hold only pieces of words
     // (ि in one, its consonant in another), so their text is judged as a whole, by font family.
@@ -452,6 +467,7 @@ export async function extractEmbeddedTextLines(
       ...(line.baselineYPt !== undefined ? { baselineYPt: line.baselineYPt } : {}),
       ...(line.font ? { font: line.font } : {}),
       ...(line.repaired ? { repaired: true as const } : {}),
+      ...(line.spans ? { spans: line.spans } : {}),
     }));
   } finally {
     page.cleanup();
@@ -537,6 +553,11 @@ async function withActualText(
   }
 }
 
+/** A font hint with the text's fill colour, kept only when it is not black. */
+function withColor(font: FontHint, fill: string | undefined): FontHint {
+  return fill && fill !== '000000' ? { ...font, color: fill } : font;
+}
+
 /** Adds a faux-bold stroke to a font hint when the run was painted with one. */
 function withStroke(font: FontHint, strokeEm: number): FontHint {
   return strokeEm > 0 ? { ...font, strokeEm } : font;
@@ -582,6 +603,98 @@ function shouldInsertSpace(previous: EmbeddedTextRun, current: EmbeddedTextRun, 
   // प्र), so only a gap of a whole em is a word break.
   const ratio = midDevanagariWord(previous, spacesDrawn) ? 1 : WORD_GAP_RATIO;
   return gap > Math.min(previous.hPt, current.hPt) * ratio;
+}
+
+/** A run at most this share of its line's height, raised above its baseline, is a superscript. */
+const SUPERSCRIPT_HEIGHT = 0.8;
+/** How far above the line's baseline a superscript's baseline sits, at least, as a share of its height. */
+const SUPERSCRIPT_RAISE = 0.12;
+/** A superscript this close to the run before it (share of that run's height) belongs to its word. */
+const SUPERSCRIPT_GAP = 0.3;
+/** Superscripts are short (st, th, a footnote number); longer raised text is a caption of its own. */
+const SUPERSCRIPT_MAX_CHARS = 4;
+/** Whether a run is short enough, and of the right script, to be a superscript. */
+const maySuperscript = (run: EmbeddedTextRun) =>
+  [...run.text.trim()].length <= SUPERSCRIPT_MAX_CHARS && !DEVANAGARI_LETTER.test(run.text) && /[\p{L}\p{N}*]/u.test(run.text);
+
+/**
+ * Short Latin or digit runs of a line set small and raised above its baseline (the st of 1st, a
+ * footnote mark). Devanagari runs are never superscripts: their signs are drawn small and high.
+ */
+function superscriptRuns(ordered: readonly EmbeddedTextRun[]): Set<EmbeddedTextRun> {
+  const raised = new Set<EmbeddedTextRun>();
+  const main = ordered.reduce((a, b) => (b.hPt > a.hPt || (b.hPt === a.hPt && b.wPt > a.wPt) ? b : a));
+  const mainBaseline = main.baselineYPt ?? main.yPt + main.hPt;
+  for (const run of ordered) {
+    if (run === main || !maySuperscript(run)) continue;
+    const baseline = run.baselineYPt ?? run.yPt + run.hPt;
+    if (run.hPt <= SUPERSCRIPT_HEIGHT * main.hPt && baseline < mainBaseline - SUPERSCRIPT_RAISE * main.hPt) raised.add(run);
+  }
+  return raised;
+}
+
+/**
+ * The baseline of the line each small raised run sits in (the st of 1st sits just after its
+ * word, higher than the line): a short Latin or digit run at most `SUPERSCRIPT_HEIGHT` of a larger run's
+ * height, its middle in the upper half of that run, touching it on the left or right.
+ */
+function superscriptHostBaselines(runs: readonly EmbeddedTextRun[]): Map<EmbeddedTextRun, number> {
+  const hosts = new Map<EmbeddedTextRun, number>();
+  for (const run of runs) {
+    const baseline = run.baselineYPt;
+    if (baseline === undefined || !maySuperscript(run)) continue;
+    const middle = run.yPt + run.hPt / 2;
+    const host = runs.find(
+      (other) =>
+        other !== run &&
+        other.baselineYPt !== undefined &&
+        run.hPt <= SUPERSCRIPT_HEIGHT * other.hPt &&
+        middle >= other.yPt &&
+        middle < other.yPt + other.hPt / 2 &&
+        baseline < other.baselineYPt - SUPERSCRIPT_RAISE * other.hPt &&
+        (Math.abs(run.xPt - (other.xPt + other.wPt)) < SUPERSCRIPT_GAP * other.hPt || Math.abs(other.xPt - (run.xPt + run.wPt)) < other.hPt),
+    );
+    if (host?.baselineYPt !== undefined) hosts.set(run, host.baselineYPt);
+  }
+  return hosts;
+}
+
+/** Runs look alike when they match in weight, slant and colour. */
+const lookKey = (font: FontHint | undefined) => `${Boolean(font?.bold)}|${Boolean(font?.italic)}|${font?.color ?? ''}`;
+
+/**
+ * A line's runs grouped into pieces of one look, when the line mixes looks; undefined when it
+ * has one look, or when the pieces do not rebuild the line's text exactly (Hindi reordered
+ * across runs), so a mismatch never garbles the text.
+ *
+ * @param separators The text put before each run (a space or nothing).
+ * @param lineText The line's finished text.
+ */
+function spansByLook(
+  ordered: readonly EmbeddedTextRun[],
+  separators: readonly string[],
+  lineText: string,
+  raised: ReadonlySet<EmbeddedTextRun>,
+): TextSpan[] | undefined {
+  const keyOf = (run: EmbeddedTextRun) => `${lookKey(run.font)}|${raised.has(run)}`;
+  if (new Set(ordered.map(keyOf)).size < 2) return undefined;
+  const spans: TextSpan[] = [];
+  const keys: string[] = [];
+  ordered.forEach((run, index) => {
+    const last = spans[spans.length - 1];
+    if (last && keys[keys.length - 1] === keyOf(run)) last.text += `${separators[index]}${run.text}`;
+    else {
+      // The space between two pieces goes with the plain one, never raised with a superscript.
+      const lead = last?.superscript ? separators[index] : '';
+      if (last && !last.superscript) last.text += separators[index];
+      spans.push({ text: lead + run.text, ...(run.font ? { font: run.font } : {}), ...(raised.has(run) ? { superscript: true } : {}) });
+      keys.push(keyOf(run));
+    }
+  });
+  const cleaned = spans.map((span) => ({ ...span, text: span.text.normalize('NFC').replace(/\s+/gu, ' ') }));
+  cleaned[0].text = cleaned[0].text.trimStart();
+  cleaned[cleaned.length - 1].text = cleaned[cleaned.length - 1].text.trimEnd();
+  return cleaned.map((span) => span.text).join('') === lineText ? cleaned.filter((span) => span.text.length > 0) : undefined;
 }
 
 /** On a page that draws its spaces, whether a run ends in Hindi with no space drawn after it. */
@@ -683,7 +796,9 @@ export function clusterRunsIntoLines(
 
   // By baseline where known: runs of one line in fonts of different heights (Hindi and a Latin
   // comma) have different tops but one baseline.
-  const baselineOf = (run: EmbeddedTextRun) => run.baselineYPt ?? run.yPt + run.hPt;
+  // A superscript sorts with the line it is raised in, not by its own higher baseline.
+  const hosts = superscriptHostBaselines(runs);
+  const baselineOf = (run: EmbeddedTextRun) => hosts.get(run) ?? run.baselineYPt ?? run.yPt + run.hPt;
   const sorted = runs.slice().sort((a, b) => baselineOf(a) - baselineOf(b) || a.xPt - b.xPt);
   const groups: EmbeddedTextRun[][] = [];
 
@@ -721,18 +836,27 @@ export function clusterRunsIntoLines(
 
   return groups.map((group) => {
     const ordered = options.spacesDrawn ? drawnLineOrder(group) : group.slice().sort((a, b) => a.xPt - b.xPt);
+    const raised = superscriptRuns(ordered);
     const xPt = Math.min(...ordered.map((run) => run.xPt));
     const yPt = Math.min(...ordered.map((run) => run.yPt));
     const right = Math.max(...ordered.map((run) => run.xPt + run.wPt));
     const bottom = Math.max(...ordered.map((run) => run.yPt + run.hPt));
     const widest = ordered.reduce((a, b) => (b.wPt > a.wPt ? b : a));
     let text = ordered[0]?.text ?? '';
+    const separators = [''];
     for (let index = 1; index < ordered.length; index += 1) {
-      text += `${shouldInsertSpace(ordered[index - 1], ordered[index], Boolean(options.spacesDrawn)) ? ' ' : ''}${ordered[index].text}`;
+      const [before, run] = [ordered[index - 1], ordered[index]];
+      // A superscript right after its word (the st of 1st) is part of it, whatever pdf.js measured.
+      const attached = raised.has(run) && run.xPt - (before.xPt + before.wPt) < SUPERSCRIPT_GAP * before.hPt;
+      const separator = !attached && shouldInsertSpace(before, run, Boolean(options.spacesDrawn)) ? ' ' : '';
+      separators.push(separator);
+      text += `${separator}${ordered[index].text}`;
     }
+    // No word starts with a vowel sign, virama or nukta: a space before one is a measuring gap.
+    const lineText = reorderDevanagariMarks(text).normalize('NFC').replace(/\s+/gu, ' ').replace(DEVANAGARI_SIGN_AFTER_SPACE, '').trim();
+    const spans = spansByLook(ordered, separators, lineText, raised);
     return {
-      // No word starts with a vowel sign, virama or nukta: a space before one is a measuring gap.
-      text: reorderDevanagariMarks(text).normalize('NFC').replace(/\s+/gu, ' ').replace(DEVANAGARI_SIGN_AFTER_SPACE, '').trim(),
+      text: lineText,
       xPt,
       yPt,
       wPt: Math.max(4, right - xPt),
@@ -743,6 +867,7 @@ export function clusterRunsIntoLines(
       baselineYPt: widest.baselineYPt,
       font: widest.font,
       ...(ordered.some((run) => run.repaired) ? { repaired: true } : {}),
+      ...(spans ? { spans } : {}),
     };
   }).sort((a, b) => {
     const centerDelta = a.yPt + a.hPt / 2 - (b.yPt + b.hPt / 2);

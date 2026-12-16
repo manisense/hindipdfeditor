@@ -11,7 +11,7 @@ import { detectLegacyFonts, isConvertibleLegacyFont } from './legacyFontDetector
 import { detectTextLines, ocrPoolSize, readAreas } from './ocr';
 import { mayShowText, type PtBox } from './pdfImageRects';
 import { getPageCount, getPageSize, renderPage, renderPageCanvas, setPdfBytes } from './pdfToImages';
-import type { Ruling } from './pdfRulings';
+import type { ColorBox, Ruling } from './pdfRulings';
 import { rulingsFromImage } from './rasterRulings';
 import {
   filterScanPictures,
@@ -20,10 +20,11 @@ import {
   type OcrRotation,
 } from './rotatedScanOcr';
 import { detectRunningHeadersFooters } from './runningHeaders';
+import { withUnderlines } from './textUnderline';
 import { missingGlyphPagesOf, sharedPdfDocument } from './sharedPdfDocument';
 import { OPS, Util } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { detectTables, type DetectedTable } from './tableDetect';
-import { pageBlocks, type WordPicture } from './wordLayout';
+import { pageBlocks, pageMargins, type WordPicture } from './wordLayout';
 import type { OcrLine, PageState } from './model';
 
 /** Scale pages are rendered at for reading, in px per PDF point (as the editor uses). */
@@ -105,7 +106,17 @@ export async function convertPdfToWord(
     lines: OcrLine[];
     tables: DetectedTable[];
     pictures: WordPicture[];
+    /** Coloured filled rectangles (cell shading, bands), in pt. */
+    fills: ColorBox[];
   };
+
+  /** A page for the Word document from what was read on it, with `lines` as its body text. */
+  const wordPageOf = (raw: RawPage, lines: OcrLine[]): WordPage => ({
+    widthPt: raw.widthPt,
+    heightPt: raw.heightPt,
+    margins: pageMargins(lines, raw.tables, raw.widthPt, raw.heightPt),
+    blocks: pageBlocks(lines, raw.widthPt, raw.tables, raw.pictures, raw.fills),
+  });
 
   // Pages are read side by side, one per OCR worker, and kept in page order.
   const pages: WordPage[] = new Array<WordPage>(total);
@@ -143,14 +154,15 @@ export async function convertPdfToWord(
       return { backgroundImageUri: image.uri, imagePxWidth: image.pxWidth, imagePxHeight: image.pxHeight };
     };
     const rulings: Ruling[] = [];
+    const fills: ColorBox[] = [];
     const pictureBoxes: PtBox[] = [];
     const allow = allowPageOcr(pageIndex);
     // Text in a legacy font that cannot be converted must not be used; without OCR the page is unread.
     if (unconvertible && !allow()) {
-      return { widthPt: page.widthPt, heightPt: page.heightPt, lines: [], tables: [], pictures: [] };
+      return { widthPt: page.widthPt, heightPt: page.heightPt, lines: [], tables: [], pictures: [], fills: [] };
     }
     const forceOcr = unconvertible || (options.ocr === 'all' && allow());
-    const lines = await detectTextLines(page, {
+    const detected = await detectTextLines(page, {
       forceOcr,
       ocr: options.ocr === 'off' ? 'off' : undefined,
       allowPageOcr: forceOcr ? undefined : allow,
@@ -159,8 +171,11 @@ export async function convertPdfToWord(
       render,
       readTextImages: true,
       rulings,
+      fills,
       pictures: pictureBoxes,
     });
+    // PDFs draw underlines as lines of their own: they are found from the rulings under the text.
+    const lines = withUnderlines(detected, rulings);
     // Without OCR, Hindi the PDF does not map to Unicode is missing letters: list the page.
     if (options.ocr === 'off' && lines.some((line) => line.source === 'embedded-degraded')) unread.add(pageIndex);
     // Only a scanned page's own image is dropped; a designed page keeps its photos.
@@ -198,6 +213,7 @@ export async function convertPdfToWord(
       lines: pageLines,
       tables,
       pictures: rotation ? [] : pictures,
+      fills: rotation ? [] : fills,
     };
   };
   const lanes = Math.max(1, Math.min(total, ocrPoolSize()));
@@ -214,11 +230,7 @@ export async function convertPdfToWord(
           const raw = await readPage(chosen[slot]);
           rawPages[slot] = raw;
           if (options.resume) {
-            const provisional: WordPage = {
-              widthPt: raw.widthPt,
-              heightPt: raw.heightPt,
-              blocks: pageBlocks(raw.lines, raw.widthPt, raw.tables, raw.pictures),
-            };
+            const provisional = wordPageOf(raw, raw.lines);
             pages[slot] = provisional;
             await options.resume.save(slot, { page: provisional, unread: unread.has(chosen[slot]) });
           }
@@ -237,11 +249,7 @@ export async function convertPdfToWord(
       const raw = rawPages[i];
       const omitted = running.omittedPerPage[i];
       const bodyLines = omitted.size > 0 ? raw.lines.filter((line) => !omitted.has(line)) : raw.lines;
-      pages[i] = {
-        widthPt: raw.widthPt,
-        heightPt: raw.heightPt,
-        blocks: pageBlocks(bodyLines, raw.widthPt, raw.tables, raw.pictures),
-      };
+      pages[i] = wordPageOf(raw, bodyLines);
     }
     if (running.header.length > 0 || running.footer.length > 0) {
       docOptions = { header: running.header, footer: running.footer };
@@ -250,11 +258,7 @@ export async function convertPdfToWord(
     for (let i = 0; i < total; i += 1) {
       const raw = rawPages[i];
       if (raw && !pages[i]) {
-        pages[i] = {
-          widthPt: raw.widthPt,
-          heightPt: raw.heightPt,
-          blocks: pageBlocks(raw.lines, raw.widthPt, raw.tables, raw.pictures),
-        };
+        pages[i] = wordPageOf(raw, raw.lines);
       }
     }
   }

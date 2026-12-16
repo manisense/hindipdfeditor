@@ -1,5 +1,17 @@
 # Changelog
 
+## PDF to Word keeps the page's look, 16 December 2026
+
+### Changed
+- Converted Word files keep text colour, the font family where Word has it, true font sizes, bold and plain words within one line, underlines and superscripts (the st of 1st).
+- Cell fills and coloured bands come across as shading. Short blocks set side by side, such as an address on the right, stay side by side in a borderless table; columns of running text still flow one after the other.
+- Centred, right-aligned and justified text keep their alignment. Pieces of a row set apart line up on tab stops. Numbered items keep their hanging indent, and the page margins match the PDF.
+- Lines join into one paragraph only where the text wraps, so address lines and list items stay on their own lines. Text in table cells keeps its vertical position.
+- Tables stay real, editable Word tables.
+
+### Fixed
+- Radio buttons drawn as pictures beside their labels are no longer read as words (a row read as "MH O Saving Account Saving Account").
+
 ## Editing on phones, 15 December 2026
 
 ### Fixed

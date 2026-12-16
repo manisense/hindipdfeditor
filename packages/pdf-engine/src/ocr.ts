@@ -46,7 +46,7 @@ import { mayShowText, stackStrips, type PtBox as ImageBox } from "./pdfImageRect
 import { repairedFontsOf, sharedPdfDocument } from "./sharedPdfDocument";
 import { loadHindiSpeller } from "./hindiDictionary";
 import { OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
-import type { Ruling } from "./pdfRulings";
+import type { ColorBox, Ruling } from "./pdfRulings";
 import { extractEmbeddedTextLines } from "./pdfTextExtract";
 import {
   hasGlyphPlaceholder,
@@ -918,6 +918,7 @@ async function readPageLines(
         devanagariTextByFont: textByFont,
         readTextImages: options?.readTextImages && options.ocr !== "off" ? (rows) => readImageRows(page.pageIndex, rows) : undefined,
         rulings: options?.rulings,
+        fills: options?.fills,
         pictures: options?.pictures,
         invisibleOverScan,
       });
@@ -1002,6 +1003,8 @@ export type PageReadOptions = {
   render?: PageRenderer;
   readTextImages?: boolean;
   rulings?: Ruling[];
+  /** Filled with the page's coloured filled rectangles, in editor space (pt). */
+  fills?: ColorBox[];
   pictures?: ImageBox[];
   /** `off`: the PDF's own text only, never OCR (pages without text come back empty). */
   ocr?: "off";

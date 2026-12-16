@@ -16,6 +16,36 @@ const MATCHES: [RegExp, MatchedFontFamily][] = [
   [/cambria|caladea/i, 'Caladea'],
 ];
 
+/** Common Windows and Office fonts, by their name in lower case without spaces. */
+const WORD_FAMILIES = new Map(
+  [
+    'Times New Roman', 'Arial', 'Arial Narrow', 'Arial Black', 'Calibri', 'Cambria', 'Candara', 'Consolas', 'Constantia',
+    'Corbel', 'Courier New', 'Georgia', 'Tahoma', 'Verdana', 'Book Antiqua', 'Bookman Old Style', 'Garamond', 'Century',
+    'Century Gothic', 'Palatino Linotype', 'Segoe UI', 'Trebuchet MS', 'Franklin Gothic Medium', 'Gill Sans MT',
+    'Lucida Sans', 'Arial Unicode MS', 'Mangal', 'Nirmala UI', 'Kokila', 'Aparajita', 'Utsaah',
+  ].map((family) => [family.replace(/ /gu, '').toLowerCase(), family]),
+);
+/** PDF base names of the standard 14 fonts and their Windows equivalents. */
+const BASE_FAMILY_ALIASES = new Map([
+  ['times', 'Times New Roman'],
+  ['helvetica', 'Arial'],
+  ['courier', 'Courier New'],
+]);
+
+/**
+ * The original font's family as Word names it, when it is a common Windows or Office font.
+ *
+ * @param bare PDF font name without its subset tag (`TimesNewRomanPS-BoldMT`, `Cambria,Bold`).
+ */
+function wordFamilyOf(bare: string): string | undefined {
+  const key = bare
+    .split(/[,-]/u)[0]
+    .replace(/(PSMT|PS|MT)$/u, '')
+    .replace(/[\s_]/gu, '')
+    .toLowerCase();
+  return WORD_FAMILIES.get(key) ?? BASE_FAMILY_ALIASES.get(key);
+}
+
 /**
  * Describes the original font of a text run so the replacement can match its look.
  *
@@ -33,11 +63,13 @@ export function fontHintFromPdfFont(
     ? /serif/i.test(bare) && !/sans/i.test(bare)
     : SERIF_NAMES.test(bare) || genericFamily === 'serif';
   const match = MATCHES.find(([pattern]) => pattern.test(bare))?.[1];
+  const family = wordFamilyOf(bare);
   return {
     serif,
     bold: BOLD.test(bare),
     italic: sheared || ITALIC.test(bare),
     ...(match ? { match } : {}),
+    ...(family ? { family } : {}),
   };
 }
 
