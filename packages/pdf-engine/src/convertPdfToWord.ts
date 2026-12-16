@@ -14,11 +14,10 @@ import { tableCellSizes, withHeadingSizes } from './ocrLineGeometry';
 import { mayShowText, type PtBox } from './pdfImageRects';
 import { getPageCount, getPageSize, renderPage, renderPageCanvas, setPdfBytes } from './pdfToImages';
 import type { ColorBox, Ruling } from './pdfRulings';
-import { rulingsFromImage } from './rasterRulings';
+import { scannedTables } from './pageTables';
 import {
   filterScanPictures,
   mapPageBoxToUpright,
-  rotateCanvas,
   type OcrRotation,
 } from './rotatedScanOcr';
 import { detectRunningHeadersFooters } from './runningHeaders';
@@ -312,8 +311,6 @@ async function cutPictures(pageIndex: number, boxes: readonly PtBox[]): Promise<
   return pictures;
 }
 
-/** Render scale for finding a scan's table lines, in px per pt. */
-const SCAN_RULING_PX_PER_PT = 2;
 /** How far inside its borders a cell is read, in pt, so border pixels are not read as text. */
 const CELL_INSET_PT = 3;
 
@@ -322,16 +319,6 @@ async function isScannedPage(bytes: Uint8Array, pageIndex: number): Promise<bool
   const page = await (await sharedPdfDocument(bytes)).getPage(pageIndex + 1);
   const operators = await page.getOperatorList();
   return isPureScanImageLayout(operators.fnArray, operators.argsArray, page.getViewport({ scale: 1 }), OPS);
-}
-
-/** Ruled tables found in the page image (for scans). */
-async function scannedTables(pageIndex: number, rotation?: OcrRotation): Promise<DetectedTable[]> {
-  const rendered = await renderPageCanvas(pageIndex, SCAN_RULING_PX_PER_PT);
-  const canvas = rotation ? rotateCanvas(rendered, rotation) : rendered;
-  const context = canvas.getContext('2d');
-  if (!context) return [];
-  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-  return detectTables(rulingsFromImage(data, canvas.width, canvas.height, SCAN_RULING_PX_PER_PT));
 }
 
 /**

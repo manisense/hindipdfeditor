@@ -208,3 +208,26 @@ export function fillsFromOperators(fnArray: readonly number[], argsArray: readon
   }
   return fills;
 }
+
+/** What `rulingsInViewport` needs of a pdf.js page viewport. */
+type PointMapper = { convertToViewportPoint(x: number, y: number): number[] };
+
+/**
+ * Ruling segments moved from PDF user space into editor space (pt, top-left origin). A page's
+ * rotation can turn a horizontal ruling vertical.
+ *
+ * @param rulings Rulings in PDF user space, in pt.
+ * @param viewport The page's viewport at scale 1.
+ */
+export function rulingsInViewport(rulings: readonly Ruling[], viewport: PointMapper): Ruling[] {
+  return rulings.map((ruling) => {
+    const ends = ruling.horizontal
+      ? [viewport.convertToViewportPoint(ruling.from, ruling.at), viewport.convertToViewportPoint(ruling.to, ruling.at)]
+      : [viewport.convertToViewportPoint(ruling.at, ruling.from), viewport.convertToViewportPoint(ruling.at, ruling.to)];
+    const [[x1, y1], [x2, y2]] = ends;
+    const horizontal = Math.abs(y2 - y1) < Math.abs(x2 - x1);
+    return horizontal
+      ? { horizontal, at: (y1 + y2) / 2, from: Math.min(x1, x2), to: Math.max(x1, x2) }
+      : { horizontal, at: (x1 + x2) / 2, from: Math.min(y1, y2), to: Math.max(y1, y2) };
+  });
+}

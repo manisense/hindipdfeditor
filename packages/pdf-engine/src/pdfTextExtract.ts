@@ -19,7 +19,7 @@ import {
   isPureScanImageLayout,
 } from './invisibleOcrLayer';
 import { pageContents } from './pdfPageContents';
-import { curvedShapesFromOperators, fillsFromOperators, rulingsFromOperators, type ColorBox, type Ruling } from './pdfRulings';
+import { curvedShapesFromOperators, fillsFromOperators, rulingsFromOperators, rulingsInViewport, type ColorBox, type Ruling } from './pdfRulings';
 import { fillPerItem, strokeEmPerItem, strokeRunsFromOperators } from './textStroke';
 import type { FontHint, OcrLine, TextSpan } from './model';
 
@@ -405,19 +405,7 @@ export async function extractEmbeddedTextLines(
     // joined across.
     const rulings: Ruling[] = [];
     if (options.rulings || options.readTextImages || options.textImageRows) {
-      for (const ruling of rulingsFromOperators(drawn.fnArray, drawn.argsArray, OPS)) {
-        const ends = ruling.horizontal
-          ? [viewport.convertToViewportPoint(ruling.from, ruling.at), viewport.convertToViewportPoint(ruling.to, ruling.at)]
-          : [viewport.convertToViewportPoint(ruling.at, ruling.from), viewport.convertToViewportPoint(ruling.at, ruling.to)];
-        const [[x1, y1], [x2, y2]] = ends;
-        // Page rotation can turn a horizontal line vertical.
-        const horizontal = Math.abs(y2 - y1) < Math.abs(x2 - x1);
-        rulings.push(
-          horizontal
-            ? { horizontal, at: (y1 + y2) / 2, from: Math.min(x1, x2), to: Math.max(x1, x2) }
-            : { horizontal, at: (x1 + x2) / 2, from: Math.min(y1, y2), to: Math.max(y1, y2) },
-        );
-      }
+      rulings.push(...rulingsInViewport(rulingsFromOperators(drawn.fnArray, drawn.argsArray, OPS), viewport));
       options.rulings?.push(...rulings);
     }
     if (options.fills) {

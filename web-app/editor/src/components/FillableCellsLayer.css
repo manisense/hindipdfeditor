@@ -1,0 +1,28 @@
+.fillable-cells-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* An empty cell looks like a form field: a faint brand tint inset from the table's own lines. */
+.fillable-cells-layer__cell {
+  position: absolute;
+  pointer-events: auto;
+  cursor: text;
+  box-sizing: border-box;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  background-color: color-mix(in srgb, var(--brand) 7%, transparent);
+  transition: background-color 120ms ease;
+}
+
+.fillable-cells-layer__cell:hover {
+  background-color: color-mix(in srgb, var(--brand) 14%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fillable-cells-layer__cell {
+    transition: none;
+  }
+}
