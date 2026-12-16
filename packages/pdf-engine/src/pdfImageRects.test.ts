@@ -55,6 +55,18 @@ describe('textImageRows', () => {
     expect(rows).toHaveLength(2);
   });
 
+  it('skips an image that adds no more than a glyph-sized symbol beside text on its line (a radio button)', () => {
+    // From a bank form: "Type of Account: ○ Saving Account  ◉ Current Account".
+    const text = [box(106, 140.6, 75.7, 11.7), box(196.6, 143, 49.1, 8.4), box(295.1, 143, 52, 8.4)];
+    expect(textImageRows([box(183.5, 141.5, 10.5, 10.5), box(282, 141.5, 10.5, 10.5)], text)).toEqual([]);
+    // A form field drawn as one picture of the button and its label, the label also in the text layer.
+    expect(textImageRows([box(180.5, 139.5, 69.1, 15)], text)).toEqual([]);
+    // Words drawn as a picture beside text are still read.
+    expect(textImageRows([box(360, 141, 80, 11)], text)).toEqual([box(360, 141, 80, 11)]);
+    // A glyph-sized image on a line of its own may be a word drawn as a picture: it is still read.
+    expect(textImageRows([box(183.5, 300, 10.5, 10.5)], text)).toEqual([box(183.5, 300, 10.5, 10.5)]);
+  });
+
   it('keeps separate lines apart', () => {
     expect(textImageRows([box(100, 50, 40, 11), box(100, 70, 40, 11)], [])).toHaveLength(2);
   });
