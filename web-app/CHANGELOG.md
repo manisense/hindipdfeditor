@@ -11,6 +11,8 @@
 - Radio buttons and tick boxes drawn as pictures or small circles come across as characters (○ ◉ ☐ ☑) before their labels, chosen or not as the form shows.
 
 ### Fixed
+- Landscape pages, and sideways scans turned upright, come out as landscape pages. Before, they came out portrait-sized, with text squeezed to one side.
+- Tables on slightly turned or blurred scans are found and read cell by cell. Before, faint or stepped table lines were missed and the table came out as one garbled line.
 - Text on scanned pages comes out at its true size: body text on a scanned notice was 9 pt instead of 12, a calendar heading 16 pt instead of 13.
 - Page-number footers ("Page 1 of 3") go into the Word footer even when the PDF sets them at a different height on each page. Before, they stayed in the text and could spill onto the next page.
 - Text set below another block (the letter under "Dear Sir,") keeps the space above it.
