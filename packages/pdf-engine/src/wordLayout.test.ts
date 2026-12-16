@@ -228,17 +228,45 @@ describe('pageBlocks', () => {
       595,
       [colTable],
     );
-    expect(blocks.map((b) => b.kind)).toEqual(['paragraph', 'paragraph', 'paragraph', 'table', 'paragraph']);
+    expect(blocks.map((b) => b.kind)).toEqual(['paragraph', 'table', 'table', 'paragraph']);
     const texts = blocks.filter((b) => b.kind === 'paragraph').map((b) => b.paragraph.text);
-    expect(texts).toEqual([
-      'Full Width Title',
-      'Left column first line Left column second line',
-      'Right column first line Right column second line',
-      'Closing note below table',
+    expect(texts).toEqual(['Full Width Title', 'Closing note below table']);
+    // The columns sit side by side in one borderless row, each cell read top to bottom.
+    const columns = blocks[1].kind === 'table' ? blocks[1].table : null;
+    expect(columns?.borders).toBe(false);
+    expect(columns?.rows).toHaveLength(1);
+    expect(columns?.rows[0].cells.map((cell) => cell.paragraphs.map((p) => p.text))).toEqual([
+      // Short columns keep their lines.
+      ['Left column first line', 'Left column second line'],
+      ['Right column first line', 'Right column second line'],
     ]);
-    // Right column paragraphs reset their indent relative to the right column edge.
-    const rightPara = blocks[2].kind === 'paragraph' ? blocks[2].paragraph : null;
-    expect(rightPara?.indentPt).toBe(0);
+    // Right column paragraphs are indented from the right column's own edge.
+    expect(columns?.rows[0].cells[1].paragraphs[0].indentPt).toBe(0);
+    expect(columns?.columnWidthsPt[0]).toBe(270);
+  });
+
+  it('keeps an address beside the name fields, and the greeting below both', () => {
+    const blocks = pageBlocks(
+      [
+        line('Bidder’s Name and Address :', 48, 170, 150, 11, true),
+        line('To:', 400, 170, 16, 11, true),
+        line('Contract Services', 400, 188, 80, 11),
+        line('Name', 48, 205, 26, 11, true),
+        line('Power Grid Corporation of India Ltd.', 400, 205, 168, 11),
+        line('Address', 48, 220, 40, 11, true),
+        line('Regional Head Quarter, Plot No.54,', 400, 220, 160, 11),
+        line('Dear Sir,', 48, 260, 40, 11),
+      ],
+      595,
+      [],
+    );
+    expect(blocks.map((b) => b.kind)).toEqual(['table', 'paragraph']);
+    const columns = blocks[0].kind === 'table' ? blocks[0].table : null;
+    expect(columns?.rows[0].cells.map((cell) => cell.paragraphs.map((p) => p.text))).toEqual([
+      ['Bidder’s Name and Address :', 'Name', 'Address'],
+      ['To:', 'Contract Services', 'Power Grid Corporation of India Ltd.', 'Regional Head Quarter, Plot No.54,'],
+    ]);
+    expect(blocks[1].kind === 'paragraph' && blocks[1].paragraph).toMatchObject({ text: 'Dear Sir,', spaceBeforePt: 29 });
   });
 });
 

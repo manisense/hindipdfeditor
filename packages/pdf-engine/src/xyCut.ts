@@ -208,6 +208,40 @@ function findHorizontalCut<T extends LayoutBox>(
 }
 
 /**
+ * A page's layout as a tree: regions read top to bottom (`stack`), side-by-side columns read left
+ * to right (`columns`), and regions with no further cut (`leaf`).
+ */
+export type LayoutNode<T extends LayoutBox> =
+  | { kind: 'leaf'; items: T[] }
+  | { kind: 'stack'; parts: LayoutNode<T>[] }
+  | { kind: 'columns'; columns: LayoutNode<T>[] };
+
+/**
+ * Partitions layout boxes into a reading-order tree via recursive XY-cut: vertical cuts make
+ * side-by-side columns (a column split again sideways adds columns), horizontal cuts stack bands.
+ */
+export function xyCutTree<T extends LayoutBox>(items: readonly T[], pageWidthPt: number): LayoutNode<T> {
+  if (items.length <= 1) return { kind: 'leaf', items: [...items] };
+  const vCut = findVerticalCut(items, pageWidthPt);
+  if (vCut) {
+    const sides = [xyCutTree(vCut.left, pageWidthPt), xyCutTree(vCut.right, pageWidthPt)];
+    return { kind: 'columns', columns: sides.flatMap((side) => (side.kind === 'columns' ? side.columns : [side])) };
+  }
+  const hCut = findHorizontalCut(items, pageWidthPt);
+  if (hCut) {
+    const parts = [xyCutTree(hCut.top, pageWidthPt), xyCutTree(hCut.bottom, pageWidthPt)];
+    return { kind: 'stack', parts: parts.flatMap((part) => (part.kind === 'stack' ? part.parts : [part])) };
+  }
+  return { kind: 'leaf', items: [...items] };
+}
+
+/** Every box in a layout tree, in reading order. */
+export function layoutItems<T extends LayoutBox>(node: LayoutNode<T>): T[] {
+  if (node.kind === 'leaf') return node.items;
+  return (node.kind === 'stack' ? node.parts : node.columns).flatMap(layoutItems);
+}
+
+/**
  * Partitions layout boxes into reading-order leaf regions via recursive XY-cut.
  * Single-column regions stay intact as a single leaf with `columnar: false`.
  */
@@ -216,20 +250,10 @@ export function xyCutRegions<T extends LayoutBox>(
   pageWidthPt: number,
 ): LayoutRegion<T>[] {
   if (items.length === 0) return [];
-  if (items.length === 1) return [{ items: [items[0]], columnar: false }];
-
-  const split = (subset: readonly T[], inColumn: boolean): LayoutRegion<T>[] => {
-    if (subset.length <= 1) return subset.length === 0 ? [] : [{ items: [...subset], columnar: inColumn }];
-    const vCut = findVerticalCut(subset, pageWidthPt);
-    if (vCut) {
-      return [...split(vCut.left, true), ...split(vCut.right, true)];
-    }
-    const hCut = findHorizontalCut(subset, pageWidthPt);
-    if (hCut) {
-      return [...split(hCut.top, inColumn), ...split(hCut.bottom, inColumn)];
-    }
-    return [{ items: [...subset], columnar: inColumn }];
+  const leaves = (node: LayoutNode<T>, inColumn: boolean): LayoutRegion<T>[] => {
+    if (node.kind === 'leaf') return node.items.length > 0 ? [{ items: node.items, columnar: inColumn }] : [];
+    if (node.kind === 'stack') return node.parts.flatMap((part) => leaves(part, inColumn));
+    return node.columns.flatMap((column) => leaves(column, true));
   };
-
-  return split(items, false);
+  return leaves(xyCutTree(items, pageWidthPt), false);
 }

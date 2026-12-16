@@ -1,5 +1,5 @@
 import type { DetectedTable } from './tableDetect';
-import { xyCutRegions, type LayoutBox } from './xyCut';
+import { layoutItems as itemsOf, xyCutTree, type LayoutBox, type LayoutNode } from './xyCut';
 import type { OcrLine } from './model';
 
 /** A paragraph for the Word document, with its look taken from the PDF lines it came from. */
@@ -74,12 +74,14 @@ function firstWordWidthPt(line: OcrLine): number {
  * @param marginPt Left edge that counts as no indent, in PDF points; by default the leftmost line.
  * @param rightPt Right edge of the content, in PDF points; by default the rightmost line, or the
  *   left margin mirrored when that is further right.
+ * @param options.keepLines Every line is a paragraph of its own (a short block beside another).
  */
 export function paragraphsFromLines(
   lines: readonly OcrLine[],
   pageWidthPt: number,
   marginPt?: number,
   rightPt?: number,
+  options: { keepLines?: boolean } = {},
 ): WordParagraph[] {
   const rows = joinRows(lines.filter((line) => line.text.trim())).sort(
     (a, b) => baseline(a.line) - baseline(b.line) || a.line.xPt - b.line.xPt,
@@ -137,6 +139,7 @@ export function paragraphsFromLines(
         : rightGap(above) <= firstWordWidthPt(line) + 1.5 * above.hPt) &&
       !(ENDS_CLAUSE.test(above.text.trim()) && STARTS_CAPITAL.test(line.text.trim()));
     const joins =
+      !options.keepLines &&
       previous !== undefined &&
       above !== undefined &&
       tabsAt.length === 0 &&
@@ -298,27 +301,28 @@ export function pageBlocks(
 
   // Run XY-cut column detection on digital pages (leave pure-OCR scanned pages in single flow).
   const isDigital = textLines.length > 0 && !textLines.every((line) => line.source === 'ocr');
-  const regions = isDigital
-    ? xyCutRegions(layoutItems, pageWidthPt)
-    : [{ items: layoutItems, columnar: false }];
+  const tree: LayoutNode<PageItem> = isDigital ? xyCutTree(layoutItems, pageWidthPt) : { kind: 'leaf', items: layoutItems };
 
   const blocks: WordBlock[] = [];
-  for (const region of regions) {
+  /** Bottom of the last table, picture or column block placed, in pt: the space above what follows. */
+  let lastBottom = -Infinity;
+  /** One region read top to bottom: paragraphs between its tables and pictures. */
+  const regionBlocks = (items: readonly PageItem[], columnar: boolean) => {
     const regionLines: OcrLine[] = [];
     const regionTables: DetectedTable[] = [];
     const regionPictures: WordPicture[] = [];
-    for (const item of region.items) {
+    for (const item of items) {
       if (item.kind === 'line') regionLines.push(item.line);
       else if (item.kind === 'table') regionTables.push(item.table);
       else regionPictures.push(item.picture);
     }
 
     const colMargin =
-      region.columnar && regionLines.length > 0
+      columnar && regionLines.length > 0
         ? Math.min(...regionLines.map((line) => line.xPt))
         : margin;
     const colWidth =
-      region.columnar && regionLines.length > 0
+      columnar && regionLines.length > 0
         ? Math.max(1, Math.max(...regionLines.map((line) => line.xPt + line.wPt)) - colMargin)
         : pageWidthPt;
 
@@ -332,11 +336,16 @@ export function pageBlocks(
     const paragraphsBetween = (bottom: number) => {
       const chunk = regionLines.filter((line) => centreOf(line).y >= top && centreOf(line).y < bottom);
       if (chunk.length === 0) return;
-      const prepared = region.columnar ? chunk.map((line) => ({ ...line, xPt: line.xPt - colMargin })) : chunk;
-      const paragraphs = region.columnar
+      const prepared = columnar ? chunk.map((line) => ({ ...line, xPt: line.xPt - colMargin })) : chunk;
+      const paragraphs = columnar
         ? paragraphsFromLines(prepared, colWidth, 0, colWidth)
         : paragraphsFromLines(prepared, pageWidthPt, margin, Math.min(pageWidthPt, contentRight));
-      for (const paragraph of paragraphs) blocks.push({ kind: 'paragraph', paragraph });
+      const chunkTop = Math.min(...chunk.map((line) => line.yPt));
+      paragraphs.forEach((paragraph, i) => {
+        const spaceBeforePt = i === 0 && Number.isFinite(lastBottom) ? Math.max(0, Math.round(chunkTop - lastBottom)) : paragraph.spaceBeforePt;
+        blocks.push({ kind: 'paragraph', paragraph: { ...paragraph, spaceBeforePt } });
+      });
+      lastBottom = -Infinity;
     };
 
     for (const anchor of anchors) {
@@ -355,10 +364,115 @@ export function pageBlocks(
         blocks.push({ kind: 'picture', picture: anchor.picture, indentPt: Math.max(0, Math.round(anchor.picture.xPt - colMargin)) });
       }
       top = Math.max(top, anchor.bottomPt);
+      lastBottom = anchor.bottomPt;
     }
     paragraphsBetween(Infinity);
-  }
+  };
+
+  const visit = (node: LayoutNode<PageItem>, inColumn: boolean): void => {
+    if (node.kind === 'leaf') {
+      if (node.items.length > 0) regionBlocks(node.items, inColumn);
+      return;
+    }
+    if (node.kind === 'stack') {
+      for (const part of node.parts) visit(part, inColumn);
+      return;
+    }
+    const columns = node.columns.map(itemsOf);
+    // A Word table cell cannot hold a table here: columns around a table are read one after another.
+    if (columns.some((items) => items.some((item) => item.kind === 'table'))) {
+      for (const column of node.columns) visit(column, true);
+      return;
+    }
+    const { kept, trailing } = withoutTrailing(columns);
+    if (trailing.length > 0) {
+      visit(xyCutTree(kept, pageWidthPt), inColumn);
+      visit(xyCutTree(trailing, pageWidthPt), inColumn);
+      return;
+    }
+    blocks.push({ kind: 'table', table: columnsTable(columns, margin, contentRight) });
+    lastBottom = Math.max(...columns.flat().map(bottomOf));
+  };
+  visit(tree, false);
   return blocks;
+}
+
+/** Bottom edge of a box, in pt. */
+const bottomOf = (box: LayoutBox) => box.yPt + box.hPt;
+
+/** Columns with fewer lines than this are blocks (addresses, signatures), not running text. */
+const SHORT_BLOCK_LINES = 10;
+
+/** Gap above a column's tail, in line heights, that makes the tail page content of its own. */
+const TRAILING_GAP_LINES = 1.5;
+
+/**
+ * Splits off the tail of a column that sits below every other column after a gap ("Dear Sir,"
+ * under a left-hand address block beside a right-hand one): it follows the columns instead of
+ * sitting in one of them.
+ */
+function withoutTrailing<T extends LayoutBox>(columns: readonly (readonly T[])[]): { kept: T[]; trailing: T[] } {
+  const kept: T[] = [];
+  const trailing: T[] = [];
+  columns.forEach((column, i) => {
+    const othersBottom = Math.max(...columns.filter((_, k) => k !== i).flatMap((other) => other.map(bottomOf)));
+    const sorted = [...column].sort((a, b) => a.yPt - b.yPt);
+    const heights = sorted.map((box) => box.hPt).sort((a, b) => a - b);
+    const lineHeight = heights[Math.floor(heights.length / 2)] ?? 12;
+    let bottom = -Infinity;
+    let cut = sorted.length;
+    for (const [k, box] of sorted.entries()) {
+      if (k > 0 && box.yPt > othersBottom && box.yPt - bottom >= TRAILING_GAP_LINES * lineHeight) {
+        cut = k;
+        break;
+      }
+      bottom = Math.max(bottom, bottomOf(box));
+    }
+    kept.push(...sorted.slice(0, cut));
+    trailing.push(...sorted.slice(cut));
+  });
+  return { kept, trailing };
+}
+
+/**
+ * Side-by-side columns as one row of a borderless table, one cell per column, so each keeps its
+ * place on the page and its own lines (an address beside a form's name fields).
+ *
+ * @param marginPt Left edge of the page's content, in PDF points.
+ * @param contentRightPt Right edge of the page's content, in PDF points.
+ */
+function columnsTable(columns: readonly (readonly PageItem[])[], marginPt: number, contentRightPt: number): WordTable {
+  const boxes = columns.flat();
+  const top = Math.min(...boxes.map((box) => box.yPt));
+  const bottom = Math.max(...boxes.map(bottomOf));
+  const lefts = columns.map((column) => Math.min(...column.map((box) => box.xPt)));
+  const rights = columns.map((column) => Math.max(...column.map((box) => box.xPt + box.wPt)));
+  const edges = [Math.min(marginPt, lefts[0]), ...lefts.slice(1), Math.max(contentRightPt, rights[rights.length - 1])];
+  const cells = columns.map((column, i): WordTableCell => {
+    const cellLeft = edges[i];
+    const width = Math.max(1, edges[i + 1] - cellLeft);
+    const lines = column.flatMap((box) => (box.kind === 'line' ? [{ ...box.line, xPt: box.line.xPt - cellLeft }] : []));
+    const columnPictures = column.flatMap((box) => (box.kind === 'picture' ? [box.picture] : []));
+    // A short block (an address) keeps its lines; a long column is running text.
+    const paragraphs = paragraphsFromLines(lines, width, lefts[i] - cellLeft, rights[i] - cellLeft, {
+      keepLines: lines.length < SHORT_BLOCK_LINES,
+    });
+    const firstTop = Math.min(...column.map((box) => box.yPt));
+    return {
+      col: i,
+      colSpan: 1,
+      rowSpan: 1,
+      // A column that starts lower than the others keeps its offset.
+      paragraphs: paragraphs.map((paragraph, k) => (k === 0 ? { ...paragraph, spaceBeforePt: Math.max(0, Math.round(firstTop - top)) } : paragraph)),
+      ...(columnPictures.length > 0 ? { pictures: columnPictures } : {}),
+    };
+  });
+  return {
+    xPt: edges[0],
+    borders: false,
+    columnWidthsPt: edges.slice(0, -1).map((edge, i) => edges[i + 1] - edge),
+    rows: [{ heightPt: bottom - top, cells }],
+  };
 }
 
 function wordTable(table: DetectedTable, lines: readonly OcrLine[], pictures: readonly WordPicture[] = []): WordTable {
