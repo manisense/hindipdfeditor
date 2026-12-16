@@ -10,6 +10,7 @@ import { CLUSTER_FILLER_MARK } from './pdfToUnicodeRepair';
 import { drawingOrderFontsOf, repairedFontsOf, sharedPdfDocument } from './sharedPdfDocument';
 import { glyphPlaceholder, hasGlyphPlaceholder, isGlyphPlaceholder, repairText, type GlyphReading } from './glyphRepair';
 import { applyActualText, drawnGlyphs, markedContentStarts, type ActualTextResult } from './pdfActualText';
+import { symbolCandidates } from './formSymbols';
 import { imageRectsFromOperators, pictureBoxes, textImageRows, type PtBox } from './pdfImageRects';
 import {
   isInvisibleTextOverScanImage,
@@ -17,7 +18,7 @@ import {
   isPureScanImageLayout,
 } from './invisibleOcrLayer';
 import { pageContents } from './pdfPageContents';
-import { fillsFromOperators, rulingsFromOperators, type ColorBox, type Ruling } from './pdfRulings';
+import { curvedShapesFromOperators, fillsFromOperators, rulingsFromOperators, type ColorBox, type Ruling } from './pdfRulings';
 import { fillPerItem, strokeEmPerItem, strokeRunsFromOperators } from './textStroke';
 import type { FontHint, OcrLine, TextSpan } from './model';
 
@@ -185,6 +186,12 @@ export async function extractEmbeddedTextLines(
      * as runs, so a word drawn as an image lands in its sentence.
      */
     readTextImages?: (rows: PtBox[]) => Promise<(string | null)[]>;
+    /**
+     * Reads small pictures beside labels (see formSymbols.ts): called once with the boxes, in pt,
+     * and returns each one's symbol (○ ◉ ☐ ☑, null for none). Each symbol is added as a run, so a
+     * radio button lands before its label.
+     */
+    readSymbols?: (boxes: PtBox[]) => Promise<(string | null)[]>;
     /** Filled with the page's ruling segments (table borders), in editor space (pt, top-left origin). */
     rulings?: Ruling[];
     /** Filled with the page's coloured filled rectangles (shading, bands), in editor space (pt). */
@@ -411,13 +418,21 @@ export async function extractEmbeddedTextLines(
       }
     }
     const images =
-      options.readTextImages || options.textImageRows || options.pictures
+      options.readTextImages || options.textImageRows || options.pictures || options.readSymbols
         ? imageRectsFromOperators(operators.fnArray, operators.argsArray, OPS).map((rect) => {
             const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(rect);
             return { xPt: Math.min(x1, x2), yPt: Math.min(y1, y2), wPt: Math.abs(x2 - x1), hPt: Math.abs(y2 - y1) };
           })
         : [];
     options.pictures?.push(...pictureBoxes(images, { widthPt: viewport.width, heightPt: viewport.height }));
+    if (options.readSymbols) {
+      // Radio buttons are drawn as pictures or as small circles.
+      const circles = curvedShapesFromOperators(operators.fnArray, operators.argsArray, OPS).map((rect) => {
+        const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(rect);
+        return { xPt: Math.min(x1, x2), yPt: Math.min(y1, y2), wPt: Math.abs(x2 - x1), hPt: Math.abs(y2 - y1) };
+      });
+      runs.push(...(await symbolRuns([...images, ...circles], runs, options.readSymbols)));
+    }
     const isPureFullPageScan =
       runs.length === 0 && isPureScanImageLayout(operators.fnArray, operators.argsArray, viewport, OPS);
     if (!isPureFullPageScan && (options.readTextImages || options.textImageRows)) {
@@ -663,6 +678,46 @@ function superscriptHostBaselines(runs: readonly EmbeddedTextRun[]): Map<Embedde
     if (host?.baselineYPt !== undefined) hosts.set(run, host.baselineYPt);
   }
   return hosts;
+}
+
+/**
+ * Radio buttons and tick boxes drawn as pictures, as runs: each takes the line box, baseline and
+ * look of the nearest text on its line, so it joins that line without changing its look.
+ *
+ * @param images Picture boxes in editor space, in pt.
+ * @param runs The page's text runs, in pt.
+ */
+async function symbolRuns(
+  images: readonly PtBox[],
+  runs: readonly EmbeddedTextRun[],
+  readSymbols: (boxes: PtBox[]) => Promise<(string | null)[]>,
+): Promise<EmbeddedTextRun[]> {
+  const boxes = symbolCandidates(images, runs);
+  if (boxes.length === 0) return [];
+  const symbols = await readSymbols(boxes);
+  return boxes.flatMap((box, i) => {
+    const symbol = symbols[i];
+    const middle = box.yPt + box.hPt / 2;
+    const distance = (run: EmbeddedTextRun) => Math.max(run.xPt - (box.xPt + box.wPt), box.xPt - (run.xPt + run.wPt), 0);
+    const label = runs
+      .filter((run) => middle >= run.yPt && middle <= run.yPt + run.hPt)
+      .sort((a, b) => distance(a) - distance(b))[0];
+    if (!symbol || !label) return [];
+    return [
+      {
+        text: symbol,
+        xPt: box.xPt,
+        wPt: box.wPt,
+        yPt: label.yPt,
+        hPt: label.hPt,
+        hasEol: false,
+        leadingSpace: true,
+        trailingSpace: true,
+        ...(label.baselineYPt !== undefined ? { baselineYPt: label.baselineYPt } : {}),
+        ...(label.font ? { font: label.font } : {}),
+      },
+    ];
+  });
 }
 
 /** Baselines this close (pt, or this share of the smaller run's height) are one baseline. */

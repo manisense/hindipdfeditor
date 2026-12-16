@@ -25,4 +25,4 @@ Keep flowing paragraphs and real tables, and carry the look across:
 
 ## Limits
 
-Lines and fills that are not rectangles (curves, diagonal rules) are not drawn. Radio buttons and tick boxes drawn as pictures are dropped, and their labels kept. Text set at an angle stays as it was read.
+Lines and fills that are not rectangles (curves, diagonal rules) are not drawn. Radio buttons and tick boxes drawn as pictures or small circles become characters (○ ◉ ☐ ☑) in their line, read from the page render; other small symbols drawn as pictures (a rupee sign) are dropped. Text set at an angle stays as it was read.
