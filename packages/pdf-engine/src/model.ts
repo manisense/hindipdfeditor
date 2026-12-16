@@ -108,6 +108,11 @@ export type OcrLine = {
    * Absent when the whole line has one look (then `font` is its look).
    */
   spans?: TextSpan[];
+  /**
+   * Font size of the line's own text, in pt, when its box also takes in raised superscripts (and
+   * so is taller than the text). Text layer only.
+   */
+  fontSizePt?: number;
 };
 
 /** A piece of a line in one look, when a line mixes looks (a bold label, then plain text). */

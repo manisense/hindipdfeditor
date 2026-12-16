@@ -138,6 +138,8 @@ const CELL_PADDING_PT = 3;
 /** @param marginLeftPt The page's left margin, in PDF points (the table is indented from it). */
 function wordTable(table: WordTable, marginLeftPt: number): Table {
   const twips = (pt: number) => Math.max(0, Math.round(pt * TWIPS_PER_PT));
+  // A table without borders only places text: no side padding, so the text starts where the PDF has it.
+  const sidePt = table.borders ? CELL_PADDING_PT : 0;
   return new Table({
     layout: TableLayoutType.FIXED,
     borders: table.borders ? undefined : TableBorders.NONE,
@@ -154,7 +156,7 @@ function wordTable(table: WordTable, marginLeftPt: number): Table {
                 columnSpan: cell.colSpan > 1 ? cell.colSpan : undefined,
                 rowSpan: cell.rowSpan > 1 ? cell.rowSpan : undefined,
                 width: { size: twips(table.columnWidthsPt.slice(cell.col, cell.col + cell.colSpan).reduce((sum, w) => sum + w, 0)), type: WidthType.DXA },
-                margins: { top: twips(1), bottom: twips(1), left: twips(CELL_PADDING_PT), right: twips(CELL_PADDING_PT) },
+                margins: { top: twips(1), bottom: twips(1), left: twips(sidePt), right: twips(sidePt) },
                 ...(cell.verticalAlign ? { verticalAlign: cell.verticalAlign === 'center' ? VerticalAlign.CENTER : VerticalAlign.BOTTOM } : {}),
                 ...(cell.shading ? { shading: { type: ShadingType.CLEAR, color: 'auto', fill: cell.shading.toUpperCase() } } : {}),
                 children:
@@ -162,7 +164,7 @@ function wordTable(table: WordTable, marginLeftPt: number): Table {
                     ? [
                         ...cell.paragraphs.map(wordParagraph),
                         ...(cell.pictures ?? []).map((picture) =>
-                          wordPicture(picture, 0, table.columnWidthsPt.slice(cell.col, cell.col + cell.colSpan).reduce((sum, w) => sum + w, 0) - 2 * CELL_PADDING_PT),
+                          wordPicture(picture, 0, table.columnWidthsPt.slice(cell.col, cell.col + cell.colSpan).reduce((sum, w) => sum + w, 0) - 2 * sidePt),
                         ),
                       ]
                     : [new Paragraph({})],

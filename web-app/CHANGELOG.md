@@ -12,6 +12,10 @@
 ### Fixed
 - Page-number footers ("Page 1 of 3") go into the Word footer even when the PDF sets them at a different height on each page. Before, they stayed in the text and could spill onto the next page.
 - Text set below another block (the letter under "Dear Sir,") keeps the space above it.
+- A short column of running text set beside another joins its wrapped lines; only short-lined blocks such as addresses keep each line.
+- Superscripts in PDFs printed from a browser (1st) join their word, and a line with superscripts keeps its own font size.
+- A line whose last words sit a fraction of a point higher no longer loses them to a line of their own.
+- Text in side-by-side blocks and tables without borders starts where the PDF has it, and an address's widest line no longer wraps in Word.
 - Radio buttons drawn as pictures beside their labels are no longer read as words (a row read as "MH O Saving Account Saving Account").
 
 ## Editing on phones, 15 December 2026

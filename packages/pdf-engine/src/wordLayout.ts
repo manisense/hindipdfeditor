@@ -48,13 +48,14 @@ export type WordParagraph = {
 const SIZE_PER_OCR_HEIGHT = 0.8;
 
 /**
- * A line's font size, in pt, to the half point: a text-layer line's height is its font size; an
- * OCR line's box also holds ascenders and descenders.
+ * A line's font size, in pt, to the half point: a text-layer line's height is its font size (unless
+ * its box takes in superscripts, when it carries the size); an OCR line's box also holds ascenders
+ * and descenders.
  *
  * @param line Detected line, box in PDF points.
  */
-export function fontSizePtOf(line: Pick<OcrLine, 'hPt' | 'source'>): number {
-  const size = line.source === 'ocr' ? line.hPt * SIZE_PER_OCR_HEIGHT : line.hPt;
+export function fontSizePtOf(line: Pick<OcrLine, 'hPt' | 'source' | 'fontSizePt'>): number {
+  const size = line.fontSizePt ?? (line.source === 'ocr' ? line.hPt * SIZE_PER_OCR_HEIGHT : line.hPt);
   return Math.max(6, Math.round(size * 2) / 2);
 }
 /** Line steps up to this many line heights stay in one paragraph. */
@@ -599,6 +600,22 @@ const bottomOf = (box: LayoutBox) => box.yPt + box.hPt;
 /** Columns with fewer lines than this are blocks (addresses, signatures), not running text. */
 const SHORT_BLOCK_LINES = 10;
 
+/** Room past the text of the last side-by-side column, in pt, so Word does not wrap its widest line. */
+const COLUMN_SLACK_PT = 8;
+
+/** Lines of an address or a block of form labels are short: their median length in characters is below this. */
+const SHORT_LINE_CHARS = 40;
+
+/**
+ * Whether a block set beside another is an address or a stack of labels, whose lines are kept as
+ * they are: a few short lines. A short column of running text has longer lines, which wrap.
+ */
+function isAddressBlock(lines: readonly OcrLine[]): boolean {
+  if (lines.length >= SHORT_BLOCK_LINES) return false;
+  const lengths = lines.map((line) => [...line.text.trim()].length).sort((a, b) => a - b);
+  return (lengths[Math.floor(lengths.length / 2)] ?? 0) < SHORT_LINE_CHARS;
+}
+
 /** Gap above a column's tail, in line heights, that makes the tail page content of its own. */
 const TRAILING_GAP_LINES = 1.5;
 
@@ -643,15 +660,16 @@ function columnsTable(columns: readonly (readonly PageItem[])[], marginPt: numbe
   const bottom = Math.max(...boxes.map(bottomOf));
   const lefts = columns.map((column) => Math.min(...column.map((box) => box.xPt)));
   const rights = columns.map((column) => Math.max(...column.map((box) => box.xPt + box.wPt)));
-  const edges = [Math.min(marginPt, lefts[0]), ...lefts.slice(1), Math.max(contentRightPt, rights[rights.length - 1])];
+  // The last column gets a little room past its text: Word measures words a little differently.
+  const lastRight = Math.max(contentRightPt, rights[rights.length - 1] + COLUMN_SLACK_PT);
+  const edges = [Math.min(marginPt, lefts[0]), ...lefts.slice(1), lastRight];
   const cells = columns.map((column, i): WordTableCell => {
     const cellLeft = edges[i];
     const width = Math.max(1, edges[i + 1] - cellLeft);
     const lines = column.flatMap((box) => (box.kind === 'line' ? [{ ...box.line, xPt: box.line.xPt - cellLeft }] : []));
     const columnPictures = column.flatMap((box) => (box.kind === 'picture' ? [box.picture] : []));
-    // A short block (an address) keeps its lines; a long column is running text.
     const paragraphs = paragraphsFromLines(lines, width, lefts[i] - cellLeft, rights[i] - cellLeft, {
-      keepLines: lines.length < SHORT_BLOCK_LINES,
+      keepLines: isAddressBlock(lines),
     });
     const firstTop = Math.min(...column.map((box) => box.yPt));
     return {

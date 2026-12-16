@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!--
+      A made-up three-page tender form for PDF to Word checks: colour, a shaded band, an address
+      block beside name fields, a ruled table with shaded cells, underlines, superscripts, mixed
+      bold and plain text, radio buttons drawn as pictures, a Hindi paragraph, a hanging list,
+      and "Page N of 3" footers set at a different height on each page.
+    -->
+    <style>
+      @font-face {
+        font-family: 'NotoSansDevanagari';
+        src: url('../assets/fonts/NotoSansDevanagari-Variable.ttf') format('truetype');
+        font-weight: 100 900;
+      }
+      @page { size: A4; margin: 0; }
+      body { margin: 0; font-family: Georgia, 'Times New Roman', serif; font-size: 10.5pt; color: #000; }
+      .page { position: relative; width: 210mm; height: 297mm; box-sizing: border-box; padding: 54pt 54pt 0 54pt; page-break-after: always; overflow: hidden; }
+      .page:last-child { page-break-after: auto; }
+      .annexure { text-align: right; color: #e00000; font-weight: bold; text-decoration: underline; font-size: 11pt; }
+      .title { text-align: center; color: #e00000; font-weight: bold; font-size: 12pt; margin: 18pt 30pt 12pt; }
+      .band { background: #b8cce4; text-align: center; font-weight: bold; font-size: 10pt; padding: 6pt 4pt 14pt; }
+      .side { display: flex; justify-content: space-between; margin-top: 14pt; }
+      .side .left div, .side .right div { height: 17pt; }
+      .greeting { margin-top: 26pt; }
+      .after-greeting { margin-top: 34pt; }
+      table { border-collapse: collapse; width: 100%; margin-top: 4pt; }
+      td { border: 0.75pt solid #000; padding: 3pt 4pt; vertical-align: top; }
+      td.no { width: 46pt; text-align: center; vertical-align: middle; }
+      td.fill { background: #ccffcc; width: 150pt; }
+      td.just { text-align: justify; }
+      .footer { position: absolute; right: 70pt; font-size: 7pt; font-weight: bold; }
+      .hindi { font-family: 'NotoSansDevanagari', sans-serif; font-size: 11pt; margin-top: 14pt; }
+      ol.hang { padding-left: 24pt; margin: 10pt 0; }
+      ol.hang li { padding-left: 6pt; text-align: justify; margin-bottom: 6pt; }
+      .radio { height: 9pt; vertical-align: -1pt; margin: 0 3pt 0 6pt; }
+      .row { display: flex; margin-top: 18pt; font-weight: bold; }
+      .row span:first-child { width: 230pt; }
+      .underline { text-decoration: underline; }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <div class="annexure">Annexure-6</div>
+      <div class="title">Supply and installation of solar street lights in various villages under the Rural Lighting Scheme</div>
+      <div class="band">(Information for e-payment and declaration regarding Micro &amp; Small Enterprises)</div>
+      <div class="side">
+        <div class="left"><div><b>Bidder's Name and Address :</b></div><div></div><div><b>Name&nbsp;&nbsp;&nbsp;&nbsp;:</b></div><div><b>Address&nbsp;:</b></div></div>
+        <div class="right"><div><b>To:</b></div><div>Purchase Department</div><div>Example Rural Power Ltd.</div><div>Regional Office, Plot No. 12,</div><div>Station Road, Example City-110001</div></div>
+      </div>
+      <div class="greeting">Dear Sir,</div>
+      <div class="after-greeting">We are furnishing the following details of registration numbers and bank details for electronic payment.</div>
+      <table>
+        <tr><td class="no">1.</td><td>Name of the supplier in whose favour payment is to be made</td><td class="fill"></td></tr>
+        <tr><td class="no" rowspan="3">2.</td><td>Address with PIN code and State</td><td></td></tr>
+        <tr><td>Registered Office:</td><td class="fill"></td></tr>
+        <tr><td>Branch Office:</td><td class="fill"></td></tr>
+        <tr><td class="no">3a.</td><td class="just">Status of the firm. [Declaration of Micro/ Small Enterprise under the Micro, Small &amp; Medium Enterprises Development Act 2006, if applicable, to be attached with this form]</td><td class="fill"></td></tr>
+      </table>
+      <div class="footer" style="bottom: 64pt">Page 1 of 3</div>
+    </div>
+    <div class="page">
+      <table>
+        <tr><td class="no">4.</td><td>Permanent Account (PAN) No.</td><td class="fill"></td></tr>
+        <tr><td class="no">5.</td><td>Account No.:</td><td class="fill"></td></tr>
+        <tr><td class="no">6.</td><td>Type of Account:<img class="radio" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAYAAACM/rhtAAAA1ElEQVR42u3YURKFIAgFULkL0f0vSzfS+22cDEikRyO/TXJEp8SUdnw8aHaAnPNx97y1Ru5ADmWJJQ/YDJRmcbXW2/dKKVNIeorjYBKoBElanBbGQTkkPHFXY3D7Gp64J0h447RIaAdaiRQBrb51Vj8AvFU9aQ6kPw+MSuxRvatc/TLHquAGbuAGRgeez2ajk/CKOOfqz4exl9ijilwOWPex1t0eZme4snpDYD+TFUhp8wRpuS2Rms4Omj1hgdS2nfEb9xBXHyEuj0Jcv71xgbnj8/ED0d2HOpoWCtMAAAAASUVORK5CYII=" />Saving Account<img class="radio" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAYAAACM/rhtAAAA8UlEQVR42u2YQRLDIAhFA9Nz6P2PhRdJt51MInyxpKSyTT68oFFg25Y93MjroJSy95631igcUIOaCUsRYB5Q8sKJSFdXa3VB0iicBmYBtUASCoeCaaAaJEfCnfnQ9jVHwo1AcjQcCvlCHSF/qqYVkUvtZQbRs64XQAtuiU29l3oZQINbfR3/av71YoEjsqdpPmMdl5lnBvqGNtcSL8AFmAHQcy+PaPmqNrOeW39/k5C31NIOX1SvZhBtDXsA6FY4i013FazW/oQtX+K5f73NE1vTPRMS6ewY2RMzING2M3/jnmL0kWJ4lGL8dscAc9nj7Q1T5LDcGRTvhAAAAABJRU5ErkJggg==" />Current Account</td><td>Current Account</td></tr>
+      </table>
+      <p><b>B. Value of existing commitments to be completed as on the 1<sup>st</sup> date of the quarter</b> in which the bids are opened, as on 1<sup>st</sup> date of the quarter in which bids are due.</p>
+      <p class="hindi">हम घोषणा करते हैं कि ऊपर दी गई जानकारी सही है और भुगतान ऊपर बताए गए बैंक खाते में किया जाए।</p>
+      <p><span class="underline">Remarks:</span></p>
+      <ol class="hang">
+        <li>In case of a proprietary firm, the proprietor shall be the person who signs this form and every page attached to it.</li>
+        <li>In case of a partnership firm, the partners shall hold at least 51% of the shares in the unit, as shown in the deed.</li>
+      </ol>
+      <div class="footer" style="bottom: 36pt">Page 2 of 3</div>
+    </div>
+    <div class="page">
+      <p>Documentary evidence: please provide copies of the certificates issued by the district authority as applicable.</p>
+      <div class="row"><span>Date :</span><span>Printed Name :</span></div>
+      <div class="row"><span>Place :</span><span>Designation :</span></div>
+      <div class="footer" style="bottom: 30pt">Page 3 of 3</div>
+    </div>
+  </body>
+</html>

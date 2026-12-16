@@ -91,3 +91,13 @@ A Hindi exam calendar (a ruled table of exams with dates and their weekdays, lik
 ```bash
 NODE_PATH=<dir with playwright> node web-app/scripts/make-scanned-calendar-fixture.mjs
 ```
+
+## tender-form-fixture.pdf
+
+A made-up three-page tender form for PDF to Word, laid out from `tender-form-fixture.html` by Chrome: a red underlined heading and red title, a shaded band, an address block beside name fields, a ruled table with shaded cells and a justified cell, browser superscripts (1st), bold and plain text in one paragraph, radio buttons drawn as pictures beside their labels, a Hindi sentence in Noto Sans Devanagari, a numbered list with hanging indents, signature labels set apart, and "Page N of 3" footers at a different height on each page. It stands in for real tender forms, which are not ours to publish. `packages/pdf-engine/src/pdfToWordFixtures.test.ts` checks the Word file made from it. Regenerate with:
+
+```bash
+cd mobile-app/fixtures
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu --no-sandbox \
+  --no-pdf-header-footer --print-to-pdf="tender-form-fixture.pdf" "file://$(pwd)/tender-form-fixture.html"
+```

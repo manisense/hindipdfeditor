@@ -41,6 +41,8 @@ export type EmbeddedTextRun = {
   repaired?: boolean;
   /** A line's pieces by look, when they differ (see `OcrLine.spans`). */
   spans?: TextSpan[];
+  /** Font size of the line's own text, in pt, when its box takes in superscripts (see `OcrLine.fontSizePt`). */
+  fontSizePt?: number;
 };
 
 const LINE_Y_TOLERANCE_RATIO = 0.55;
@@ -468,6 +470,7 @@ export async function extractEmbeddedTextLines(
       ...(line.font ? { font: line.font } : {}),
       ...(line.repaired ? { repaired: true as const } : {}),
       ...(line.spans ? { spans: line.spans } : {}),
+      ...(line.fontSizePt !== undefined ? { fontSizePt: line.fontSizePt } : {}),
     }));
   } finally {
     page.cleanup();
@@ -605,8 +608,11 @@ function shouldInsertSpace(previous: EmbeddedTextRun, current: EmbeddedTextRun, 
   return gap > Math.min(previous.hPt, current.hPt) * ratio;
 }
 
-/** A run at most this share of its line's height, raised above its baseline, is a superscript. */
-const SUPERSCRIPT_HEIGHT = 0.8;
+/**
+ * A run at most this share of its line's height, raised above its baseline, is a superscript
+ * (Word sets them at about 0.65, browsers at 0.83).
+ */
+const SUPERSCRIPT_HEIGHT = 0.85;
 /** How far above the line's baseline a superscript's baseline sits, at least, as a share of its height. */
 const SUPERSCRIPT_RAISE = 0.12;
 /** A superscript this close to the run before it (share of that run's height) belongs to its word. */
@@ -657,6 +663,35 @@ function superscriptHostBaselines(runs: readonly EmbeddedTextRun[]): Map<Embedde
     if (host?.baselineYPt !== undefined) hosts.set(run, host.baselineYPt);
   }
   return hosts;
+}
+
+/** Baselines this close (pt, or this share of the smaller run's height) are one baseline. */
+const SAME_BASELINE_PT = 1;
+const SAME_BASELINE_SHARE = 0.15;
+
+/**
+ * Runs sorted by baseline, with runs whose baselines differ by a fraction of a point put left to
+ * right: a line's last words set 0.3 pt higher must not sort ahead of its first words.
+ *
+ * @param sorted Runs sorted by baseline (pt).
+ */
+function leftToRightWithinBaselines(sorted: EmbeddedTextRun[], baselineOf: (run: EmbeddedTextRun) => number): EmbeddedTextRun[] {
+  const out: EmbeddedTextRun[] = [];
+  let band: EmbeddedTextRun[] = [];
+  const flush = () => out.push(...band.sort((a, b) => a.xPt - b.xPt));
+  for (const run of sorted) {
+    const previous = band[band.length - 1];
+    const close =
+      previous !== undefined &&
+      baselineOf(run) - baselineOf(previous) <= Math.max(SAME_BASELINE_PT, SAME_BASELINE_SHARE * Math.min(run.hPt, previous.hPt));
+    if (!close) {
+      flush();
+      band = [];
+    }
+    band.push(run);
+  }
+  flush();
+  return out;
 }
 
 /** Runs look alike when they match in weight, slant and colour. */
@@ -799,7 +834,10 @@ export function clusterRunsIntoLines(
   // A superscript sorts with the line it is raised in, not by its own higher baseline.
   const hosts = superscriptHostBaselines(runs);
   const baselineOf = (run: EmbeddedTextRun) => hosts.get(run) ?? run.baselineYPt ?? run.yPt + run.hPt;
-  const sorted = runs.slice().sort((a, b) => baselineOf(a) - baselineOf(b) || a.xPt - b.xPt);
+  const sorted = leftToRightWithinBaselines(
+    runs.slice().sort((a, b) => baselineOf(a) - baselineOf(b) || a.xPt - b.xPt),
+    baselineOf,
+  );
   const groups: EmbeddedTextRun[][] = [];
 
   for (const run of sorted) {
@@ -868,6 +906,7 @@ export function clusterRunsIntoLines(
       font: widest.font,
       ...(ordered.some((run) => run.repaired) ? { repaired: true } : {}),
       ...(spans ? { spans } : {}),
+      ...(raised.size > 0 ? { fontSizePt: Math.max(...ordered.filter((run) => !raised.has(run)).map((run) => run.hPt)) } : {}),
     };
   }).sort((a, b) => {
     const centerDelta = a.yPt + a.hPt / 2 - (b.yPt + b.hPt / 2);

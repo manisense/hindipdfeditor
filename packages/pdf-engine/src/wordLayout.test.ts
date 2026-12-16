@@ -331,6 +331,29 @@ describe('pageBlocks', () => {
     expect(texts[texts.length - 1]).toMatch(/Right article line 12 goes on and on$/u);
   });
 
+  it('joins the wrapped lines of a short column of running text set beside another', () => {
+    const left = [
+      line('1. Digital Archive Standards', 50, 149, 166, 12.5, true),
+      line('Regional engineering offices maintain archival', 50, 170.5, 214, 10.5),
+      line('PDF copies of technical notices, field bulletins,', 50, 185.5, 216, 10.5),
+      line('and bilingual inspection reports for public', 50, 200.5, 190, 10.5),
+      line('verification across all zones.', 50, 215.5, 131, 10.5),
+    ];
+    const right = [
+      line('3. Column Layout Verification', 320, 149, 176, 12.5, true),
+      line('Multi-column bulletins must read strictly down', 320, 170.5, 211, 10.5),
+      line('the left column before moving to the right', 320, 185.5, 190, 10.5),
+      line('column so independent sections never merge', 320, 200.5, 212, 10.5),
+      line('across the central gutter.', 320, 215.5, 116, 10.5),
+    ];
+    const blocks = pageBlocks([...left, ...right], 595, []);
+    const columns = blocks[0].kind === 'table' ? blocks[0].table : null;
+    expect(columns?.rows[0].cells.map((cell) => cell.paragraphs.map((p) => p.text))).toEqual([
+      ['1. Digital Archive Standards', 'Regional engineering offices maintain archival PDF copies of technical notices, field bulletins, and bilingual inspection reports for public verification across all zones.'],
+      ['3. Column Layout Verification', 'Multi-column bulletins must read strictly down the left column before moving to the right column so independent sections never merge across the central gutter.'],
+    ]);
+  });
+
   it('keeps an address beside the name fields, and the greeting below both', () => {
     const blocks = pageBlocks(
       [
@@ -401,6 +424,10 @@ describe('fontSizePtOf', () => {
     expect(fontSizePtOf({ hPt: 10 })).toBe(10);
     expect(fontSizePtOf({ hPt: 10, source: 'embedded' })).toBe(10);
     expect(fontSizePtOf({ hPt: 15, source: 'ocr' })).toBe(12);
+  });
+
+  it('takes the size a line carries when its box also holds superscripts', () => {
+    expect(fontSizePtOf({ hPt: 12.9, source: 'embedded', fontSizePt: 10.5 })).toBe(10.5);
   });
 });
 
