@@ -8,6 +8,7 @@
 - Centred, right-aligned and justified text keep their alignment. Pieces of a row set apart line up on tab stops. Numbered items keep their hanging indent, and the page margins match the PDF.
 - Lines join into one paragraph only where the text wraps, so address lines and list items stay on their own lines. Text in table cells keeps its vertical position.
 - Tables stay real, editable Word tables.
+- Radio buttons and tick boxes drawn as pictures or small circles come across as characters (○ ◉ ☐ ☑) before their labels, chosen or not as the form shows.
 
 ### Fixed
 - Page-number footers ("Page 1 of 3") go into the Word footer even when the PDF sets them at a different height on each page. Before, they stayed in the text and could spill onto the next page.
