@@ -15,4 +15,9 @@ export type RecognizedLine = {
   sureWordShare?: number;
   /** Baseline, in background-image px from the top, when the engine reports one. */
   baseline?: number;
+  /**
+   * The engine's row height (Tesseract's row_height: x-height plus ascender and descender room),
+   * in background-image px, when it reports one: a steadier guide to font size than the box.
+   */
+  rowHeight?: number;
 };
