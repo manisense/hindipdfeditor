@@ -23,7 +23,7 @@ export const SITE_FAQS: readonly FaqItem[] = [
   },
   {
     q: "How does Hindi ↔ English PDF translation work?",
-    a: "Open the Translate tool. It reads the Hindi or English text on each page, and after you confirm, sends those lines to our Gemini-based translation service. The translation is placed back onto the page, and your original file is never modified.",
+    a: "Open the Translate tool. It reads the Hindi or English text on each page, and after you confirm, sends those lines to our translation service (Cloudflare Workers AI, with Google Gemini as a backup). The translation is placed back onto the page, and your original file is never modified.",
   },
   {
     q: "Can I edit scanned or image-based Hindi PDFs?",
@@ -62,7 +62,7 @@ export const SITE_FAQS_HI: readonly FaqItem[] = [
   },
   {
     q: "हिंदी ↔ अंग्रेजी पीडीएफ अनुवाद कैसे काम करता है?",
-    a: "ट्रांसलेट टूल खोलें। यह हर पेज का हिंदी या अंग्रेजी टेक्स्ट पढ़ता है और आपकी पुष्टि के बाद उन लाइनों को Gemini आधारित अनुवाद सर्विस को भेजता है। अनुवाद पेज पर वापस लगाया जाता है और मूल फाइल कभी नहीं बदलती।",
+    a: "ट्रांसलेट टूल खोलें। यह हर पेज का हिंदी या अंग्रेजी टेक्स्ट पढ़ता है और आपकी पुष्टि के बाद उन लाइनों को हमारी अनुवाद सर्विस (Cloudflare Workers AI, बैकअप में Google Gemini) को भेजता है। अनुवाद पेज पर वापस लगाया जाता है और मूल फाइल कभी नहीं बदलती।",
   },
   {
     q: "क्या मैं स्कैन किए गए हिंदी पीडीएफ एडिट कर सकता हूं?",

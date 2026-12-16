@@ -94,7 +94,8 @@
           Hindi PDF Editor is a local-first Android app. You pick PDFs from your
           device, edit text, and export a new PDF. Core editing stays local.
           Only content you explicitly submit to AI OCR or Translate is sent
-          through our secured API to Google Gemini.
+          through our secured API: translation to Cloudflare Workers AI, with
+          Google Gemini as a backup, and AI OCR to Google Gemini.
         </p>
 
         <h2>Data We Collect</h2>
@@ -159,9 +160,12 @@
 
         <h2>Optional AI OCR and Translate</h2>
         <p>
-          AI OCR sends the selected page image, and Translate normally sends
-          detected source-language lines, through api.hindipdfeditor.com to
-          Google's Gemini API. If web Translate detects an unreliable PDF text
+          AI OCR sends the selected page image through api.hindipdfeditor.com
+          to Google's Gemini API. Translate normally sends detected
+          source-language lines through the same service to Cloudflare Workers
+          AI, which runs the translation model on Cloudflare, the platform that
+          also hosts our API; if Workers AI fails or a line fails our checks,
+          those lines are sent to Google's Gemini API instead. If web Translate detects an unreliable PDF text
           map, its consent screen discloses that only the affected page image is
           also sent for higher-accuracy OCR before translation. Both actions are
           optional and require explicit user input.
@@ -171,8 +175,8 @@
             The Gemini credential is held only as a server secret and is never
             shipped in the app or requested from users. Gemini response storage
             is disabled. Submitted content is not written to our quota database
-            or content logs; Google processes it under applicable API terms and
-            privacy practices.
+            or content logs; Cloudflare and Google process it under their
+            applicable API terms and privacy practices.
           </p>
         </div>
 

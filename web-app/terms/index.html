@@ -96,8 +96,10 @@
 
         <h2>Optional Third-Party AI</h2>
         <p>
-          If you choose AI OCR or Translate, the selected page image or detected
-          text lines are sent through our secured API to Google's Gemini API.
+          If you choose AI OCR, the selected page image is sent through our
+          secured API to Google's Gemini API. If you choose Translate, detected
+          text lines are sent through the same API to Cloudflare Workers AI,
+          with Google's Gemini API as a backup.
           Web Translate may also send only an affected page image for OCR when
           local text extraction is flagged as unreliable and the consent screen
           says so. Your use of those features is also subject to applicable

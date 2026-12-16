@@ -1,5 +1,10 @@
 # Changelog
 
+## Translation runs on Cloudflare Workers AI, 16 December 2026
+
+### Changed
+- Translate sends lines to Cloudflare Workers AI (Meta's Llama 4 Scout) first and falls back to Google Gemini when Workers AI fails. Lines that fail our checks are retried through Gemini. AI OCR still uses Gemini. Privacy, terms, data-safety, about, FAQ and consent text say so. See ADR 0035.
+
 ## Empty table cells can be filled in the editor, 16 December 2026
 
 ### Added

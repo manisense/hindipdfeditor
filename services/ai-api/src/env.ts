@@ -4,6 +4,9 @@ export interface Env {
   TURNSTILE_SECRET_KEY: string;
   TURNSTILE_EXPECTED_ACTION: string;
   GEMINI_MODEL: string;
+  GEMINI_TRANSLATION_MODELS?: string;
+  WORKERS_AI_MODEL?: string;
+  AI?: Ai;
   ALLOWED_ORIGINS: string;
   TURNSTILE_HOSTNAMES: string;
   AI_TRANSLATION_ENABLED: string;

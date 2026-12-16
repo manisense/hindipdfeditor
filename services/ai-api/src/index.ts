@@ -12,9 +12,10 @@ import {
 
 import type { Env } from "./env";
 import { ApiError, asApiError } from "./errors";
-import { ocrWithGemini, translateWithGemini } from "./gemini";
+import { ocrWithGemini } from "./gemini";
 import { deleteExpiredQuotaRows, D1QuotaStore, type QuotaStore } from "./quota";
 import { createSession, verifySession } from "./session";
+import { translateWithProviders } from "./translationProviders";
 import { verifyTurnstile } from "./turnstile";
 
 export type AppDependencies = {
@@ -264,7 +265,7 @@ export async function handleRequest(
         translationRequest.jobId,
         translationRequest.lines.map((line) => line.page),
       );
-      const body = await translateWithGemini(
+      const body = await translateWithProviders(
         translationRequest,
         env,
         fetchImpl,

@@ -70,7 +70,7 @@ describe("Gemini translation boundary", () => {
     expect(String(sent.system_instruction)).toContain(
       "Use context_before, context_after, and block solely to resolve ambiguity",
     );
-    expect(sent.generation_config).toEqual({ thinking_level: "medium" });
+    expect(sent.generation_config).toEqual({ thinking_level: "minimal" });
     expect(sent.response_format).toMatchObject({
       mime_type: "application/json",
       schema: {
@@ -223,6 +223,36 @@ describe("Gemini translation boundary", () => {
       ),
     ).rejects.toMatchObject({ code: "INVALID_OUTPUT" });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Gemini translation model list", () => {
+  it("hands a busy model's request to the next fast model", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("{}", { status: 503 }))
+      .mockResolvedValueOnce(
+        interaction({
+          results: [{ id: "line-1", translated_text: "Government of India" }],
+        }),
+      );
+    const response = await translateWithGemini(
+      {
+        version: AI_API_VERSION,
+        requestId: "request-5",
+        jobId: "job-5",
+        direction: "hi-en",
+        lines: [{ id: "line-1", page: 0, text: "भारत सरकार" }],
+      },
+      { ...env, GEMINI_TRANSLATION_MODELS: "lite-a, lite-b" } as Env,
+      fetchMock,
+    );
+    const models = fetchMock.mock.calls.map(
+      (call) => (JSON.parse(String(call[1]?.body)) as { model: string }).model,
+    );
+    expect(models).toEqual(["lite-a", "lite-b"]);
+    expect(response.model).toBe("lite-b");
+    expect(response.results[0]?.status).toBe("translated");
   });
 });
 
