@@ -32,7 +32,7 @@ import {
   type PtBox,
 } from "./embeddedTextVerification";
 import { isUnreadableOcrLine, mergeOcrLines, mergeWordReadings, type RecognizedWord } from "./mergeOcrLines";
-import { textBandOfLine } from "./ocrLineGeometry";
+import { bboxKey, fontSizeOfRowHeight, hocrLines, textBandOfLine } from "./ocrLineGeometry";
 import {
   hasFailedFont,
   mustVerifyPage,
@@ -238,6 +238,7 @@ function tesseractPageToRecognized(
   latinWords?: readonly RecognizedWord[],
 ): RecognizedLine[] {
   const lines: RecognizedLine[] = [];
+  const hocr = page.hocr ? hocrLines(page.hocr) : undefined;
 
   const pushLine = (
     text: string,
@@ -245,6 +246,7 @@ function tesseractPageToRecognized(
     confidence?: number,
     baseline?: number,
     sureWordShare?: number,
+    rowHeight?: number,
   ) => {
     const trimmed = trimOcrBorderNoise(text.trim());
     if (trimmed.length === 0) return;
@@ -257,6 +259,7 @@ function tesseractPageToRecognized(
       confidence,
       ...(baseline !== undefined ? { baseline } : {}),
       ...(sureWordShare !== undefined ? { sureWordShare } : {}),
+      ...(rowHeight !== undefined && rowHeight > 0 ? { rowHeight } : {}),
     });
   };
 
@@ -274,10 +277,11 @@ function tesseractPageToRecognized(
           line.confidence,
           line.baseline?.has_baseline
             ? (line.baseline.y0 + line.baseline.y1) / 2
-            : undefined,
+            : hocr?.get(bboxKey(line.bbox))?.baseline,
           line.words.length > 0
             ? line.words.filter((word) => word.confidence >= SURE_WORD_CONFIDENCE).length / line.words.length
             : undefined,
+          hocr?.get(bboxKey(line.bbox))?.rowHeight,
         );
       }
     }
@@ -341,6 +345,9 @@ function toOcrLines(
         ...(line.baseline !== undefined
           ? { baselineYPt: imagePxToPt(0, line.baseline, page.imagePxWidth, page.widthPt).yPt }
           : {}),
+        ...(line.rowHeight !== undefined
+          ? { fontSizePt: fontSizeOfRowHeight(imagePxSizeToPt(0, line.rowHeight, page.imagePxWidth, page.widthPt).hPt) }
+          : {}),
         ...(rotation !== undefined ? { rotation } : {}),
       };
     });
@@ -350,8 +357,9 @@ async function recognizePage(
   imageUri: string,
   language: "hin" | "eng",
 ): Promise<TesseractPage> {
-  // tesseract.js v6 returns no blocks (so no lines or words) unless asked for them.
-  const { data } = await withWorker(language, (worker) => worker.recognize(imageUri, {}, { blocks: true }));
+  // tesseract.js v6 returns no blocks (so no lines or words) unless asked for them. Its JSON has
+  // no row heights; the hOCR has them (x_size), for font sizes.
+  const { data } = await withWorker(language, (worker) => worker.recognize(imageUri, {}, { blocks: true, hocr: true }));
   return data;
 }
 

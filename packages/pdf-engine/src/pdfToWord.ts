@@ -227,9 +227,10 @@ export async function buildWordDocument(
       return {
       properties: {
         page: {
+          // docx takes the portrait size and swaps it for a landscape page.
           size: {
-            width: Math.round(page.widthPt * TWIPS_PER_PT),
-            height: Math.round(page.heightPt * TWIPS_PER_PT),
+            width: Math.round(Math.min(page.widthPt, page.heightPt) * TWIPS_PER_PT),
+            height: Math.round(Math.max(page.widthPt, page.heightPt) * TWIPS_PER_PT),
             orientation: page.widthPt > page.heightPt ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT,
           },
           margin: {

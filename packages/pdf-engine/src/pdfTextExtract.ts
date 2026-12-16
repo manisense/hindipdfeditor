@@ -11,7 +11,7 @@ import { drawingOrderFontsOf, repairedFontsOf, sharedPdfDocument } from './share
 import { glyphPlaceholder, hasGlyphPlaceholder, isGlyphPlaceholder, repairText, type GlyphReading } from './glyphRepair';
 import { applyActualText, drawnGlyphs, markedContentStarts, type ActualTextResult } from './pdfActualText';
 import { symbolCandidates } from './formSymbols';
-import { imageRectsFromOperators, pictureBoxes, textImageRows, type PtBox } from './pdfImageRects';
+import { imageRectsFromOperators, pageContentOperators, pictureBoxes, textImageRows, type PtBox } from './pdfImageRects';
 import {
   isInvisibleTextOverScanImage,
   isJunkInvisibleOcrPage,
@@ -392,11 +392,13 @@ export async function extractEmbeddedTextLines(
       run.hasEol = item.hasEOL;
     });
 
+    // Lines, fills and pictures of the page itself; form fields are not page content.
+    const drawn = pageContentOperators(operators.fnArray, operators.argsArray, OPS);
     // Table borders, in editor space: for table detection, and as walls text images are not
     // joined across.
     const rulings: Ruling[] = [];
     if (options.rulings || options.readTextImages || options.textImageRows) {
-      for (const ruling of rulingsFromOperators(operators.fnArray, operators.argsArray, OPS)) {
+      for (const ruling of rulingsFromOperators(drawn.fnArray, drawn.argsArray, OPS)) {
         const ends = ruling.horizontal
           ? [viewport.convertToViewportPoint(ruling.from, ruling.at), viewport.convertToViewportPoint(ruling.to, ruling.at)]
           : [viewport.convertToViewportPoint(ruling.at, ruling.from), viewport.convertToViewportPoint(ruling.at, ruling.to)];
@@ -412,14 +414,14 @@ export async function extractEmbeddedTextLines(
       options.rulings?.push(...rulings);
     }
     if (options.fills) {
-      for (const fill of fillsFromOperators(operators.fnArray, operators.argsArray, OPS)) {
+      for (const fill of fillsFromOperators(drawn.fnArray, drawn.argsArray, OPS)) {
         const [x1, y1, x2, y2] = viewport.convertToViewportRectangle([fill.x1, fill.y1, fill.x2, fill.y2]);
         options.fills.push({ xPt: Math.min(x1, x2), yPt: Math.min(y1, y2), wPt: Math.abs(x2 - x1), hPt: Math.abs(y2 - y1), color: fill.color });
       }
     }
     const images =
       options.readTextImages || options.textImageRows || options.pictures || options.readSymbols
-        ? imageRectsFromOperators(operators.fnArray, operators.argsArray, OPS).map((rect) => {
+        ? imageRectsFromOperators(drawn.fnArray, drawn.argsArray, OPS).map((rect) => {
             const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(rect);
             return { xPt: Math.min(x1, x2), yPt: Math.min(y1, y2), wPt: Math.abs(x2 - x1), hPt: Math.abs(y2 - y1) };
           })
@@ -427,7 +429,7 @@ export async function extractEmbeddedTextLines(
     options.pictures?.push(...pictureBoxes(images, { widthPt: viewport.width, heightPt: viewport.height }));
     if (options.readSymbols) {
       // Radio buttons are drawn as pictures or as small circles.
-      const circles = curvedShapesFromOperators(operators.fnArray, operators.argsArray, OPS).map((rect) => {
+      const circles = curvedShapesFromOperators(drawn.fnArray, drawn.argsArray, OPS).map((rect) => {
         const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(rect);
         return { xPt: Math.min(x1, x2), yPt: Math.min(y1, y2), wPt: Math.abs(x2 - x1), hPt: Math.abs(y2 - y1) };
       });

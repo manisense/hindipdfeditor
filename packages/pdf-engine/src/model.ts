@@ -109,8 +109,8 @@ export type OcrLine = {
    */
   spans?: TextSpan[];
   /**
-   * Font size of the line's own text, in pt, when its box also takes in raised superscripts (and
-   * so is taller than the text). Text layer only.
+   * Font size of the line's text, in pt, when its box does not give it: a text-layer line whose box
+   * also takes in raised superscripts, or an OCR line, sized from the engine's row height.
    */
   fontSizePt?: number;
 };

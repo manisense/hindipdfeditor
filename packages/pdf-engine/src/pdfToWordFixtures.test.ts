@@ -18,15 +18,15 @@ import { extractEmbeddedTextLines } from './pdfTextExtract';
 import type { ColorBox, Ruling } from './pdfRulings';
 import { buildWordDocument } from './pdfToWord';
 import { detectRunningHeadersFooters } from './runningHeaders';
-import { detectTables } from './tableDetect';
+import { detectBoxes, detectTables } from './tableDetect';
 import { withUnderlines } from './textUnderline';
-import { pageBlocks, pageMargins } from './wordLayout';
+import { pageBlocks, pageMargins, textBoxes } from './wordLayout';
 
 const FIXTURES = path.join(__dirname, '../../../mobile-app/fixtures');
 
 /** The Word document's body and footer XML for a fixture, converted page by page. */
 async function convertFixture(file: string): Promise<{ body: string; footer: string }> {
-  const bytes = readFileSync(path.join(FIXTURES, file));
+  const bytes = readFileSync(path.isAbsolute(file) ? file : path.join(FIXTURES, file));
   const document = await pdfjs.getDocument({ data: new Uint8Array(bytes), verbosity: 0 }).promise;
   const raw = [];
   for (let pageIndex = 0; pageIndex < document.numPages; pageIndex++) {
@@ -40,7 +40,8 @@ async function convertFixture(file: string): Promise<{ body: string; footer: str
       await extractEmbeddedTextLines(new Uint8Array(bytes), pageIndex, { rulings, fills, readSymbols }),
       rulings,
     );
-    const ruled = detectTables(rulings);
+    const ruled = [...detectTables(rulings)];
+    ruled.push(...textBoxes(detectBoxes(rulings), lines, ruled, viewport.width, viewport.height));
     const tables = [...ruled, ...detectAlignedTables(lines, ruled)].sort((a, b) => a.yPt - b.yPt);
     raw.push({ widthPt: viewport.width, heightPt: viewport.height, lines, tables, fills });
   }
@@ -137,5 +138,25 @@ describe('PDF to Word on the two-column fixture', async () => {
   it('keeps the Hindi text and the table', () => {
     expect(body).toContain('धर्म और क्षेत्र में गुरुजी ने ज्ञान दिया।');
     expect(paragraphWith(body, 'North Division')).toBeDefined();
+  });
+});
+
+describe('PDF to Word on the form fixture', async () => {
+  const { body } = await convertFixture('form-fixture.pdf');
+
+  it('does not take the form fields boxes for a table', () => {
+    expect(body).not.toContain('<w:tbl>');
+    expect(paragraphWith(body, 'Full name')).toBeDefined();
+  });
+});
+
+describe('PDF to Word on the digital notice', async () => {
+  const { body } = await convertFixture(path.join(__dirname, '../../../web-app/benchmark/notice-digital.pdf'));
+
+  it('keeps the frame around the sample note as a one-cell ruled table', () => {
+    const table = body.match(/<w:tbl>[\s\S]*?<\/w:tbl>/u)?.[0] ?? '';
+    expect(table).toContain('नमूना दस्तावेज़');
+    expect(table).toContain('w:val="single"');
+    expect(table.match(/<w:tc>/gu)).toHaveLength(1);
   });
 });
