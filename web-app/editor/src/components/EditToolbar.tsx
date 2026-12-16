@@ -63,14 +63,14 @@ export function EditToolbar({
             className={`edit-toolbar__chip ${fontFamily === 'NotoSansDevanagari' ? 'active' : ''}`}
             onClick={() => onFontFamilyChange('NotoSansDevanagari')}
           >
-            Sans
+            {tx('Sans', 'सैंस')}
           </button>
           <button
             type="button"
             className={`edit-toolbar__chip ${fontFamily === 'NotoSerifDevanagari' ? 'active' : ''}`}
             onClick={() => onFontFamilyChange('NotoSerifDevanagari')}
           >
-            Serif
+            {tx('Serif', 'सेरिफ')}
           </button>
           <button
             type="button"

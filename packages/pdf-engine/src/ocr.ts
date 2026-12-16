@@ -30,7 +30,7 @@ import {
   verificationSample,
   type PtBox,
 } from "./embeddedTextVerification";
-import { mergeOcrLines, mergeWordReadings, type RecognizedWord } from "./mergeOcrLines";
+import { isUnreadableOcrLine, mergeOcrLines, mergeWordReadings, type RecognizedWord } from "./mergeOcrLines";
 import { textBandOfLine } from "./ocrLineGeometry";
 import {
   hasFailedFont,
@@ -313,7 +313,8 @@ function toOcrLines(
   rotation?: OcrRotation,
 ): OcrLine[] {
   return lines
-    .slice()
+    // Pages read turned read less surely throughout, so their unsure lines are often real.
+    .filter((line) => rotation !== undefined || !isUnreadableOcrLine(line))
     .sort((a, b) => a.y - b.y || a.x - b.x)
     .map((line) => {
       const { xPt, yPt } = imagePxToPt(

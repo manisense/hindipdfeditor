@@ -2,6 +2,8 @@
   /* Fixed to the window and placed by transform, so it never takes space in the page. */
   display: grid;
   gap: 8px;
+  /* Items may be narrower than their content: the toolbar scrolls inside on phones. */
+  grid-template-columns: minmax(0, 1fr);
   left: 0;
   max-width: min(760px, calc(100vw - 16px));
   position: fixed;

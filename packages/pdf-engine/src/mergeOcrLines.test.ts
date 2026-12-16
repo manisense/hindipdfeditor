@@ -1,6 +1,6 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { mergeOcrLines, mergeWordReadings } from "./mergeOcrLines";
+import { isUnreadableOcrLine, mergeOcrLines, mergeWordReadings } from "./mergeOcrLines";
 
 const box = { x: 100, y: 100, width: 400, height: 20 };
 
@@ -74,4 +74,21 @@ it("keeps a Hindi code with digits when English reads only its number (scanned H
   const hindi = [word("संख्या:", 0, 90), { ...word("स्वास्थ्यं-सी-ए(3)6//2020", 70, 40), width: 200 }];
   const latin = [word("Gem:", 0, 10), { ...word("2020", 220, 92), width: 50 }];
   expect(mergeWordReadings(hindi, latin)).toBe("संख्या: स्वास्थ्यं-सी-ए(3)6//2020");
+});
+
+describe("isUnreadableOcrLine", () => {
+  it("drops lines read from photos and keeps real lines, even with a line confidence of 0", () => {
+    // Readings from a recruitment notice's photo cover and a scanned school notice.
+    const line = (text: string, confidence: number, sureWordShare?: number) => ({ text, confidence, sureWordShare });
+    expect(isUnreadableOcrLine(line("(4: है का «४. =i) से सका र", 28, 0.125))).toBe(true);
+    expect(isUnreadableOcrLine(line("pl 3 4 5 1 iar 5) = 2", 56, 0.4))).toBe(true);
+    expect(isUnreadableOcrLine(line("ध्उ््े ड 3! रे”... अ्ट्टर", 5, 0.2))).toBe(true);
+    expect(isUnreadableOcrLine(line("Ei Co LL BR", 26, 0))).toBe(true);
+    expect(isUnreadableOcrLine(line("पत्रांक: वि.प्र.स./२०२६/४७ दिनांक: 12/11/2026", 0, 0.75))).toBe(false);
+    expect(isUnreadableOcrLine(line("नमूता दस्तावेज़ - केवल परीक्षण के लिए / Sample document", 42, 0.57))).toBe(false);
+    expect(isUnreadableOcrLine(line("(नमूता दस्तावेज़ - केवल परीक्षण के लिए / Sample document (डा only", 30, 0.3))).toBe(false);
+    expect(isUnreadableOcrLine(line("DETAILED CENTRALISED EMPLOYMENT NOTIFICATION", 96, 1))).toBe(false);
+    expect(isUnreadableOcrLine(line("Ea CC", 70, 0.2))).toBe(false);
+    expect(isUnreadableOcrLine(line("कस", 10))).toBe(false);
+  });
 });
