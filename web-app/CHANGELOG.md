@@ -11,6 +11,11 @@
 - Radio buttons and tick boxes drawn as pictures or small circles come across as characters (○ ◉ ☐ ☑) before their labels, chosen or not as the form shows.
 
 ### Fixed
+- PDF to Word no longer drops text set beside a table or picture at the same height. Text to its left comes before the table, text to its right after it.
+- PDF to Word keeps a rupee sign that the PDF draws as shapes instead of text ("Rs." or ₹ before an amount). Before, it was left out.
+- Text in table cells on scanned pages gets its size the way body text does. Before, sizes in one table ranged from 9 to 22 pt.
+- A large heading on a scan, such as "सूचना", keeps more of its size (16 pt for 17, before 13). A short last line of a scanned paragraph stays in its paragraph.
+- A scanned table's क्र.सं. heading read without its dots (क्रसं,) is written as क्र.सं.
 - PDF to Word joins the wrapped lines of sideways scans and of text set in the middle of a wide page into paragraphs.
 - PDF to Word keeps the frame of a box drawn around a note, as a one-cell table.
 - Photos on scanned pages, such as a cover, no longer turn into a table of stray text in PDF to Word.

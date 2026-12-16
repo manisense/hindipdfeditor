@@ -25,4 +25,4 @@ Keep flowing paragraphs and real tables, and carry the look across:
 
 ## Limits
 
-Lines and fills that are not rectangles (curves, diagonal rules) are not drawn. Radio buttons and tick boxes drawn as pictures or small circles become characters (○ ◉ ☐ ☑) in their line, read from the page render; other small symbols drawn as pictures (a rupee sign) are dropped. Text set at an angle stays as it was read.
+Lines and fills that are not rectangles (curves, diagonal rules) are not drawn. Radio buttons and tick boxes drawn as pictures or small circles become characters (○ ◉ ☐ ☑) in their line, read from the page render; a currency sign drawn as shapes in a gap of a line is read with English OCR and kept ("Rs.", or ₹ when OCR reads junk before an amount); other small symbols drawn as pictures are dropped. A Word table cannot sit beside text, so text level with a table goes before it (when on its left) or after it (on its right). Text set at an angle stays as it was read.
