@@ -11,6 +11,7 @@
 - Radio buttons and tick boxes drawn as pictures or small circles come across as characters (○ ◉ ☐ ☑) before their labels, chosen or not as the form shows.
 
 ### Fixed
+- PDFs with form fields no longer get an empty table made of the fields' boxes.
 - Paragraphs on scanned pages stay whole instead of breaking at every line.
 - Landscape pages, and sideways scans turned upright, come out as landscape pages. Before, they came out portrait-sized, with text squeezed to one side.
 - Tables on slightly turned or blurred scans are found and read cell by cell. Before, faint or stepped table lines were missed and the table came out as one garbled line.
