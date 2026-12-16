@@ -77,6 +77,31 @@ export function imageRectsFromOperators(fnArray: readonly number[], argsArray: r
   return rects;
 }
 
+/**
+ * The page's own drawing operators, without what pdf.js adds for annotations (form fields' boxes
+ * and buttons): it draws those at the field's own origin, not where the field sits, so read as page
+ * content they pile up in a corner as a grid of lines.
+ *
+ * @param ops pdf.js's annotation bracket operator codes.
+ */
+export function pageContentOperators(
+  fnArray: readonly number[],
+  argsArray: readonly unknown[],
+  ops: { beginAnnotation: number; endAnnotation: number },
+): { fnArray: number[]; argsArray: unknown[] } {
+  const out = { fnArray: [] as number[], argsArray: [] as unknown[] };
+  let depth = 0;
+  fnArray.forEach((fn, i) => {
+    if (fn === ops.beginAnnotation) depth++;
+    else if (fn === ops.endAnnotation) depth = Math.max(0, depth - 1);
+    else if (depth === 0) {
+      out.fnArray.push(fn);
+      out.argsArray.push(argsArray[i]);
+    }
+  });
+  return out;
+}
+
 /** A box in editor space, in pt (top-left origin). */
 export type PtBox = { xPt: number; yPt: number; wPt: number; hPt: number };
 

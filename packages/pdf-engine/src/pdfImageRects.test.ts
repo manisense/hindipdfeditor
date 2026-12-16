@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { imageRectsFromOperators, mayShowText, pictureBoxes, stackStrips, stripAt, textImageRows, type ImageOps } from './pdfImageRects';
+import { imageRectsFromOperators, mayShowText, pageContentOperators, pictureBoxes, stackStrips, stripAt, textImageRows, type ImageOps } from './pdfImageRects';
 
 const OPS: ImageOps = {
   save: 10,
@@ -119,5 +119,14 @@ describe('mayShowText', () => {
     expect(mayShowText(Array.from({ length: 120 }, () => 5), ops)).toBe(true);
     expect(mayShowText([], ops)).toBe(false);
     expect(mayShowText([5, 5, 5, 9], ops)).toBe(false);
+  });
+});
+
+describe('pageContentOperators', () => {
+  it('leaves out what is drawn for annotations, nested ones included', () => {
+    const ops = { beginAnnotation: 80, endAnnotation: 81 };
+    const fn = [1, 80, 2, 80, 3, 81, 4, 81, 5];
+    const args = ['a', null, 'b', null, 'c', null, 'd', null, 'e'];
+    expect(pageContentOperators(fn, args, ops)).toEqual({ fnArray: [1, 5], argsArray: ['a', 'e'] });
   });
 });

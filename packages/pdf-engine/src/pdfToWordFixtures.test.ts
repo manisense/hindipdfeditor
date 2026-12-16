@@ -139,3 +139,12 @@ describe('PDF to Word on the two-column fixture', async () => {
     expect(paragraphWith(body, 'North Division')).toBeDefined();
   });
 });
+
+describe('PDF to Word on the form fixture', async () => {
+  const { body } = await convertFixture('form-fixture.pdf');
+
+  it('does not take the form fields boxes for a table', () => {
+    expect(body).not.toContain('<w:tbl>');
+    expect(paragraphWith(body, 'Full name')).toBeDefined();
+  });
+});
