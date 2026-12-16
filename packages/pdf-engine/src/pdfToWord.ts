@@ -42,7 +42,17 @@ const TWIPS_PER_PT = 20;
 const MARGIN_PT = 36;
 /** Latin text font, and the font for Hindi (Word sets Devanagari with the complex-script font). */
 const LATIN_FONT = 'Calibri';
+const LATIN_SERIF_FONT = 'Times New Roman';
 const HINDI_FONT = 'Nirmala UI';
+/** Fonts that hold Devanagari: Hindi in one of them keeps it. */
+const DEVANAGARI_FAMILIES = new Set(['Mangal', 'Nirmala UI', 'Kokila', 'Aparajita', 'Utsaah', 'Arial Unicode MS']);
+
+/** Word fonts for a paragraph: its original family when known, else a common font of its kind. */
+function wordFonts(paragraph: Pick<WordParagraph, 'family' | 'serif'>) {
+  const latin = paragraph.family ?? (paragraph.serif ? LATIN_SERIF_FONT : LATIN_FONT);
+  const cs = paragraph.family && DEVANAGARI_FAMILIES.has(paragraph.family) ? paragraph.family : HINDI_FONT;
+  return { ascii: latin, hAnsi: latin, cs, eastAsia: latin };
+}
 
 function wordParagraph(paragraph: WordParagraph): Paragraph {
   return new Paragraph({
@@ -58,7 +68,8 @@ function wordParagraph(paragraph: WordParagraph): Paragraph {
         italicsComplexScript: paragraph.italic,
         size: paragraph.fontSizePt * 2,
         sizeComplexScript: paragraph.fontSizePt * 2,
-        font: { ascii: LATIN_FONT, hAnsi: LATIN_FONT, cs: HINDI_FONT, eastAsia: LATIN_FONT },
+        font: wordFonts(paragraph),
+        ...(paragraph.color ? { color: paragraph.color.toUpperCase() } : {}),
       }),
     ],
   });

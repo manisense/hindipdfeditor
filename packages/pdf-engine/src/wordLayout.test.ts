@@ -33,6 +33,20 @@ describe('paragraphsFromLines', () => {
     expect(centred.align).toBe('center');
   });
 
+  it('keeps the colour and family of the original font, and does not join lines of another colour', () => {
+    const red = { serif: true, bold: true, italic: false, family: 'Cambria', color: 'ff0000' };
+    const paragraphs = paragraphsFromLines(
+      [
+        { ...line('Drone patrolling of various lines under', 72, 100, 450), font: red },
+        { ...line('Black text right below', 72, 114, 300) },
+      ],
+      600,
+    );
+    expect(paragraphs).toHaveLength(2);
+    expect(paragraphs[0]).toMatchObject({ color: 'ff0000', family: 'Cambria', serif: true });
+    expect(paragraphs[1].color).toBeUndefined();
+  });
+
   it('reads lines top to bottom, left to right', () => {
     const paragraphs = paragraphsFromLines([line('दूसरी', 72, 200, 100), line('पहली', 72, 100, 100)], 600);
     expect(paragraphs.map((p) => p.text)).toEqual(['पहली', 'दूसरी']);

@@ -14,6 +14,12 @@ export type WordParagraph = {
   spaceBeforePt: number;
   /** Indent from the left margin, in PDF points. */
   indentPt: number;
+  /** Text colour as six lowercase hex digits, when not black. */
+  color?: string;
+  /** The original font's family as Word names it, when it is a common font. */
+  family?: string;
+  /** Whether the original font is a serif one (picks the Word font when the family is unknown). */
+  serif?: boolean;
 };
 
 /** Font size as a share of a detected line's box height (boxes include ascenders and descenders). */
@@ -37,30 +43,37 @@ export function paragraphsFromLines(lines: readonly OcrLine[], pageWidthPt: numb
     (a, b) => baseline(a) - baseline(b) || a.xPt - b.xPt,
   );
   const margin = marginPt ?? Math.min(...ordered.map((line) => line.xPt), pageWidthPt * 0.1);
-  const out: (WordParagraph & { last: OcrLine })[] = [];
+  const out: WordParagraph[] = [];
+  /** The last line of each paragraph so far, which the next line is compared with. */
+  const lastLine = new Map<WordParagraph, OcrLine>();
   for (const line of ordered) {
     const fontSizePt = Math.max(6, Math.round(line.hPt * SIZE_PER_HEIGHT * 2) / 2);
     const bold = Boolean(line.font?.bold);
     const italic = Boolean(line.font?.italic);
+    const color = line.font?.color;
+    const family = line.font?.family;
     const middle = line.xPt + line.wPt / 2;
     const centred = Math.abs(middle - pageWidthPt / 2) < pageWidthPt * 0.04 && line.wPt < pageWidthPt * 0.6 && line.xPt > margin + 24;
     const previous = out[out.length - 1];
-    const step = previous ? baseline(line) - baseline(previous.last) : Infinity;
+    const previousLine = previous ? lastLine.get(previous) : undefined;
+    const step = previousLine ? baseline(line) - baseline(previousLine) : Infinity;
     const joins =
       previous &&
+      previousLine &&
       !centred &&
       previous.align === 'left' &&
       step <= SAME_PARAGRAPH_STEP * line.hPt &&
-      Math.abs(line.xPt - previous.last.xPt) < line.hPt &&
+      Math.abs(line.xPt - previousLine.xPt) < line.hPt &&
       Math.abs(previous.fontSizePt - fontSizePt) <= 1 &&
-      previous.bold === bold;
+      previous.bold === bold &&
+      previous.color === color;
     if (joins) {
       previous.text = `${previous.text} ${line.text.trim()}`;
-      previous.last = line;
+      lastLine.set(previous, line);
       continue;
     }
-    const gap = previous ? line.yPt - (previous.last.yPt + previous.last.hPt) : 0;
-    out.push({
+    const gap = previousLine ? line.yPt - (previousLine.yPt + previousLine.hPt) : 0;
+    const paragraph: WordParagraph = {
       text: line.text.trim(),
       fontSizePt,
       bold,
@@ -68,18 +81,14 @@ export function paragraphsFromLines(lines: readonly OcrLine[], pageWidthPt: numb
       align: centred ? 'center' : 'left',
       spaceBeforePt: Math.max(0, Math.round(gap)),
       indentPt: centred ? 0 : Math.max(0, Math.round(line.xPt - margin)),
-      last: line,
-    });
+      ...(color ? { color } : {}),
+      ...(family ? { family } : {}),
+      serif: Boolean(line.font?.serif),
+    };
+    out.push(paragraph);
+    lastLine.set(paragraph, line);
   }
-  return out.map((paragraph) => ({
-    text: paragraph.text,
-    fontSizePt: paragraph.fontSizePt,
-    bold: paragraph.bold,
-    italic: paragraph.italic,
-    align: paragraph.align,
-    spaceBeforePt: paragraph.spaceBeforePt,
-    indentPt: paragraph.indentPt,
-  }));
+  return out;
 }
 
 /** Baselines closer than this share of the line height are one visual row. */

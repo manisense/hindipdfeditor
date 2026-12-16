@@ -18,7 +18,7 @@ import {
 } from './invisibleOcrLayer';
 import { pageContents } from './pdfPageContents';
 import { rulingsFromOperators, type Ruling } from './pdfRulings';
-import { strokeEmPerItem, strokeRunsFromOperators } from './textStroke';
+import { fillPerItem, strokeEmPerItem, strokeRunsFromOperators } from './textStroke';
 import type { FontHint, OcrLine } from './model';
 
 export type EmbeddedTextRun = {
@@ -263,10 +263,10 @@ export async function extractEmbeddedTextLines(
         }, '');
       }
     }
-    const itemStrokes = strokeEmPerItem(
-      textContent.items.map((item) => ('str' in item ? item.str : '')),
-      strokeRunsFromOperators(operators.fnArray, operators.argsArray, OPS),
-    );
+    const itemStrings = textContent.items.map((item) => ('str' in item ? item.str : ''));
+    const paintRuns = strokeRunsFromOperators(operators.fnArray, operators.argsArray, OPS);
+    const itemStrokes = strokeEmPerItem(itemStrings, paintRuns);
+    const itemFills = fillPerItem(itemStrings, paintRuns);
     const runs: EmbeddedTextRun[] = [];
     const runOfItem = new Map<number, EmbeddedTextRun>();
     let degraded = false;
@@ -353,12 +353,15 @@ export async function extractEmbeddedTextLines(
         baselineYPt: baselineY,
         // Converted KrutiDev runs carry no usable style information (pdf.js guesses "serif");
         // Noto Sans is the closer look for them.
-        font: legacyFonts.has(item.fontName)
-          ? { serif: false, bold: false, italic: Math.abs(item.transform[2]) > 0.001 }
-          : withStroke(
-              fontHintFromPdfFont(fontNameOf(item.fontName), style?.fontFamily, Math.abs(item.transform[2]) > 0.001),
-              itemStrokes[itemIndex],
-            ),
+        font: withColor(
+          legacyFonts.has(item.fontName)
+            ? { serif: false, bold: false, italic: Math.abs(item.transform[2]) > 0.001 }
+            : withStroke(
+                fontHintFromPdfFont(fontNameOf(item.fontName), style?.fontFamily, Math.abs(item.transform[2]) > 0.001),
+                itemStrokes[itemIndex],
+              ),
+          itemFills[itemIndex],
+        ),
       };
       runs.push(run);
       runOfItem.set(itemIndex, run);
@@ -535,6 +538,11 @@ async function withActualText(
     // An unreadable content stream leaves the page as pdf.js read it (placeholders, then OCR).
     return null;
   }
+}
+
+/** A font hint with the text's fill colour, kept only when it is not black. */
+function withColor(font: FontHint, fill: string | undefined): FontHint {
+  return fill && fill !== '000000' ? { ...font, color: fill } : font;
 }
 
 /** Adds a faux-bold stroke to a font hint when the run was painted with one. */

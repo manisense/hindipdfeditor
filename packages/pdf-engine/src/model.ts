@@ -111,6 +111,10 @@ export type FontHint = {
   italic: boolean;
   /** Bundled family that matches the original exactly or by metrics, when there is one. */
   match?: 'Hind' | 'Tinos' | 'Arimo' | 'Carlito' | 'Caladea';
+  /** The original font's family as Word and Windows name it (`Times New Roman`), when it is a common one. */
+  family?: string;
+  /** Fill colour of the text as six lowercase hex digits (`ff0000`), when it is not black. */
+  color?: string;
   /**
    * Stroke painted around the glyphs to embolden them ("faux bold", text render mode 2), as a
    * share of the font size; absent when the text is only filled.

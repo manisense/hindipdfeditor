@@ -28,6 +28,29 @@ describe('buildWordDocument', () => {
     expect(xml).toMatch(/w:orient="landscape"/);
   });
 
+  it('sets text in its colour and its original font, or a font of its kind', async () => {
+    const paragraph = (text: string, look: object) => ({
+      kind: 'paragraph' as const,
+      paragraph: { text, fontSizePt: 11, bold: false, italic: false, align: 'left' as const, spaceBeforePt: 0, indentPt: 0, ...look },
+    });
+    const blob = await buildWordDocument([
+      {
+        widthPt: 595,
+        heightPt: 842,
+        blocks: [
+          paragraph('Red Cambria', { color: 'ff0000', family: 'Cambria', serif: true }),
+          paragraph('Unknown serif', { serif: true }),
+          paragraph('Unknown sans', { serif: false }),
+        ],
+      },
+    ]);
+    const xml = strFromU8(unzipSync(new Uint8Array(await blob.arrayBuffer()))['word/document.xml']);
+    expect(xml).toContain('<w:color w:val="FF0000"/>');
+    expect(xml).toContain('w:ascii="Cambria"');
+    expect(xml).toContain('w:ascii="Times New Roman"');
+    expect(xml).toContain('w:ascii="Calibri"');
+  });
+
   it('writes a ruled table with column widths and merged cells', async () => {
     const cell = (text: string) => ({ text, fontSizePt: 10, bold: false, italic: false, align: 'left' as const, spaceBeforePt: 0, indentPt: 0 });
     const blob = await buildWordDocument([

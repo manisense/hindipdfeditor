@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { strokeEmPerItem, strokeRunsFromOperators, type TextOps } from './textStroke';
+import { fillPerItem, strokeEmPerItem, strokeRunsFromOperators, type TextOps } from './textStroke';
 
 const OPS: TextOps = {
   save: 10, restore: 11, setTextRenderingMode: 20, setLineWidth: 21, setFont: 22, setTextMatrix: 23,
-  showText: 24, setGState: 25,
+  showText: 24, setGState: 25, setFillRGBColor: 26,
 };
 const glyphs = (text: string) => [...text].map((unicode) => ({ unicode }));
 
@@ -13,8 +13,8 @@ describe('strokeRunsFromOperators', () => {
     const fn = [OPS.save, OPS.setTextRenderingMode, OPS.setLineWidth, OPS.setFont, OPS.setTextMatrix, OPS.showText, OPS.restore, OPS.setFont, OPS.showText];
     const args = [null, [2], [0.4], ['f1', 16], [[1, 0, 0, 1, 60, 700]], [glyphs('Bold')], null, ['f1', 16], [glyphs('Plain')]];
     expect(strokeRunsFromOperators(fn, args, OPS)).toEqual([
-      { text: 'Bold', strokeEm: 0.025 },
-      { text: 'Plain', strokeEm: 0 },
+      { text: 'Bold', strokeEm: 0.025, fill: '000000' },
+      { text: 'Plain', strokeEm: 0, fill: '000000' },
     ]);
   });
 
@@ -31,18 +31,34 @@ describe('strokeRunsFromOperators', () => {
   });
 });
 
+describe('fill colour', () => {
+  it('reports the fill colour each run is drawn in, restored with the graphics state', () => {
+    const fn = [OPS.save, OPS.setFillRGBColor, OPS.showText, OPS.restore, OPS.showText];
+    const args = [null, ['#FF0000'], [glyphs('Red')], null, [glyphs('Black')]];
+    expect(strokeRunsFromOperators(fn, args, OPS).map((r) => r.fill)).toEqual(['ff0000', '000000']);
+  });
+
+  it('gives each item the colour most of its characters have, and none when it is not found', () => {
+    const runs = [
+      { text: 'Attachment-6', strokeEm: 0, fill: 'ff0000' },
+      { text: 'Bidder', strokeEm: 0, fill: '000000' },
+    ];
+    expect(fillPerItem(['Attachment-6', 'Missing', 'Bidder'], runs)).toEqual(['ff0000', undefined, '000000']);
+  });
+});
+
 describe('strokeEmPerItem', () => {
   it('lines text items up with drawn runs by their characters, ignoring spaces', () => {
     const runs = [
-      { text: 'Regularline', strokeEm: 0 },
-      { text: 'Fauxbold', strokeEm: 0.03 },
-      { text: 'line', strokeEm: 0.03 },
+      { text: 'Regularline', strokeEm: 0, fill: '000000' },
+      { text: 'Fauxbold', strokeEm: 0.03, fill: '000000' },
+      { text: 'line', strokeEm: 0.03, fill: '000000' },
     ];
     expect(strokeEmPerItem(['Regular line', 'Faux bold line'], runs)).toEqual([0, 0.03]);
   });
 
   it('gives no stroke to an item it cannot find, and carries on after it', () => {
-    const runs = [{ text: 'Firstﬁne', strokeEm: 0.03 }, { text: 'Last', strokeEm: 0.02 }];
+    const runs = [{ text: 'Firstﬁne', strokeEm: 0.03, fill: '000000' }, { text: 'Last', strokeEm: 0.02, fill: '000000' }];
     expect(strokeEmPerItem(['Other text', 'First fine', 'Last'], runs)).toEqual([0, 0.03, 0.02]);
   });
 });
