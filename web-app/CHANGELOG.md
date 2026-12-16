@@ -1,5 +1,10 @@
 # Changelog
 
+## Empty table cells can be filled in the editor, 16 December 2026
+
+### Added
+- In the PDF editor, the empty cells of a table drawn with lines are shown as fields. Tap one to type into it: the text fits the cell and is centred on its height, as in a fillable form. This works on scanned pages too.
+
 ## PDF to Word keeps the page's look, 16 December 2026
 
 ### Changed
