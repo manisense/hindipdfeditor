@@ -10,6 +10,8 @@
 - Tables stay real, editable Word tables.
 
 ### Fixed
+- Page-number footers ("Page 1 of 3") go into the Word footer even when the PDF sets them at a different height on each page. Before, they stayed in the text and could spill onto the next page.
+- Text set below another block (the letter under "Dear Sir,") keeps the space above it.
 - Radio buttons drawn as pictures beside their labels are no longer read as words (a row read as "MH O Saving Account Saving Account").
 
 ## Editing on phones, 15 December 2026
