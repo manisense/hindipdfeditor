@@ -2444,8 +2444,8 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
                   : tx("English → Hindi", "अंग्रेजी → हिंदी")}
               </strong>
               {tx(
-                ". Source-language lines are sent securely through our Gemini proxy. The original PDF is never overwritten.",
-                "। स्रोत भाषा की लाइनें सुरक्षित रूप से हमारे Gemini प्रॉक्सी से भेजी जाती हैं। मूल पीडीएफ कभी नहीं बदलती।",
+                ". Source-language lines are sent securely through our AI service (Cloudflare Workers AI, with Google Gemini as a backup). The original PDF is never overwritten.",
+                "। स्रोत भाषा की लाइनें सुरक्षित रूप से हमारी AI सर्विस (Cloudflare Workers AI, बैकअप में Google Gemini) से भेजी जाती हैं। मूल पीडीएफ कभी नहीं बदलती।",
               )}
             </p>
           ) : (
@@ -2499,8 +2499,8 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
           <p>
             {aiGateMode === "translate"
               ? tx(
-                  "Complete the security check, then detected source-language lines will be translated through our Gemini proxy. If local extraction is unreliable, only the affected page image is also sent for higher-accuracy OCR. The original PDF is never changed.",
-                  "सुरक्षा चेक पूरा करें, फिर पहचानी गई लाइनों का अनुवाद हमारे Gemini प्रॉक्सी से होगा। अगर ब्राउज़र में टेक्स्ट ठीक से न पढ़ा जाए, तो सिर्फ उस पेज की इमेज भी बेहतर OCR के लिए भेजी जाएगी। मूल पीडीएफ कभी नहीं बदलती।",
+                  "Complete the security check, then detected source-language lines will be translated through our AI service (Cloudflare Workers AI, with Google Gemini as a backup). If local extraction is unreliable, only the affected page image is also sent for higher-accuracy OCR. The original PDF is never changed.",
+                  "सुरक्षा चेक पूरा करें, फिर पहचानी गई लाइनों का अनुवाद हमारी AI सर्विस (Cloudflare Workers AI, बैकअप में Google Gemini) से होगा। अगर ब्राउज़र में टेक्स्ट ठीक से न पढ़ा जाए, तो सिर्फ उस पेज की इमेज भी बेहतर OCR के लिए भेजी जाएगी। मूल पीडीएफ कभी नहीं बदलती।",
                 )
               : tx(
                   "This page image will be sent securely through our service to Google's Gemini API for higher-accuracy text detection. The original PDF is never changed.",

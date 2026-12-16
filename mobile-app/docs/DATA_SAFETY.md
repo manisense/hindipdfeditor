@@ -5,7 +5,7 @@ Use these answers when filling out **Play Console → App content → Data safet
 ## Overview
 
 - **Does your app collect or share user data?** Yes, only for user-triggered AI OCR or Translate.
-- **Is all data encrypted in transit?** Yes (HTTPS to the production API and Google Gemini).
+- **Is all data encrypted in transit?** Yes (HTTPS to the production API, Cloudflare Workers AI and Google Gemini).
 - **Can users request data deletion?** Content is processed transiently; users can contact support about anonymous quota metadata.
 
 ## Data types
@@ -25,7 +25,7 @@ Use these answers when filling out **Play Console → App content → Data safet
 | Field      | Value                                  |
 | ---------- | -------------------------------------- |
 | Collected? | Only if user explicitly uses Translate |
-| Shared?    | Processed by our API and Google Gemini |
+| Shared?    | Processed by our API, Cloudflare Workers AI and (backup) Google Gemini |
 | Purpose    | Hindi ↔ English translation            |
 
 ## Data NOT collected by developer
