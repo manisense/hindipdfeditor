@@ -84,6 +84,19 @@ describe('rulingsFromImage', () => {
     expect(table?.cells).toHaveLength(4);
   });
 
+  it('does not take the edges in a photo for lines', () => {
+    // A dark textured block: each row broken into pieces at shifting places, as a photo is.
+    const w = 400;
+    const h = 200;
+    const pixels = image(w, h, [[20, 20, 300, 120, 60]]);
+    for (let y = 20; y < 140; y++) {
+      for (let x = 20 + ((y * 7) % 40); x < 320; x += 40) {
+        for (let dx = 0; dx < 5; dx++) pixels.set([255, 255, 255], (y * w + x + dx) * 4);
+      }
+    }
+    expect(rulingsFromImage(pixels, w, h, 2)).toEqual([]);
+  });
+
   it('does not join the headlines of separate words on one row into a line', () => {
     // Four 20 pt words 4 pt apart on one row: not a 92 pt ruling.
     const rects: [number, number, number, number][] = [0, 1, 2, 3].map((i) => [20 + i * 48, 40, 40, 2]);

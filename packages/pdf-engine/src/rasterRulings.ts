@@ -30,6 +30,11 @@ const MIN_PIECE_PT = 12;
  * to the next row it is grey on both, lighter than ink, for a few points.
  */
 const MAX_STEP_GAP_PT = 10;
+/**
+ * Most a line may climb across rows per unit of its length: a turned scan tilts a line by a degree
+ * or two (0.035 at 2°), while slanted stripes in a photo climb more.
+ */
+const MAX_SLOPE = 0.05;
 /** Gaps up to this (pt) inside a line are bridged (scans break thin lines). */
 const MAX_GAP_PT = 1.5;
 /** Thicker than this (pt), a dark band is a filled shape, not a line. */
@@ -69,7 +74,7 @@ function runsAlong(
  */
 function joinThickness(runs: Run[], maxThicknessPx: number, stepGapPx: number, minPx: number): Run[] {
   return thinLines(runs, maxThicknessPx, stepGapPx)
-    .filter((l) => l.to - l.from >= minPx)
+    .filter((l) => l.to - l.from >= minPx && climbsGently(l))
     .map((l) => ({ at: (l.first + l.last + 1) / 2, from: l.from, to: l.to }));
 }
 
@@ -83,12 +88,15 @@ type ThinLine = Run & { first: number; last: number; runs: Run[] };
 function thinLines(runs: Run[], maxThicknessPx: number, stepGapPx = 0): ThinLine[] {
   const out: ThinLine[] = [];
   for (const run of [...runs].sort((a, b) => a.at - b.at || a.from - b.from)) {
-    const line = out.find((l) => {
-      const rows = run.at - l.last;
-      if (rows === 1 && run.from < l.to && run.to > l.from) return true;
-      const gap = Math.max(run.from - l.to, l.from - run.to);
-      return stepGapPx > 0 && rows >= 1 && rows <= 2 && gap >= 0 && gap <= stepGapPx;
-    });
+    // A line the run overlaps (on its last row or the next) comes first: only then a step, else a
+    // textured block (a photo) would be cut into thin steps instead of rejected as thick.
+    const line =
+      out.find((l) => run.at - l.last <= 1 && run.from < l.to && run.to > l.from) ??
+      out.find((l) => {
+        const rows = run.at - l.last;
+        const gap = Math.max(run.from - l.to, l.from - run.to);
+        return stepGapPx > 0 && rows >= 1 && rows <= 2 && gap >= 0 && gap <= stepGapPx;
+      });
     if (line) {
       line.last = run.at;
       line.from = Math.min(line.from, run.from);
@@ -97,6 +105,20 @@ function thinLines(runs: Run[], maxThicknessPx: number, stepGapPx = 0): ThinLine
     } else out.push({ ...run, first: run.at, last: run.at, runs: [run] });
   }
   return out.filter((l) => thickestCrossing(l.runs) <= maxThicknessPx);
+}
+
+/**
+ * Whether a line climbs across rows no faster than a turned scan tilts it: the rows it climbs past
+ * its own thickness, against how far its first row's pieces sit from its last row's.
+ */
+function climbsGently(line: ThinLine): boolean {
+  const climb = line.last - line.first + 1 - thickestCrossing(line.runs);
+  if (climb <= 0) return true;
+  const centre = (row: number) => {
+    const onRow = line.runs.filter((run) => run.at === row);
+    return (Math.min(...onRow.map((run) => run.from)) + Math.max(...onRow.map((run) => run.to))) / 2;
+  };
+  return climb <= MAX_SLOPE * Math.abs(centre(line.last) - centre(line.first));
 }
 
 /** Most rows a line covers at any one point along it, in px. */
