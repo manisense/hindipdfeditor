@@ -18,11 +18,12 @@ import {
   TableRow,
   TabStopType,
   TextRun,
+  VerticalAlign,
   WidthType,
 } from 'docx';
 
 import type { RunningLine } from './runningHeaders';
-import type { WordBlock, WordParagraph, WordPicture, WordTable } from './wordLayout';
+import type { PageMargins, WordBlock, WordParagraph, WordPicture, WordTable } from './wordLayout';
 
 /** One PDF page's text for the Word document. */
 export type WordPage = {
@@ -31,6 +32,8 @@ export type WordPage = {
   heightPt: number;
   /** Paragraphs and tables in reading order. */
   blocks: WordBlock[];
+  /** Margins that put the content where the PDF has it (see `pageMargins`); half an inch when absent. */
+  margins?: PageMargins;
 };
 
 /** Optional document-wide running headers and footers emitted once on the first Word section. */
@@ -41,8 +44,9 @@ export type WordDocumentOptions = {
 
 /** Twentieths of a point (twips), Word's page-layout unit. */
 const TWIPS_PER_PT = 20;
-/** Page margins, in PDF points (half an inch). */
+/** Page margins when a page gives none, in PDF points (half an inch). */
 const MARGIN_PT = 36;
+const DEFAULT_MARGINS: PageMargins = { leftPt: MARGIN_PT, rightPt: MARGIN_PT, topPt: MARGIN_PT, bottomPt: MARGIN_PT };
 /** Latin text font, and the font for Hindi (Word sets Devanagari with the complex-script font). */
 const LATIN_FONT = 'Calibri';
 const LATIN_SERIF_FONT = 'Times New Roman';
@@ -115,14 +119,15 @@ function wordPicture(picture: WordPicture, indentPt: number, maxWidthPt: number)
 /** Cell padding, in PDF points (Word's default is about 5.4 pt left and right). */
 const CELL_PADDING_PT = 3;
 
-function wordTable(table: WordTable): Table {
+/** @param marginLeftPt The page's left margin, in PDF points (the table is indented from it). */
+function wordTable(table: WordTable, marginLeftPt: number): Table {
   const twips = (pt: number) => Math.max(0, Math.round(pt * TWIPS_PER_PT));
   return new Table({
     layout: TableLayoutType.FIXED,
     borders: table.borders ? undefined : TableBorders.NONE,
     width: { size: twips(table.columnWidthsPt.reduce((sum, w) => sum + w, 0)), type: WidthType.DXA },
     columnWidths: table.columnWidthsPt.map(twips),
-    indent: { size: twips(table.xPt - MARGIN_PT), type: WidthType.DXA },
+    indent: { size: twips(table.xPt - marginLeftPt), type: WidthType.DXA },
     rows: table.rows.map(
       (row) =>
         new TableRow({
@@ -134,6 +139,7 @@ function wordTable(table: WordTable): Table {
                 rowSpan: cell.rowSpan > 1 ? cell.rowSpan : undefined,
                 width: { size: twips(table.columnWidthsPt.slice(cell.col, cell.col + cell.colSpan).reduce((sum, w) => sum + w, 0)), type: WidthType.DXA },
                 margins: { top: twips(1), bottom: twips(1), left: twips(CELL_PADDING_PT), right: twips(CELL_PADDING_PT) },
+                ...(cell.verticalAlign ? { verticalAlign: cell.verticalAlign === 'center' ? VerticalAlign.CENTER : VerticalAlign.BOTTOM } : {}),
                 ...(cell.shading ? { shading: { type: ShadingType.CLEAR, color: 'auto', fill: cell.shading.toUpperCase() } } : {}),
                 children:
                   cell.paragraphs.length > 0 || cell.pictures?.length
@@ -198,7 +204,9 @@ export async function buildWordDocument(
       : undefined;
   const document = new Document({
     creator: 'Hindi PDF Editor',
-    sections: pages.map((page, index) => ({
+    sections: pages.map((page, index) => {
+      const margins = page.margins ?? DEFAULT_MARGINS;
+      return {
       properties: {
         page: {
           size: {
@@ -207,10 +215,10 @@ export async function buildWordDocument(
             orientation: page.widthPt > page.heightPt ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT,
           },
           margin: {
-            top: MARGIN_PT * TWIPS_PER_PT,
-            bottom: MARGIN_PT * TWIPS_PER_PT,
-            left: MARGIN_PT * TWIPS_PER_PT,
-            right: MARGIN_PT * TWIPS_PER_PT,
+            top: margins.topPt * TWIPS_PER_PT,
+            bottom: margins.bottomPt * TWIPS_PER_PT,
+            left: margins.leftPt * TWIPS_PER_PT,
+            right: margins.rightPt * TWIPS_PER_PT,
           },
         },
       },
@@ -220,13 +228,14 @@ export async function buildWordDocument(
         page.blocks.length > 0
           ? page.blocks.map((block) =>
               block.kind === 'table'
-                ? wordTable(block.table)
+                ? wordTable(block.table, margins.leftPt)
                 : block.kind === 'picture'
-                  ? wordPicture(block.picture, block.indentPt, page.widthPt - 2 * MARGIN_PT - block.indentPt)
+                  ? wordPicture(block.picture, block.indentPt, page.widthPt - margins.leftPt - margins.rightPt - block.indentPt)
                   : wordParagraph(block.paragraph),
             )
           : [new Paragraph({})],
-    })),
+      };
+    }),
   });
   return Packer.toBlob(document);
 }

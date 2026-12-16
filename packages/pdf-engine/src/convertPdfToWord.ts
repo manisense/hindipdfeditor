@@ -24,7 +24,7 @@ import { withUnderlines } from './textUnderline';
 import { missingGlyphPagesOf, sharedPdfDocument } from './sharedPdfDocument';
 import { OPS, Util } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { detectTables, type DetectedTable } from './tableDetect';
-import { pageBlocks, type WordPicture } from './wordLayout';
+import { pageBlocks, pageMargins, type WordPicture } from './wordLayout';
 import type { OcrLine, PageState } from './model';
 
 /** Scale pages are rendered at for reading, in px per PDF point (as the editor uses). */
@@ -109,6 +109,14 @@ export async function convertPdfToWord(
     /** Coloured filled rectangles (cell shading, bands), in pt. */
     fills: ColorBox[];
   };
+
+  /** A page for the Word document from what was read on it, with `lines` as its body text. */
+  const wordPageOf = (raw: RawPage, lines: OcrLine[]): WordPage => ({
+    widthPt: raw.widthPt,
+    heightPt: raw.heightPt,
+    margins: pageMargins(lines, raw.tables, raw.widthPt, raw.heightPt),
+    blocks: pageBlocks(lines, raw.widthPt, raw.tables, raw.pictures, raw.fills),
+  });
 
   // Pages are read side by side, one per OCR worker, and kept in page order.
   const pages: WordPage[] = new Array<WordPage>(total);
@@ -222,11 +230,7 @@ export async function convertPdfToWord(
           const raw = await readPage(chosen[slot]);
           rawPages[slot] = raw;
           if (options.resume) {
-            const provisional: WordPage = {
-              widthPt: raw.widthPt,
-              heightPt: raw.heightPt,
-              blocks: pageBlocks(raw.lines, raw.widthPt, raw.tables, raw.pictures, raw.fills),
-            };
+            const provisional = wordPageOf(raw, raw.lines);
             pages[slot] = provisional;
             await options.resume.save(slot, { page: provisional, unread: unread.has(chosen[slot]) });
           }
@@ -245,11 +249,7 @@ export async function convertPdfToWord(
       const raw = rawPages[i];
       const omitted = running.omittedPerPage[i];
       const bodyLines = omitted.size > 0 ? raw.lines.filter((line) => !omitted.has(line)) : raw.lines;
-      pages[i] = {
-        widthPt: raw.widthPt,
-        heightPt: raw.heightPt,
-        blocks: pageBlocks(bodyLines, raw.widthPt, raw.tables, raw.pictures, raw.fills),
-      };
+      pages[i] = wordPageOf(raw, bodyLines);
     }
     if (running.header.length > 0 || running.footer.length > 0) {
       docOptions = { header: running.header, footer: running.footer };
@@ -258,11 +258,7 @@ export async function convertPdfToWord(
     for (let i = 0; i < total; i += 1) {
       const raw = rawPages[i];
       if (raw && !pages[i]) {
-        pages[i] = {
-          widthPt: raw.widthPt,
-          heightPt: raw.heightPt,
-          blocks: pageBlocks(raw.lines, raw.widthPt, raw.tables, raw.pictures, raw.fills),
-        };
+        pages[i] = wordPageOf(raw, raw.lines);
       }
     }
   }

@@ -241,6 +241,8 @@ export type WordTableCell = {
   pictures?: WordPicture[];
   /** Background colour as six lowercase hex digits, when the PDF fills the cell. */
   shading?: string;
+  /** Where the cell's text sits when it does not sit at the top. */
+  verticalAlign?: 'center' | 'bottom';
 };
 
 /** A table for the Word document; sizes in PDF points. */
@@ -282,6 +284,55 @@ type PageItem =
  *   cell shades the cell, and a fill with text on it outside tables (a coloured band) becomes a
  *   shaded borderless table of one cell.
  */
+/** Page margins Word can still print within, and the most it gets, in pt. */
+const MIN_MARGIN_PT = 14;
+const MAX_MARGIN_PT = 72;
+
+/** A page's margins for Word, from where its content sits, in PDF points. */
+export type PageMargins = { leftPt: number; rightPt: number; topPt: number; bottomPt: number };
+
+/**
+ * Left and right edges of a page's content: the leftmost line (or a tenth of the page, whichever
+ * is less) and the rightmost line or table (or the left margin mirrored, whichever is more).
+ *
+ * @param pageWidthPt Page width, in PDF points; boxes in PDF points.
+ */
+function contentEdges(lines: readonly OcrLine[], tables: readonly LayoutBox[], pageWidthPt: number): { left: number; right: number } {
+  const left = Math.min(...lines.map((line) => line.xPt), pageWidthPt * 0.1);
+  const right = Math.max(pageWidthPt - left, ...lines.map((line) => line.xPt + line.wPt), ...tables.map((table) => table.xPt + table.wPt));
+  return { left, right };
+}
+
+/**
+ * Word page margins that put the content where the PDF has it: the left margin at the content's
+ * left edge (indents are measured from it), the right one at its right edge, the top one at the
+ * first line. The bottom keeps a little room so slightly taller Word text stays on its page.
+ *
+ * @param pageWidthPt Page width, in PDF points.
+ * @param pageHeightPt Page height, in PDF points; boxes in PDF points.
+ */
+export function pageMargins(
+  lines: readonly OcrLine[],
+  tables: readonly LayoutBox[],
+  pageWidthPt: number,
+  pageHeightPt: number,
+): PageMargins {
+  const clamp = (pt: number) => Math.round(Math.min(MAX_MARGIN_PT, Math.max(MIN_MARGIN_PT, pt)));
+  const textLines = lines.filter((line) => line.text.trim());
+  if (textLines.length === 0 && tables.length === 0) return { leftPt: 36, rightPt: 36, topPt: 36, bottomPt: 36 };
+  const { left, right } = contentEdges(textLines, tables, pageWidthPt);
+  const boxes = [...textLines, ...tables];
+  const top = Math.min(...boxes.map((box) => box.yPt));
+  const bottom = Math.max(...boxes.map((box) => box.yPt + box.hPt));
+  return {
+    // At most a tenth of the page already (see contentEdges), and indents are measured from it.
+    leftPt: Math.round(Math.max(MIN_MARGIN_PT, left)),
+    rightPt: clamp(pageWidthPt - right),
+    topPt: clamp(top),
+    bottomPt: clamp(Math.min(36, pageHeightPt - bottom)),
+  };
+}
+
 export function pageBlocks(
   lines: readonly OcrLine[],
   pageWidthPt: number,
@@ -291,13 +342,8 @@ export function pageBlocks(
 ): WordBlock[] {
   const textLines = lines.filter((line) => line.text.trim());
   const tables = [...detectedTables, ...bandTables(fills, textLines, detectedTables, pageWidthPt)];
-  const margin = Math.min(...textLines.map((line) => line.xPt), pageWidthPt * 0.1);
-  // Right edge of the page's content: headings are centred on it, not on the page.
-  const contentRight = Math.max(
-    pageWidthPt - margin,
-    ...textLines.map((line) => line.xPt + line.wPt),
-    ...tables.map((table) => table.xPt + table.wPt),
-  );
+  // Edges of the page's content: headings are centred on them, not on the page.
+  const { left: margin, right: contentRight } = contentEdges(textLines, tables, pageWidthPt);
   const tableAt = (x: number, y: number) => tables.find((t) => x >= t.xPt && x <= t.xPt + t.wPt && y >= t.yPt && y <= t.yPt + t.hPt);
   const inTable = new Map<OcrLine, DetectedTable>();
   for (const line of textLines) {
@@ -554,6 +600,28 @@ function bandTables(fills: readonly ColorBox[], lines: readonly OcrLine[], table
   return bands;
 }
 
+/** Gaps above and below a cell's text closer than this share of the larger one are centred text. */
+const CENTRED_GAPS = 0.3;
+/** Gaps smaller than this many line heights are padding, not placement. */
+const PADDING_LINES = 0.75;
+
+/**
+ * Where a cell's text sits: centred when the gaps above and below it match and are more than
+ * padding, at the bottom when only the gap above is; at the top otherwise (undefined).
+ *
+ * @param cell Cell box, in pt.
+ * @param lines The cell's lines, boxes in pt (the cell's own space).
+ */
+function verticalAlignOf(cell: { yPt: number; hPt: number }, lines: readonly OcrLine[]): 'center' | 'bottom' | undefined {
+  if (lines.length === 0) return undefined;
+  const top = Math.min(...lines.map((line) => line.yPt)) - cell.yPt;
+  const bottom = cell.yPt + cell.hPt - Math.max(...lines.map((line) => line.yPt + line.hPt));
+  const padding = PADDING_LINES * Math.max(...lines.map((line) => line.hPt));
+  if (top <= padding) return undefined;
+  if (Math.abs(top - bottom) <= CENTRED_GAPS * Math.max(top, bottom)) return 'center';
+  return bottom <= padding ? 'bottom' : undefined;
+}
+
 /** Colour of the fill covering most of a cell, when it covers enough of it. */
 function shadingOf(cell: { xPt: number; yPt: number; wPt: number; hPt: number }, fills: readonly ColorBox[]): string | undefined {
   const area = cell.wPt * cell.hPt;
@@ -587,6 +655,7 @@ function wordTable(
       return x >= cell.xPt && x < cell.xPt + cell.wPt && y >= cell.yPt && y < cell.yPt + cell.hPt;
     });
     const shading = shadingOf(cell, fills);
+    const verticalAlign = verticalAlignOf(cell, own.map((line) => ({ ...line, xPt: line.xPt + cell.xPt })));
     rows[cell.row].cells.push({
       col: cell.col,
       colSpan: cell.colSpan,
@@ -594,6 +663,7 @@ function wordTable(
       paragraphs,
       ...(cellPictures.length > 0 ? { pictures: cellPictures } : {}),
       ...(shading ? { shading } : {}),
+      ...(verticalAlign ? { verticalAlign } : {}),
     });
   }
   return {

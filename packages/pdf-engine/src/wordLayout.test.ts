@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { DetectedTable } from './tableDetect';
-import { pageBlocks, paragraphsFromLines } from './wordLayout';
+import { pageBlocks, pageMargins, paragraphsFromLines } from './wordLayout';
 import type { OcrLine } from './model';
 
 const line = (text: string, xPt: number, yPt: number, wPt: number, hPt = 12, bold = false): OcrLine => ({
@@ -293,5 +293,29 @@ describe('pageBlocks', () => {
     expect(band?.rows[0].cells[0].paragraphs[0]).toMatchObject({ align: 'center' });
     const grid = blocks[1].kind === 'table' ? blocks[1].table : null;
     expect(grid?.rows.flatMap((row) => row.cells.map((cell) => cell.shading))).toEqual([undefined, undefined, 'ccffcc']);
+  });
+
+  it('places a cell number in the middle of a tall cell when the PDF does', () => {
+    const tall: DetectedTable = {
+      xPt: 50, yPt: 200, wPt: 300, hPt: 120, columns: [50, 100, 350], rows: [200, 320], ruled: true,
+      cells: [
+        { row: 0, col: 0, rowSpan: 1, colSpan: 1, xPt: 50, yPt: 200, wPt: 50, hPt: 120 },
+        { row: 0, col: 1, rowSpan: 1, colSpan: 1, xPt: 100, yPt: 200, wPt: 250, hPt: 120 },
+      ],
+    };
+    const blocks = pageBlocks([line('3b.', 60, 254, 14, 11), line('Are you a MSE owned by SC/ST', 104, 203, 200, 11)], 595, [tall]);
+    const grid = blocks[0].kind === 'table' ? blocks[0].table : null;
+    expect(grid?.rows[0].cells.map((cell) => cell.verticalAlign)).toEqual(['center', undefined]);
+  });
+});
+
+describe('pageMargins', () => {
+  it('puts the margins at the content edges, within what Word prints', () => {
+    const margins = pageMargins([line('Attachment-6', 504, 50, 71), line('Body text', 48, 90, 300), line('Page 1 of 3', 480, 800, 50, 8)], [], 595, 842);
+    expect(margins).toEqual({ leftPt: 48, rightPt: 20, topPt: 50, bottomPt: 34 });
+  });
+
+  it('keeps half an inch on an empty page', () => {
+    expect(pageMargins([], [], 595, 842)).toEqual({ leftPt: 36, rightPt: 36, topPt: 36, bottomPt: 36 });
   });
 });
