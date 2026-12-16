@@ -701,6 +701,7 @@ const MIN_LATIN_TEXT_IMAGE_CONFIDENCE = 60;
 type ImageRowReadOptions = {
   bothLanguages?: boolean;
   rotation?: OcrRotation;
+  englishOnly?: boolean;
   /** Filled with each row's font size, in pt, when OCR found its rows. */
   sizes?: (number | undefined)[];
 };
@@ -711,8 +712,9 @@ type ImageRowReadOptions = {
  * first; a row with no Devanagari letters is read again in English, kept only when it has Latin
  * letters and at least the Hindi reading's confidence (numbers and dates read fine in Hindi).
  * With `bothLanguages` (scanned table cells, as often English as Hindi) both models read every
- * area and the better reading wins. `sizes` is filled with each area's font size, in pt, from
- * Tesseract's row heights (see `fontSizeOfCellRowHeight`), when it found rows.
+ * area and the better reading wins. With `englishOnly` (signs drawn as shapes) only English reads,
+ * and its reading is returned whatever its confidence. `sizes` is filled with each area's font
+ * size, in pt, from Tesseract's row heights (see `fontSizeOfCellRowHeight`), when it found rows.
  *
  * @param rows Areas, in pt (top-left origin).
  * @returns Each row's text, or null when nothing readable was found.
@@ -720,7 +722,7 @@ type ImageRowReadOptions = {
 async function readImageRows(
   pageIndex: number,
   rows: ImageBox[],
-  { bothLanguages = false, rotation, sizes }: ImageRowReadOptions = {},
+  { bothLanguages = false, rotation, englishOnly = false, sizes }: ImageRowReadOptions = {},
 ): Promise<(string | null)[]> {
   const renderedCanvas = await renderPageCanvas(pageIndex, TEXT_IMAGE_PX_PER_PT);
   const pageCanvas = rotation ? rotateCanvas(renderedCanvas, rotation) : renderedCanvas;
@@ -781,6 +783,8 @@ async function readImageRows(
   const speller = bothLanguages ? await loadHindiSpeller().catch(() => null) : null;
   return Promise.all(
     crops.map(async (crop, index) => {
+      // Signs drawn as shapes ("Rs."): the caller decides what counts, so any reading is returned.
+      if (englishOnly) return (await read("eng", crop)).raw || null;
       if (!bothLanguages) {
         // Rows of a digital page are mostly Hindi: English only when Hindi found no letters.
         const hindi = await read("hin", crop);
@@ -949,6 +953,7 @@ async function readPageLines(
         devanagariTextByFont: textByFont,
         readTextImages: options?.readTextImages && options.ocr !== "off" ? (rows) => readImageRows(page.pageIndex, rows) : undefined,
         readSymbols: options?.readSymbols ? (boxes) => readSymbolImages(page.pageIndex, boxes) : undefined,
+        readGlyphs: options?.readSymbols && options.ocr !== "off" ? (boxes) => readImageRows(page.pageIndex, boxes, { englishOnly: true }) : undefined,
         rulings: options?.rulings,
         fills: options?.fills,
         pictures: options?.pictures,

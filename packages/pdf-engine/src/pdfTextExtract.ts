@@ -11,6 +11,7 @@ import { drawingOrderFontsOf, repairedFontsOf, sharedPdfDocument } from './share
 import { glyphPlaceholder, hasGlyphPlaceholder, isGlyphPlaceholder, repairText, type GlyphReading } from './glyphRepair';
 import { applyActualText, drawnGlyphs, markedContentStarts, type ActualTextResult } from './pdfActualText';
 import { symbolCandidates } from './formSymbols';
+import { glyphGaps, glyphText } from './drawnGlyphs';
 import { imageRectsFromOperators, pageContentOperators, pictureBoxes, textImageRows, type PtBox } from './pdfImageRects';
 import {
   isInvisibleTextOverScanImage,
@@ -192,6 +193,12 @@ export async function extractEmbeddedTextLines(
      * radio button lands before its label.
      */
     readSymbols?: (boxes: PtBox[]) => Promise<(string | null)[]>;
+    /**
+     * Reads gaps in lines where shapes that are no form symbol are drawn (see drawnGlyphs.ts):
+     * called once with the gaps, in pt, and returns English OCR's reading of each (null for
+     * none). A currency sign drawn as shapes ("Rs.", ₹) is added as a run in its line.
+     */
+    readGlyphs?: (boxes: PtBox[]) => Promise<(string | null)[]>;
     /** Filled with the page's ruling segments (table borders), in editor space (pt, top-left origin). */
     rulings?: Ruling[];
     /** Filled with the page's coloured filled rectangles (shading, bands), in editor space (pt). */
@@ -433,7 +440,9 @@ export async function extractEmbeddedTextLines(
         const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(rect);
         return { xPt: Math.min(x1, x2), yPt: Math.min(y1, y2), wPt: Math.abs(x2 - x1), hPt: Math.abs(y2 - y1) };
       });
-      runs.push(...(await symbolRuns([...images, ...circles], runs, options.readSymbols)));
+      const { symbols, unread } = await symbolRuns([...images, ...circles], runs, options.readSymbols);
+      const glyphs = options.readGlyphs ? await glyphRuns(unread, runs, options.readGlyphs) : [];
+      runs.push(...symbols, ...glyphs);
     }
     const isPureFullPageScan =
       runs.length === 0 && isPureScanImageLayout(operators.fnArray, operators.argsArray, viewport, OPS);
@@ -693,11 +702,12 @@ async function symbolRuns(
   images: readonly PtBox[],
   runs: readonly EmbeddedTextRun[],
   readSymbols: (boxes: PtBox[]) => Promise<(string | null)[]>,
-): Promise<EmbeddedTextRun[]> {
+): Promise<{ symbols: EmbeddedTextRun[]; unread: PtBox[] }> {
   const boxes = symbolCandidates(images, runs);
-  if (boxes.length === 0) return [];
+  if (boxes.length === 0) return { symbols: [], unread: [] };
   const symbols = await readSymbols(boxes);
-  return boxes.flatMap((box, i) => {
+  const unread = boxes.filter((_, i) => !symbols[i]);
+  const read = boxes.flatMap((box, i) => {
     const symbol = symbols[i];
     const middle = box.yPt + box.hPt / 2;
     const distance = (run: EmbeddedTextRun) => Math.max(run.xPt - (box.xPt + box.wPt), box.xPt - (run.xPt + run.wPt), 0);
@@ -717,6 +727,39 @@ async function symbolRuns(
         trailingSpace: true,
         ...(label.baselineYPt !== undefined ? { baselineYPt: label.baselineYPt } : {}),
         ...(label.font ? { font: label.font } : {}),
+      },
+    ];
+  });
+  return { symbols: read, unread };
+}
+
+/**
+ * Currency signs a PDF draws as shapes in a gap of a line ("Rs.", ₹), as runs: each takes the gap's
+ * box and the baseline and look of the text before it.
+ *
+ * @param shapes Shapes that read as no form symbol, in pt.
+ * @param runs The page's text runs, in pt.
+ */
+async function glyphRuns(
+  shapes: readonly PtBox[],
+  runs: readonly EmbeddedTextRun[],
+  readGlyphs: (boxes: PtBox[]) => Promise<(string | null)[]>,
+): Promise<EmbeddedTextRun[]> {
+  const gaps = glyphGaps(shapes, runs);
+  if (gaps.length === 0) return [];
+  const readings = await readGlyphs(gaps.map((gap) => gap.box));
+  return gaps.flatMap(({ box, before, after }, i) => {
+    const text = glyphText(readings[i], after.text);
+    if (!text) return [];
+    return [
+      {
+        text,
+        ...box,
+        hasEol: false,
+        leadingSpace: true,
+        trailingSpace: true,
+        ...(before.baselineYPt !== undefined ? { baselineYPt: before.baselineYPt } : {}),
+        ...(before.font ? { font: before.font } : {}),
       },
     ];
   });
