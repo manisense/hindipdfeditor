@@ -187,6 +187,8 @@ describe('buildWordDocument', () => {
     const borders = xml.match(/<w:tblBorders>[\s\S]*?<\/w:tblBorders>/)?.[0] ?? '';
     expect(borders).toContain('<w:insideV w:val="none"');
     expect(borders).not.toContain('w:val="single"');
+    // No side padding: the text starts where the PDF has it.
+    expect(xml).toMatch(/<w:tcMar>[\s\S]*?<w:left w:type="dxa" w:w="0"\/>/);
   });
 
   it('embeds a picture at its size', async () => {

@@ -64,6 +64,30 @@ describe('clusterRunsIntoLines', () => {
     expect(lines.map((line) => line.text)).toEqual(['of the year, as on 1st date']);
   });
 
+  it('joins a superscript a browser printed at 0.83 of the line height', () => {
+    // Chrome's <sup>: "the 1st date", the st 8.7 pt tall on a 10.5 pt line, 4.2 pt higher.
+    const [first] = clusterRunsIntoLines([
+      run('to be completed as on the 1', 54, 328.1, { yPt: 127.5, hPt: 10.5, baselineYPt: 138 }),
+      run('st', 382.1, 8, { yPt: 125.1, hPt: 8.7, baselineYPt: 133.8 }),
+      run('date of the quarter', 392.8, 100.8, { yPt: 127.5, hPt: 10.5, baselineYPt: 138, leadingSpace: true }),
+    ]);
+    expect(first.text).toBe('to be completed as on the 1st date of the quarter');
+    expect(first.spans?.find((span) => span.superscript)?.text).toBe('st');
+    // The box takes in the raised st; the font size stays the line's own.
+    expect(first.hPt).toBeGreaterThan(12);
+    expect(first.fontSizePt).toBe(10.5);
+  });
+
+  it('keeps the last words of a line set a fraction of a point higher on that line', () => {
+    const lines = clusterRunsIntoLines([
+      run('Value of existing commitments', 54, 338.8, { yPt: 127.5, hPt: 10.5, baselineYPt: 138 }),
+      run('date of the quarter', 392.8, 100.8, { yPt: 127.5, hPt: 10.5, baselineYPt: 138, leadingSpace: true }),
+      run('in which', 496.1, 39.6, { yPt: 127.2, hPt: 10.5, baselineYPt: 137.7, leadingSpace: true, hasEol: true }),
+      run('the bids are opened', 54, 127, { yPt: 142.2, hPt: 10.5, baselineYPt: 152.7 }),
+    ]);
+    expect(lines.map((line) => line.text)).toEqual(['Value of existing commitments date of the quarter in which', 'the bids are opened']);
+  });
+
   it('does not take a short caption beside a heading for a superscript', () => {
     const lines = clusterRunsIntoLines([
       run('Annual Report', 50, 120, { yPt: 50, hPt: 20, baselineYPt: 66 }),
