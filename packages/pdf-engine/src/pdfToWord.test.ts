@@ -24,8 +24,9 @@ describe('buildWordDocument', () => {
     expect(xml).toContain('<w:sz w:val="36"/>');
     expect(xml).toContain('<w:jc w:val="center"/>');
     expect(xml.match(/<w:pgSz /g)).toHaveLength(2);
-    expect(xml).toContain('w:w="11900"');
-    expect(xml).toMatch(/w:orient="landscape"/);
+    // A portrait page 595 × 842 pt and a landscape page 842 × 595 pt, each the right way round.
+    expect(xml).toContain('<w:pgSz w:w="11900" w:h="16840" w:orient="portrait"/>');
+    expect(xml).toContain('<w:pgSz w:w="16840" w:h="11900" w:orient="landscape"/>');
   });
 
   it('sets text in its colour and its original font, or a font of its kind', async () => {
