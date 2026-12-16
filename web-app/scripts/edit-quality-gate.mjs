@@ -1087,8 +1087,9 @@ async function wordStructureCase(browser) {
       prev = idx;
     }
 
-    // Table on page 3 stays a Word table.
-    const tables = xml.match(/<w:tbl>[\s\S]*?<\/w:tbl>/g) ?? [];
+    // Table on page 3 stays a Word table with its rules. Short sections set side by side become
+    // borderless layout tables (web ADR 0033); only ruled tables are counted here.
+    const tables = (xml.match(/<w:tbl>[\s\S]*?<\/w:tbl>/g) ?? []).filter((table) => table.includes('w:val="single"'));
     assert.equal(tables.length, 1, "page 3 ruled table kept as one Word table");
 
     // Running header and footer must appear at most once in the body.
