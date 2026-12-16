@@ -345,6 +345,9 @@ function toOcrLines(
         ...(line.baseline !== undefined
           ? { baselineYPt: imagePxToPt(0, line.baseline, page.imagePxWidth, page.widthPt).yPt }
           : {}),
+        ...(line.uprightBaseline !== undefined
+          ? { uprightBaselineYPt: imagePxToPt(0, line.uprightBaseline, page.imagePxWidth, page.widthPt).yPt }
+          : {}),
         ...(line.rowHeight !== undefined
           ? { fontSizePt: fontSizeOfRowHeight(imagePxSizeToPt(0, line.rowHeight, page.imagePxWidth, page.widthPt).hPt) }
           : {}),

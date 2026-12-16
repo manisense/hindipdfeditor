@@ -196,6 +196,7 @@ export async function convertPdfToWord(
       ? lines.map((line) => ({
           ...line,
           ...mapPageBoxToUpright(line, page.widthPt, page.heightPt, rotation),
+          ...(line.uprightBaselineYPt !== undefined ? { baselineYPt: line.uprightBaselineYPt } : {}),
         }))
       : lines;
     // A scan has no drawn lines to read: find its tables in the page image and read each cell.
