@@ -9,11 +9,13 @@ import {
   PageNumber,
   PageOrientation,
   Paragraph,
+  Tab,
   Table,
   TableBorders,
   TableCell,
   TableLayoutType,
   TableRow,
+  TabStopType,
   TextRun,
   WidthType,
 } from 'docx';
@@ -54,14 +56,25 @@ function wordFonts(paragraph: Pick<WordParagraph, 'family' | 'serif'>) {
   return { ascii: latin, hAnsi: latin, cs, eastAsia: latin };
 }
 
+const ALIGNMENTS = {
+  left: AlignmentType.LEFT,
+  center: AlignmentType.CENTER,
+  right: AlignmentType.RIGHT,
+  both: AlignmentType.BOTH,
+} as const;
+
 function wordParagraph(paragraph: WordParagraph): Paragraph {
+  const pieces = paragraph.text.split('\t');
   return new Paragraph({
-    alignment: paragraph.align === 'center' ? AlignmentType.CENTER : AlignmentType.LEFT,
+    alignment: ALIGNMENTS[paragraph.align],
     spacing: { before: paragraph.spaceBeforePt * TWIPS_PER_PT, after: 0 },
     indent: paragraph.indentPt > 0 ? { left: paragraph.indentPt * TWIPS_PER_PT } : undefined,
+    ...(paragraph.tabStopsPt
+      ? { tabStops: paragraph.tabStopsPt.map((pt) => ({ type: TabStopType.LEFT, position: Math.round(pt * TWIPS_PER_PT) })) }
+      : {}),
     children: [
       new TextRun({
-        text: paragraph.text,
+        children: pieces.flatMap((piece, i) => (i === 0 ? [piece] : [new Tab(), piece])),
         bold: paragraph.bold,
         boldComplexScript: paragraph.bold,
         italics: paragraph.italic,

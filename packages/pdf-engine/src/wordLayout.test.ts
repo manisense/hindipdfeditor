@@ -53,9 +53,85 @@ describe('paragraphsFromLines', () => {
   });
 });
 
+describe('paragraphsFromLines keeps the shape of forms and headings', () => {
+  // Attachment-6 of a tender: content from 48 pt to 575 pt, headings centred on it, not the page.
+  const page = (lines: OcrLine[]) => paragraphsFromLines(lines, 595, 48, 575);
+
+  it('keeps short lines (an address) as lines of their own', () => {
+    const paragraphs = page([
+      line('Contract Services', 400, 100, 80, 11),
+      line('Power Grid Corporation of India Ltd.', 400, 116, 168, 11),
+      line('Regional Head Quarter, Plot No.54,', 400, 132, 160, 11),
+    ]);
+    expect(paragraphs.map((p) => p.text)).toEqual(['Contract Services', 'Power Grid Corporation of India Ltd.', 'Regional Head Quarter, Plot No.54,']);
+  });
+
+  it('still joins a line that wrapped at the right edge', () => {
+    const paragraphs = page([
+      line('We are furnishing the following details of Statutory Registration Numbers and details of Bank for electronic', 48, 300, 478, 11),
+      line('payment.', 48, 314, 36, 11),
+    ]);
+    expect(paragraphs).toHaveLength(1);
+  });
+
+  it('centres a wide heading line with the centred line it wraps into', () => {
+    const red = { serif: true, bold: true, italic: false, color: 'ff0000' };
+    const paragraphs = page([
+      { ...line('Drone (UAV)-based patrolling of various 765 kV and 400 kV transmission lines under different', 51, 90, 520, 13), font: red },
+      { ...line('TLM offices of WR-II', 256, 105, 111, 13), font: red },
+    ]);
+    expect(paragraphs).toHaveLength(1);
+    expect(paragraphs[0]).toMatchObject({ align: 'center', indentPt: 0, text: expect.stringContaining('different TLM') });
+  });
+
+  it('right-aligns a line at the right edge', () => {
+    const [attachment] = page([line('Attachment-6', 504, 50, 71, 13, true), line('Body', 48, 90, 400)]);
+    expect(attachment.align).toBe('right');
+  });
+
+  it('justifies a paragraph whose full lines end at one edge', () => {
+    const [cell] = paragraphsFromLines(
+      [
+        line('[Declaration of Micro/ Small/ Medium Enterprise under Micro/', 2, 10, 284, 11),
+        line('Small & Medium Enterprises Development Act 2006, if', 2, 24, 284.5, 11),
+        line('applicable]', 2, 38, 50, 11),
+      ],
+      290,
+      0,
+    );
+    expect(cell).toMatchObject({ align: 'both', text: expect.stringContaining('if applicable]') });
+  });
+
+  it('keeps pieces of a row that sit apart with a tab stop', () => {
+    const [name, address] = page([line('Name', 48, 200, 26, 11, true), line(':', 97, 200, 3, 11, true), line('Address', 48, 214, 40, 11, true), line(':', 97, 214, 3, 11, true)]);
+    expect(name).toMatchObject({ text: 'Name\t:', tabStopsPt: [49] });
+    expect(address.text).toBe('Address\t:');
+  });
+
+  it('lets the wrapped lines of a numbered paragraph join its tabbed first line', () => {
+    const paragraphs = page([
+      line('1.', 48, 300, 9, 11),
+      line('We confirm that the declarations made in our bid, particularly Attachment-3 (QR) regarding', 84, 300, 480, 11),
+      line('eligibility/qualification data and documents submitted in our bid in support of the declarations, are true', 48, 314, 520, 11),
+    ]);
+    expect(paragraphs).toHaveLength(1);
+    expect(paragraphs[0].text).toMatch(/^1\.\tWe confirm .* regarding eligibility/u);
+  });
+
+  it('joins the spread-out words of a justified line with spaces, not tabs', () => {
+    const [cell] = paragraphsFromLines(
+      [line('Small', 2, 24, 30, 11), line('&', 42, 24, 8, 11), line('Medium', 60, 24, 40, 11), line('Act 2006, if', 110, 24, 176, 11)],
+      290,
+      0,
+    );
+    expect(cell.text).toBe('Small & Medium Act 2006, if');
+  });
+});
+
 describe('paragraphsFromLines with a row split into pieces', () => {
   it('joins pieces of one visual row, left to right, before grouping', () => {
-    const paragraphs = paragraphsFromLines([line('conjunct + े', 300, 100, 200), line('धर्म → reph', 72, 101, 200)], 600);
+    const ocr = (l: OcrLine): OcrLine => ({ ...l, source: 'ocr' });
+    const paragraphs = paragraphsFromLines([ocr(line('conjunct + े', 300, 100, 200)), ocr(line('धर्म → reph', 72, 101, 200))], 600);
     expect(paragraphs).toHaveLength(1);
     expect(paragraphs[0].text).toBe('धर्म → reph conjunct + े');
   });

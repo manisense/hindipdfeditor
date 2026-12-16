@@ -4,16 +4,20 @@ import type { OcrLine } from './model';
 
 /** A paragraph for the Word document, with its look taken from the PDF lines it came from. */
 export type WordParagraph = {
+  /** Text; a tab (`\t`) separates pieces of a row that sit apart, at `tabStopsPt`. */
   text: string;
   /** Font size, in PDF points. */
   fontSizePt: number;
   bold: boolean;
   italic: boolean;
-  align: 'left' | 'center';
+  /** `both` is justified: every line but the last runs from edge to edge. */
+  align: 'left' | 'center' | 'right' | 'both';
   /** Space above the paragraph, in PDF points. */
   spaceBeforePt: number;
   /** Indent from the left margin, in PDF points. */
   indentPt: number;
+  /** Left tab stops for the tabs in `text`, from the left margin, in PDF points. */
+  tabStopsPt?: number[];
   /** Text colour as six lowercase hex digits, when not black. */
   color?: string;
   /** The original font's family as Word names it, when it is a common font. */
@@ -26,67 +30,151 @@ export type WordParagraph = {
 const SIZE_PER_HEIGHT = 0.8;
 /** Line steps up to this many line heights stay in one paragraph. */
 const SAME_PARAGRAPH_STEP = 1.7;
+/** Text-layer pieces of a row this many line heights apart are separated by a tab. */
+const TAB_GAP = 2;
+/**
+ * Pieces closer than `TAB_GAP` but at least this many line heights apart get a tab when another
+ * row nearby has a piece starting at the same place (aligned colons); wide justified word gaps
+ * do not line up from row to row.
+ */
+const ALIGNED_TAB_GAP = 0.5;
+/** Pieces starting within this distance (pt) of each other are aligned. */
+const ALIGNED_PT = 1.5;
+/** How many rows above and below are looked at for an aligned piece. */
+const ALIGNED_ROWS = 3;
+/** A line ending a clause, followed by one starting a new one: a deliberate break (addresses). */
+const ENDS_CLAUSE = /[.,;:]$/u;
+const STARTS_CAPITAL = /^[A-Z0-9]/u;
+/** Right edges of a paragraph's full lines this close together (pt) mean it is justified. */
+const JUSTIFIED_EDGE_PT = 1.5;
 
 const baseline = (line: OcrLine) => line.baselineYPt ?? line.yPt + line.hPt;
 
+/** A visual row: its line, and where tabs in its text start (pt, the lines' own coordinates). */
+type Row = { line: OcrLine; tabsAt: number[] };
+
+/** Width of a line's first word, in pt, estimated from its average character width. */
+function firstWordWidthPt(line: OcrLine): number {
+  const text = line.text.trim();
+  const word = text.split(/\s+/u)[0] ?? '';
+  return (line.wPt / Math.max(1, [...text].length)) * [...word].length;
+}
+
 /**
- * Groups a page's detected lines into paragraphs: a line joins the paragraph above when it
- * follows closely, starts at the same left edge and has the same size and weight; a short line
- * whose middle is the page's middle is centred.
+ * Groups a page's detected lines into paragraphs. A line joins the paragraph above when it
+ * follows closely in the same look and the line above wrapped (the line's first word would not
+ * have fitted at its end); short lines (addresses, form labels) stay lines of their own. A line
+ * is centred when its middle is the content's middle away from both edges, a wrapped line that
+ * runs into a centred one is centred with it, a line at the right edge far from the left is
+ * right-aligned, and a paragraph whose full lines end at one edge is justified. Pieces of a row
+ * that sit apart in a text layer ("Name      :") keep their places with tab stops.
  *
  * @param lines Detected lines; boxes in PDF points (top-left origin).
- * @param pageWidthPt Page width, in PDF points.
+ * @param pageWidthPt Width of the area the lines sit in (page, column or cell), in PDF points.
  * @param marginPt Left edge that counts as no indent, in PDF points; by default the leftmost line.
+ * @param rightPt Right edge of the content, in PDF points; by default the rightmost line, or the
+ *   left margin mirrored when that is further right.
  */
-export function paragraphsFromLines(lines: readonly OcrLine[], pageWidthPt: number, marginPt?: number): WordParagraph[] {
-  const ordered = joinRows(lines.filter((line) => line.text.trim())).sort(
-    (a, b) => baseline(a) - baseline(b) || a.xPt - b.xPt,
+export function paragraphsFromLines(
+  lines: readonly OcrLine[],
+  pageWidthPt: number,
+  marginPt?: number,
+  rightPt?: number,
+): WordParagraph[] {
+  const rows = joinRows(lines.filter((line) => line.text.trim())).sort(
+    (a, b) => baseline(a.line) - baseline(b.line) || a.line.xPt - b.line.xPt,
   );
-  const margin = marginPt ?? Math.min(...ordered.map((line) => line.xPt), pageWidthPt * 0.1);
+  if (rows.length === 0) return [];
+  const margin = marginPt ?? Math.min(...rows.map((row) => row.line.xPt), pageWidthPt * 0.1);
+  const right = rightPt ?? Math.max(pageWidthPt - margin, ...rows.map((row) => row.line.xPt + row.line.wPt));
+  const width = Math.max(1, right - margin);
+  const middle = (margin + right) / 2;
+  const centreTolerance = Math.max(3, width * 0.015);
+  const look = (line: OcrLine) => ({
+    fontSizePt: Math.max(6, Math.round(line.hPt * SIZE_PER_HEIGHT * 2) / 2),
+    bold: Boolean(line.font?.bold),
+    color: line.font?.color,
+  });
+  const sameLook = (a: OcrLine, b: OcrLine) => {
+    const [la, lb] = [look(a), look(b)];
+    return Math.abs(la.fontSizePt - lb.fontSizePt) <= 1 && la.bold === lb.bold && la.color === lb.color;
+  };
+  const follows = (above: OcrLine, below: OcrLine) => baseline(below) - baseline(above) <= SAME_PARAGRAPH_STEP * below.hPt;
+  const offCentre = (line: OcrLine) => Math.abs(line.xPt + line.wPt / 2 - middle);
+  const leftGap = (line: OcrLine) => line.xPt - margin;
+  const rightGap = (line: OcrLine) => right - (line.xPt + line.wPt);
+
+  // A line followed by a line of the same look at its left edge starts a left-aligned paragraph.
+  const startsParagraph = (i: number) => {
+    const [line, next] = [rows[i].line, rows[i + 1]?.line];
+    return next !== undefined && sameLook(line, next) && follows(line, next) && Math.abs(next.xPt - line.xPt) < line.hPt / 2;
+  };
+  const aligns = rows.map(({ line }, i): WordParagraph['align'] => {
+    if (offCentre(line) <= centreTolerance && leftGap(line) >= 6 && rightGap(line) >= 6 && !startsParagraph(i)) return 'center';
+    if (rightGap(line) <= 6 && leftGap(line) > width * 0.4) return 'right';
+    return 'left';
+  });
+  // A wide line that wraps into a centred line of the same look is the start of that heading.
+  for (let i = rows.length - 2; i >= 0; i--) {
+    const [line, next] = [rows[i].line, rows[i + 1].line];
+    if (aligns[i] !== 'center' && aligns[i + 1] === 'center' && sameLook(line, next) && follows(line, next) && offCentre(line) <= 2 * centreTolerance) {
+      aligns[i] = 'center';
+    }
+  }
+
   const out: WordParagraph[] = [];
-  /** The last line of each paragraph so far, which the next line is compared with. */
-  const lastLine = new Map<WordParagraph, OcrLine>();
-  for (const line of ordered) {
-    const fontSizePt = Math.max(6, Math.round(line.hPt * SIZE_PER_HEIGHT * 2) / 2);
-    const bold = Boolean(line.font?.bold);
-    const italic = Boolean(line.font?.italic);
-    const color = line.font?.color;
-    const family = line.font?.family;
-    const middle = line.xPt + line.wPt / 2;
-    const centred = Math.abs(middle - pageWidthPt / 2) < pageWidthPt * 0.04 && line.wPt < pageWidthPt * 0.6 && line.xPt > margin + 24;
+  /** The lines of each paragraph so far. */
+  const linesOf = new Map<WordParagraph, OcrLine[]>();
+  rows.forEach(({ line, tabsAt }, i) => {
+    const align = aligns[i];
     const previous = out[out.length - 1];
-    const previousLine = previous ? lastLine.get(previous) : undefined;
-    const step = previousLine ? baseline(line) - baseline(previousLine) : Infinity;
+    const previousLines = previous ? linesOf.get(previous) : undefined;
+    const above = previousLines?.[previousLines.length - 1];
+    const wrapped =
+      above !== undefined &&
+      (align === 'center'
+        ? above.wPt + firstWordWidthPt(line) + above.hPt > width
+        : rightGap(above) <= firstWordWidthPt(line) + 1.5 * above.hPt) &&
+      !(ENDS_CLAUSE.test(above.text.trim()) && STARTS_CAPITAL.test(line.text.trim()));
     const joins =
-      previous &&
-      previousLine &&
-      !centred &&
-      previous.align === 'left' &&
-      step <= SAME_PARAGRAPH_STEP * line.hPt &&
-      Math.abs(line.xPt - previousLine.xPt) < line.hPt &&
-      Math.abs(previous.fontSizePt - fontSizePt) <= 1 &&
-      previous.bold === bold &&
-      previous.color === color;
+      previous !== undefined &&
+      above !== undefined &&
+      tabsAt.length === 0 &&
+      align !== 'right' &&
+      (align === 'center' ? previous.align === 'center' : previous.align === 'left' && Math.abs(line.xPt - above.xPt) < line.hPt) &&
+      follows(above, line) &&
+      sameLook(above, line) &&
+      wrapped;
     if (joins) {
       previous.text = `${previous.text} ${line.text.trim()}`;
-      lastLine.set(previous, line);
-      continue;
+      previousLines?.push(line);
+      return;
     }
-    const gap = previousLine ? line.yPt - (previousLine.yPt + previousLine.hPt) : 0;
+    const gap = above ? line.yPt - (above.yPt + above.hPt) : 0;
+    const { fontSizePt, bold, color } = look(line);
+    const family = line.font?.family;
     const paragraph: WordParagraph = {
       text: line.text.trim(),
       fontSizePt,
       bold,
-      italic,
-      align: centred ? 'center' : 'left',
+      italic: Boolean(line.font?.italic),
+      align,
       spaceBeforePt: Math.max(0, Math.round(gap)),
-      indentPt: centred ? 0 : Math.max(0, Math.round(line.xPt - margin)),
+      indentPt: align === 'left' ? Math.max(0, Math.round(line.xPt - margin)) : 0,
+      ...(tabsAt.length > 0 ? { tabStopsPt: tabsAt.map((x) => Math.max(0, Math.round(x - margin))) } : {}),
       ...(color ? { color } : {}),
       ...(family ? { family } : {}),
       serif: Boolean(line.font?.serif),
     };
     out.push(paragraph);
-    lastLine.set(paragraph, line);
+    linesOf.set(paragraph, [line]);
+  });
+  // Justified: two or more full lines that end at one edge.
+  for (const paragraph of out) {
+    const full = (linesOf.get(paragraph) ?? []).slice(0, -1);
+    if (paragraph.align !== 'left' || full.length < 2) continue;
+    const ends = full.map((line) => line.xPt + line.wPt);
+    if (Math.max(...ends) - Math.min(...ends) <= JUSTIFIED_EDGE_PT) paragraph.align = 'both';
   }
   return out;
 }
@@ -94,25 +182,39 @@ export function paragraphsFromLines(lines: readonly OcrLine[], pageWidthPt: numb
 /** Baselines closer than this share of the line height are one visual row. */
 const SAME_ROW = 0.35;
 
-/** Joins lines that sit on one visual row (OCR and text layers split rows) into one line each. */
-function joinRows(lines: readonly OcrLine[]): OcrLine[] {
-  const rows: OcrLine[][] = [];
+/**
+ * Joins lines that sit on one visual row (OCR and text layers split rows) into one line each.
+ * Pieces of a text layer's row that sit well apart, or apart and lined up with a piece of a
+ * nearby row, are joined with a tab at the piece's left edge.
+ */
+function joinRows(lines: readonly OcrLine[]): Row[] {
+  const groups: OcrLine[][] = [];
   for (const line of [...lines].sort((a, b) => baseline(a) - baseline(b))) {
-    const row = rows.find((r) => Math.abs(baseline(r[0]) - baseline(line)) <= SAME_ROW * Math.max(r[0].hPt, line.hPt));
+    const row = groups.find((r) => Math.abs(baseline(r[0]) - baseline(line)) <= SAME_ROW * Math.max(r[0].hPt, line.hPt));
     if (row) row.push(line);
-    else rows.push([line]);
+    else groups.push([line]);
   }
-  return rows.map((row) => {
-    if (row.length === 1) return row[0];
-    const ordered = row.sort((a, b) => a.xPt - b.xPt);
-    const widest = ordered.reduce((a, b) => (b.wPt > a.wPt ? b : a));
-    const right = Math.max(...ordered.map((l) => l.xPt + l.wPt));
+  const ordered = groups.map((group) => group.sort((a, b) => a.xPt - b.xPt));
+  const aligned = (rowIndex: number, x: number) =>
+    ordered.some(
+      (other, k) => k !== rowIndex && Math.abs(k - rowIndex) <= ALIGNED_ROWS && other.some((piece) => Math.abs(piece.xPt - x) <= ALIGNED_PT),
+    );
+  return ordered.map((row, rowIndex) => {
+    if (row.length === 1) return { line: row[0], tabsAt: [] };
+    const widest = row.reduce((a, b) => (b.wPt > a.wPt ? b : a));
+    const right = Math.max(...row.map((l) => l.xPt + l.wPt));
+    const tabsAt: number[] = [];
+    let text = row[0].text.trim();
+    for (let i = 1; i < row.length; i++) {
+      const [before, piece] = [row[i - 1], row[i]];
+      const gap = (piece.xPt - (before.xPt + before.wPt)) / Math.max(before.hPt, piece.hPt);
+      const apart = piece.source !== 'ocr' && (gap >= TAB_GAP || (gap >= ALIGNED_TAB_GAP && aligned(rowIndex, piece.xPt)));
+      if (apart) tabsAt.push(piece.xPt);
+      text += `${apart ? '\t' : ' '}${piece.text.trim()}`;
+    }
     return {
-      ...widest,
-      text: ordered.map((l) => l.text.trim()).join(' '),
-      xPt: ordered[0].xPt,
-      wPt: right - ordered[0].xPt,
-      hPt: Math.max(...ordered.map((l) => l.hPt)),
+      line: { ...widest, text, xPt: row[0].xPt, wPt: right - row[0].xPt, hPt: Math.max(...row.map((l) => l.hPt)) },
+      tabsAt,
     };
   });
 }
@@ -167,6 +269,12 @@ export function pageBlocks(
 ): WordBlock[] {
   const textLines = lines.filter((line) => line.text.trim());
   const margin = Math.min(...textLines.map((line) => line.xPt), pageWidthPt * 0.1);
+  // Right edge of the page's content: headings are centred on it, not on the page.
+  const contentRight = Math.max(
+    pageWidthPt - margin,
+    ...textLines.map((line) => line.xPt + line.wPt),
+    ...tables.map((table) => table.xPt + table.wPt),
+  );
   const tableAt = (x: number, y: number) => tables.find((t) => x >= t.xPt && x <= t.xPt + t.wPt && y >= t.yPt && y <= t.yPt + t.hPt);
   const inTable = new Map<OcrLine, DetectedTable>();
   for (const line of textLines) {
@@ -225,7 +333,9 @@ export function pageBlocks(
       const chunk = regionLines.filter((line) => centreOf(line).y >= top && centreOf(line).y < bottom);
       if (chunk.length === 0) return;
       const prepared = region.columnar ? chunk.map((line) => ({ ...line, xPt: line.xPt - colMargin })) : chunk;
-      const paragraphs = paragraphsFromLines(prepared, colWidth, region.columnar ? 0 : margin);
+      const paragraphs = region.columnar
+        ? paragraphsFromLines(prepared, colWidth, 0, colWidth)
+        : paragraphsFromLines(prepared, pageWidthPt, margin, Math.min(pageWidthPt, contentRight));
       for (const paragraph of paragraphs) blocks.push({ kind: 'paragraph', paragraph });
     };
 
@@ -261,7 +371,7 @@ function wordTable(table: DetectedTable, lines: readonly OcrLine[], pictures: re
       })
       // Measured from the cell's own left edge, so indents and centring are the cell's.
       .map((line) => ({ ...line, xPt: line.xPt - cell.xPt }));
-    const paragraphs = paragraphsFromLines(own, cell.wPt, 0).map((paragraph, i) => (i === 0 ? { ...paragraph, spaceBeforePt: 0 } : paragraph));
+    const paragraphs = paragraphsFromLines(own, cell.wPt, 0, cell.wPt).map((paragraph, i) => (i === 0 ? { ...paragraph, spaceBeforePt: 0 } : paragraph));
     const cellPictures = pictures.filter((p) => {
       const x = p.xPt + p.wPt / 2;
       const y = p.yPt + p.hPt / 2;

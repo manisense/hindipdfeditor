@@ -51,6 +51,29 @@ describe('buildWordDocument', () => {
     expect(xml).toContain('w:ascii="Calibri"');
   });
 
+  it('writes right and justified alignment, and tabs at their stops', async () => {
+    const paragraph = (text: string, more: object) => ({
+      kind: 'paragraph' as const,
+      paragraph: { text, fontSizePt: 11, bold: false, italic: false, align: 'left' as const, spaceBeforePt: 0, indentPt: 0, ...more },
+    });
+    const blob = await buildWordDocument([
+      {
+        widthPt: 595,
+        heightPt: 842,
+        blocks: [
+          paragraph('Attachment-6', { align: 'right' }),
+          paragraph('Long justified text', { align: 'both' }),
+          paragraph('Name\t:', { tabStopsPt: [49] }),
+        ],
+      },
+    ]);
+    const xml = strFromU8(unzipSync(new Uint8Array(await blob.arrayBuffer()))['word/document.xml']);
+    expect(xml).toContain('<w:jc w:val="right"/>');
+    expect(xml).toContain('<w:jc w:val="both"/>');
+    expect(xml).toMatch(/<w:tab w:val="left" w:pos="980"\/>/);
+    expect(xml).toMatch(/<w:t xml:space="preserve">Name<\/w:t><w:tab\/><w:t xml:space="preserve">:<\/w:t>/);
+  });
+
   it('writes a ruled table with column widths and merged cells', async () => {
     const cell = (text: string) => ({ text, fontSizePt: 10, bold: false, italic: false, align: 'left' as const, spaceBeforePt: 0, indentPt: 0 });
     const blob = await buildWordDocument([
