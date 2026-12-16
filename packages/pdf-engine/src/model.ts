@@ -115,6 +115,8 @@ export type FontHint = {
   family?: string;
   /** Fill colour of the text as six lowercase hex digits (`ff0000`), when it is not black. */
   color?: string;
+  /** The text is underlined (the PDF draws a line under it). */
+  underline?: boolean;
   /**
    * Stroke painted around the glyphs to embolden them ("faux bold", text render mode 2), as a
    * share of the font size; absent when the text is only filled.

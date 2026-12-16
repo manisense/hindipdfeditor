@@ -23,6 +23,8 @@ export type WordParagraph = {
   tabStopsPt?: number[];
   /** Text colour as six lowercase hex digits, when not black. */
   color?: string;
+  /** The text is underlined. */
+  underline?: boolean;
   /** The original font's family as Word names it, when it is a common font. */
   family?: string;
   /** Whether the original font is a serif one (picks the Word font when the family is unknown). */
@@ -99,10 +101,11 @@ export function paragraphsFromLines(
     fontSizePt: Math.max(6, Math.round(line.hPt * SIZE_PER_HEIGHT * 2) / 2),
     bold: Boolean(line.font?.bold),
     color: line.font?.color,
+    underline: Boolean(line.font?.underline),
   });
   const sameLook = (a: OcrLine, b: OcrLine) => {
     const [la, lb] = [look(a), look(b)];
-    return Math.abs(la.fontSizePt - lb.fontSizePt) <= 1 && la.bold === lb.bold && la.color === lb.color;
+    return Math.abs(la.fontSizePt - lb.fontSizePt) <= 1 && la.bold === lb.bold && la.color === lb.color && la.underline === lb.underline;
   };
   const follows = (above: OcrLine, below: OcrLine) => baseline(below) - baseline(above) <= SAME_PARAGRAPH_STEP * below.hPt;
   const offCentre = (line: OcrLine) => Math.abs(line.xPt + line.wPt / 2 - middle);
@@ -157,7 +160,7 @@ export function paragraphsFromLines(
       return;
     }
     const gap = above ? line.yPt - (above.yPt + above.hPt) : 0;
-    const { fontSizePt, bold, color } = look(line);
+    const { fontSizePt, bold, color, underline } = look(line);
     const family = line.font?.family;
     const paragraph: WordParagraph = {
       text: line.text.trim(),
@@ -169,6 +172,7 @@ export function paragraphsFromLines(
       indentPt: align === 'left' ? Math.max(0, Math.round(line.xPt - margin)) : 0,
       ...(tabsAt.length > 0 ? { tabStopsPt: tabsAt.map((x) => Math.max(0, Math.round(x - margin))) } : {}),
       ...(color ? { color } : {}),
+      ...(underline ? { underline } : {}),
       ...(family ? { family } : {}),
       serif: Boolean(line.font?.serif),
     };

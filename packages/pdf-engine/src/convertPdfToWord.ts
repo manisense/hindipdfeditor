@@ -20,6 +20,7 @@ import {
   type OcrRotation,
 } from './rotatedScanOcr';
 import { detectRunningHeadersFooters } from './runningHeaders';
+import { withUnderlines } from './textUnderline';
 import { missingGlyphPagesOf, sharedPdfDocument } from './sharedPdfDocument';
 import { OPS, Util } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { detectTables, type DetectedTable } from './tableDetect';
@@ -153,7 +154,7 @@ export async function convertPdfToWord(
       return { widthPt: page.widthPt, heightPt: page.heightPt, lines: [], tables: [], pictures: [], fills: [] };
     }
     const forceOcr = unconvertible || (options.ocr === 'all' && allow());
-    const lines = await detectTextLines(page, {
+    const detected = await detectTextLines(page, {
       forceOcr,
       ocr: options.ocr === 'off' ? 'off' : undefined,
       allowPageOcr: forceOcr ? undefined : allow,
@@ -165,6 +166,8 @@ export async function convertPdfToWord(
       fills,
       pictures: pictureBoxes,
     });
+    // PDFs draw underlines as lines of their own: they are found from the rulings under the text.
+    const lines = withUnderlines(detected, rulings);
     // Without OCR, Hindi the PDF does not map to Unicode is missing letters: list the page.
     if (options.ocr === 'off' && lines.some((line) => line.source === 'embedded-degraded')) unread.add(pageIndex);
     // Only a scanned page's own image is dropped; a designed page keeps its photos.

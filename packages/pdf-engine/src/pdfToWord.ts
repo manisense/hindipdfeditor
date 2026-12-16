@@ -84,6 +84,7 @@ function wordParagraph(paragraph: WordParagraph): Paragraph {
         sizeComplexScript: paragraph.fontSizePt * 2,
         font: wordFonts(paragraph),
         ...(paragraph.color ? { color: paragraph.color.toUpperCase() } : {}),
+        ...(paragraph.underline ? { underline: {} } : {}),
       }),
     ],
   });

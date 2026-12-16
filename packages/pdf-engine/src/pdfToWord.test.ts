@@ -38,7 +38,7 @@ describe('buildWordDocument', () => {
         widthPt: 595,
         heightPt: 842,
         blocks: [
-          paragraph('Red Cambria', { color: 'ff0000', family: 'Cambria', serif: true }),
+          paragraph('Red Cambria', { color: 'ff0000', family: 'Cambria', serif: true, underline: true }),
           paragraph('Unknown serif', { serif: true }),
           paragraph('Unknown sans', { serif: false }),
         ],
@@ -46,6 +46,7 @@ describe('buildWordDocument', () => {
     ]);
     const xml = strFromU8(unzipSync(new Uint8Array(await blob.arrayBuffer()))['word/document.xml']);
     expect(xml).toContain('<w:color w:val="FF0000"/>');
+    expect(xml).toContain('<w:u w:val="single"/>');
     expect(xml).toContain('w:ascii="Cambria"');
     expect(xml).toContain('w:ascii="Times New Roman"');
     expect(xml).toContain('w:ascii="Calibri"');
