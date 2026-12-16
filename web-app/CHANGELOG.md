@@ -11,6 +11,8 @@
 - Radio buttons and tick boxes drawn as pictures or small circles come across as characters (○ ◉ ☐ ☑) before their labels, chosen or not as the form shows.
 
 ### Fixed
+- PDF to Word keeps the frame of a box drawn around a note, as a one-cell table.
+- Photos on scanned pages, such as a cover, no longer turn into a table of stray text in PDF to Word.
 - PDFs with form fields no longer get an empty table made of the fields' boxes.
 - Paragraphs on scanned pages stay whole instead of breaking at every line.
 - Landscape pages, and sideways scans turned upright, come out as landscape pages. Before, they came out portrait-sized, with text squeezed to one side.
