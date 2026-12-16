@@ -50,19 +50,25 @@ export function glyphGaps<T extends TextBox>(shapes: readonly PtBox[], runs: rea
   return gaps;
 }
 
+/** What OCR reads for a drawn box or ring: letters and brackets that look like one. */
+const BOX_LIKE = /^[\s0OoQDU[\]()|□○◯]+$/u;
+
 /** What OCR reads for a drawn currency sign, as a word of its reading. */
 const CURRENCY = /(?:^|\s)(Rs\.?|INR|₹|रु\.?|रू\.?)(?=\s|$)/iu;
 
 /**
  * The text of a gap's drawn shapes: the currency sign in OCR's reading ("Rs."; a letter of the
  * runs beside may be read with it); otherwise a rupee sign when an amount follows (OCR has no ₹
- * and reads it as junk), else nothing.
+ * and reads it as junk), unless OCR read a box or ring; else nothing.
  *
  * @param reading What OCR read in the gap, or null.
  * @param textAfter Text of the run right of the gap.
  */
 export function glyphText(reading: string | null, textAfter: string): string | null {
-  const sign = CURRENCY.exec(reading?.trim() ?? '')?.[1];
+  const read = reading?.trim() ?? '';
+  const sign = CURRENCY.exec(read)?.[1];
   if (sign) return sign;
+  // A box or ring OCR reads as a letter (an unclassified tick box before "1 year") is no sign.
+  if (BOX_LIKE.test(read)) return null;
   return /^\d/u.test(textAfter.trim()) ? '₹' : null;
 }

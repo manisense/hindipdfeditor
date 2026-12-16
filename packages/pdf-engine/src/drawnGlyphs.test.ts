@@ -36,5 +36,8 @@ describe('glyphText', () => {
     expect(glyphText('%', '8 Lakh')).toBe('₹');
     expect(glyphText(null, '500/-')).toBe('₹');
     expect(glyphText('%', 'Lakh')).toBeNull();
+    // A box read as a letter before a number is not a rupee sign.
+    expect(glyphText('O', '1 year')).toBeNull();
+    expect(glyphText('[ ]', '2 years')).toBeNull();
   });
 });
