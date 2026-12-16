@@ -1,8 +1,7 @@
 /**
- * Empty cells of a page's ruled tables, offered in the editor as fields to type into, the way a
+ * Blank cells of a page's ruled tables, offered in the editor as fields to type into, the way a
  * fillable form offers its boxes: a tap in one opens a text box fitted to the cell.
  */
-import type { OcrLine } from './model';
 import type { PtBox } from './pdfImageRects';
 import type { DetectedTable } from './tableDetect';
 
@@ -23,21 +22,51 @@ const CELL_PADDING_PT = 3;
  */
 const LETTERS_MIDDLE_SHARE = 0.5;
 
+/** How far inside a cell's borders it is looked at for ink, in pt, so the borders are left out. */
+const INK_INSET_PT = 3;
+/** A pixel this dark (0–255 luminance) is ink. */
+const INK_LUMINANCE = 160;
+/** A cell with ink on more than this share of its inside holds something (text, a stamp, a tick). */
+const MAX_BLANK_INK = 0.005;
+
 /**
- * Cells of ruled tables with no text in them (no line's centre inside), of a size to write in.
+ * Cells of ruled tables a person can write in: big enough, and not boxes for a photo.
  *
- * @param tables The page's ruled tables (see `detectTables`), in pt.
- * @param lines The page's detected lines, in pt.
- * @returns The empty cells' boxes, in pt (top-left origin).
+ * @param tables The page's ruled tables (see `pageTables`), in pt.
+ * @returns The cells' boxes, in pt (top-left origin).
  */
-export function fillableCells(tables: readonly DetectedTable[], lines: readonly OcrLine[]): PtBox[] {
-  const centres = lines.filter((line) => line.text.trim()).map((line) => ({ x: line.xPt + line.wPt / 2, y: line.yPt + line.hPt / 2 }));
+export function writableCells(tables: readonly DetectedTable[]): PtBox[] {
   return tables
-    .filter((table) => table.ruled !== false)
+    .filter((table) => table.ruled)
     .flatMap((table) => table.cells)
     .filter((cell) => cell.wPt >= MIN_CELL_W_PT && cell.hPt >= MIN_CELL_H_PT && cell.hPt <= MAX_CELL_H_PT)
-    .filter((cell) => !centres.some(({ x, y }) => x >= cell.xPt && x <= cell.xPt + cell.wPt && y >= cell.yPt && y <= cell.yPt + cell.hPt))
     .map(({ xPt, yPt, wPt, hPt }) => ({ xPt, yPt, wPt, hPt }));
+}
+
+/**
+ * Whether a cell is blank on the page render: next to no ink inside its borders. Judged from the
+ * picture, not from detected lines, which miss short marks ("1.") and run one line across a row.
+ *
+ * @param rgba The page render's pixels, RGBA.
+ * @param widthPx The render's width, in px.
+ * @param heightPx The render's height, in px.
+ * @param pxPerPt The render's scale, in px per pt.
+ * @param cell The cell, in pt.
+ */
+export function isBlankCell(rgba: ArrayLike<number>, widthPx: number, heightPx: number, pxPerPt: number, cell: PtBox): boolean {
+  const x0 = Math.max(0, Math.round((cell.xPt + INK_INSET_PT) * pxPerPt));
+  const y0 = Math.max(0, Math.round((cell.yPt + INK_INSET_PT) * pxPerPt));
+  const x1 = Math.min(widthPx, Math.round((cell.xPt + cell.wPt - INK_INSET_PT) * pxPerPt));
+  const y1 = Math.min(heightPx, Math.round((cell.yPt + cell.hPt - INK_INSET_PT) * pxPerPt));
+  if (x1 <= x0 || y1 <= y0) return false;
+  let ink = 0;
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = (y * widthPx + x) * 4;
+      if (0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2] < INK_LUMINANCE) ink++;
+    }
+  }
+  return ink <= MAX_BLANK_INK * (x1 - x0) * (y1 - y0);
 }
 
 /**

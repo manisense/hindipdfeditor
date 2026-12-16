@@ -1,8 +1,9 @@
 /** Ruled tables on a page: from the lines a digital page draws, or found in a scan's image (browser only). */
 import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
+import { isBlankCell, writableCells } from './fillableCells';
 import { isPureScanImageLayout } from './invisibleOcrLayer';
-import { pageContentOperators } from './pdfImageRects';
+import { pageContentOperators, type PtBox } from './pdfImageRects';
 import { rulingsFromOperators, rulingsInViewport } from './pdfRulings';
 import { renderPageCanvas } from './pdfToImages';
 import { rulingsFromImage } from './rasterRulings';
@@ -43,4 +44,24 @@ export async function pageTables(pdfBytes: Uint8Array, pageIndex: number): Promi
   if (isPureScanImageLayout(operators.fnArray, operators.argsArray, viewport, OPS)) return scannedTables(pageIndex);
   const drawn = pageContentOperators(operators.fnArray, operators.argsArray, OPS);
   return detectTables(rulingsInViewport(rulingsFromOperators(drawn.fnArray, drawn.argsArray, OPS), viewport));
+}
+
+/** Render scale for telling blank cells, in px per pt. */
+const BLANK_CELL_PX_PER_PT = 2;
+
+/**
+ * The blank cells of a page's ruled tables, to offer as fields (see fillableCells.ts).
+ *
+ * @param pdfBytes The PDF.
+ * @param pageIndex Zero-based page number.
+ * @returns The cells, in pt (top-left origin).
+ */
+export async function blankTableCells(pdfBytes: Uint8Array, pageIndex: number): Promise<PtBox[]> {
+  const cells = writableCells(await pageTables(pdfBytes, pageIndex));
+  if (cells.length === 0) return [];
+  const canvas = await renderPageCanvas(pageIndex, BLANK_CELL_PX_PER_PT);
+  const context = canvas.getContext('2d');
+  if (!context) return [];
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  return cells.filter((cell) => isBlankCell(data, canvas.width, canvas.height, BLANK_CELL_PX_PER_PT, cell));
 }

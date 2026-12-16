@@ -44,8 +44,8 @@ import { MaskOverlay, type DrawnMaskRect } from "../components/MaskOverlay";
 import { LineCheckPanel } from "../components/LineCheckPanel";
 import { OcrHighlightLayer } from "../components/OcrHighlightLayer";
 import { FillableCellsLayer } from "../components/FillableCellsLayer";
-import { usePageTables } from "../hooks/usePageTables";
-import { cellTextPlacement, fillableCells, tappedCell, untypedCells } from "@hindipdfeditor/pdf-engine/fillableCells";
+import { useBlankTableCells } from "../hooks/useBlankTableCells";
+import { cellTextPlacement, tappedCell, untypedCells } from "@hindipdfeditor/pdf-engine/fillableCells";
 import { linesToCheck } from "@hindipdfeditor/pdf-engine/linesToCheck";
 import { PdfPageViewer } from "../components/PdfPageViewer";
 import { ToolShell } from "../components/ToolShell";
@@ -526,15 +526,11 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
       .flatMap((e) => [e.id, e.maskId!]),
   );
 
-  const pageTablesFound = usePageTables(page?.pageIndex);
-  /** Empty table cells, offered as fields to type into once the page's lines are known. */
-  const emptyCells =
-    page && ocrStatusByPage[currentPageIndex] === "done"
-      ? untypedCells(
-          fillableCells(pageTablesFound, page.ocrLines),
-          page.edits.filter((e): e is TextEdit => e.type === "text"),
-        )
-      : [];
+  const blankCells = useBlankTableCells(page?.pageIndex);
+  /** Blank table cells nothing has been typed into, offered as fields to type into. */
+  const emptyCells = page
+    ? untypedCells(blankCells, page.edits.filter((e): e is TextEdit => e.type === "text"))
+    : [];
 
   const focusedEdit =
     page?.edits.find(

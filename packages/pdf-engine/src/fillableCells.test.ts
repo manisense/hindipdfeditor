@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { cellAt, cellTextPlacement, fillableCells, tappedCell, untypedCells } from './fillableCells';
-import type { OcrLine } from './model';
+import { cellAt, cellTextPlacement, isBlankCell, tappedCell, untypedCells, writableCells } from './fillableCells';
 import type { DetectedTable } from './tableDetect';
 
 const cell = (row: number, col: number, xPt: number, yPt: number, wPt: number, hPt: number) => ({ row, col, rowSpan: 1, colSpan: 1, xPt, yPt, wPt, hPt });
-const line = (text: string, xPt: number, yPt: number, wPt: number): OcrLine => ({ id: text, text, xPt, yPt, wPt, hPt: 10 });
 
 // A form: a label column, an answer column, and a tall photo box.
 const table: DetectedTable = {
@@ -17,14 +15,34 @@ const table: DetectedTable = {
   ],
 };
 
-describe('fillableCells', () => {
-  it('offers the empty cells of a ruled table, not filled ones nor tall boxes', () => {
-    const lines = [line('नाम', 55, 105, 30), line('पिता का नाम', 55, 125, 60), line('Ramesh', 205, 105, 40)];
-    expect(fillableCells([table], lines)).toEqual([{ xPt: 200, yPt: 120, wPt: 250, hPt: 20 }]);
+describe('writableCells', () => {
+  it('offers ruled cells of a size to write in, not tall photo boxes', () => {
+    expect(writableCells([table])).toHaveLength(4);
+    expect(writableCells([table]).every((cell) => cell.hPt === 20)).toBe(true);
   });
 
   it('offers nothing in tables aligned by space alone', () => {
-    expect(fillableCells([{ ...table, ruled: false }], [])).toEqual([]);
+    expect(writableCells([{ ...table, ruled: false }])).toEqual([]);
+  });
+});
+
+describe('isBlankCell', () => {
+  // A 40 × 20 pt page at 1 px per pt: white, with the cell's borders drawn, and a mark in one cell.
+  const width = 40;
+  const height = 20;
+  const page = (mark: boolean) => {
+    const rgba = new Uint8ClampedArray(width * height * 4).fill(255);
+    const ink = (x: number, y: number) => rgba.fill(0, (y * width + x) * 4, (y * width + x) * 4 + 3);
+    for (let x = 0; x < width; x++) [0, height - 1].forEach((y) => ink(x, y));
+    for (let y = 0; y < height; y++) [0, 20, width - 1].forEach((x) => ink(x, y));
+    if (mark) for (let x = 6; x < 10; x++) ink(x, 10);
+    return rgba;
+  };
+
+  it('is blank with only its borders, and not with a mark inside', () => {
+    const cell = { xPt: 0, yPt: 0, wPt: 20, hPt: 20 };
+    expect(isBlankCell(page(false), width, height, 1, cell)).toBe(true);
+    expect(isBlankCell(page(true), width, height, 1, cell)).toBe(false);
   });
 });
 
