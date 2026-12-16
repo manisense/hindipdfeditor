@@ -32,7 +32,7 @@ import {
   type PtBox,
 } from "./embeddedTextVerification";
 import { isUnreadableOcrLine, mergeOcrLines, mergeWordReadings, type RecognizedWord } from "./mergeOcrLines";
-import { bboxKey, fontSizeOfRowHeight, hocrLines, textBandOfLine } from "./ocrLineGeometry";
+import { bboxKey, fontSizeOfCellRowHeight, fontSizeOfRowHeight, hocrLines, textBandOfLine } from "./ocrLineGeometry";
 import {
   hasFailedFont,
   mustVerifyPage,
@@ -673,14 +673,16 @@ export async function detectTextImageLines(page: PageState, lines: readonly OcrL
  * Devanagari): table cells of a scanned page, where full-page OCR runs rows across cells.
  *
  * @param areas Areas, in pt (top-left origin), already inside any borders.
+ * @param sizes Filled with each area's font size, in pt, when OCR found its rows.
  * @returns Each area's text, or null when nothing readable was found.
  */
 export function readAreas(
   pageIndex: number,
   areas: ImageBox[],
   rotation?: OcrRotation,
+  sizes?: (number | undefined)[],
 ): Promise<(string | null)[]> {
-  return areas.length > 0 ? readImageRows(pageIndex, areas, true, rotation) : Promise.resolve([]);
+  return areas.length > 0 ? readImageRows(pageIndex, areas, { bothLanguages: true, rotation, sizes }) : Promise.resolve([]);
 }
 
 /** Whether text has Devanagari letters or signs (not just Devanagari digits or dandas). */
@@ -695,13 +697,24 @@ const MIN_TEXT_IMAGE_CONFIDENCE = 35;
 /** The same for readings with no Devanagari. */
 const MIN_LATIN_TEXT_IMAGE_CONFIDENCE = 60;
 
+/** How {@link readImageRows} reads (see there). */
+type ImageRowReadOptions = {
+  bothLanguages?: boolean;
+  rotation?: OcrRotation;
+  englishOnly?: boolean;
+  /** Filled with each row's font size, in pt, when OCR found its rows. */
+  sizes?: (number | undefined)[];
+};
+
 /**
  * Reads rows of text drawn as images: the page is rendered once and each row is cut from that
  * render and read on its own, as one block of text (rows spread over the OCR worker pool). Hindi
  * first; a row with no Devanagari letters is read again in English, kept only when it has Latin
  * letters and at least the Hindi reading's confidence (numbers and dates read fine in Hindi).
  * With `bothLanguages` (scanned table cells, as often English as Hindi) both models read every
- * area and the better reading wins.
+ * area and the better reading wins. With `englishOnly` (signs drawn as shapes) only English reads,
+ * and its reading is returned whatever its confidence. `sizes` is filled with each area's font
+ * size, in pt, from Tesseract's row heights (see `fontSizeOfCellRowHeight`), when it found rows.
  *
  * @param rows Areas, in pt (top-left origin).
  * @returns Each row's text, or null when nothing readable was found.
@@ -709,8 +722,7 @@ const MIN_LATIN_TEXT_IMAGE_CONFIDENCE = 60;
 async function readImageRows(
   pageIndex: number,
   rows: ImageBox[],
-  bothLanguages = false,
-  rotation?: OcrRotation,
+  { bothLanguages = false, rotation, englishOnly = false, sizes }: ImageRowReadOptions = {},
 ): Promise<(string | null)[]> {
   const renderedCanvas = await renderPageCanvas(pageIndex, TEXT_IMAGE_PX_PER_PT);
   const pageCanvas = rotation ? rotateCanvas(renderedCanvas, rotation) : renderedCanvas;
@@ -736,7 +748,14 @@ async function readImageRows(
   const tidyReading = (raw: string) =>
     trimOcrBorderNoise(raw.replace(/[\u200c\u200d]/gu, "").replace(/\s+/gu, " ")).normalize("NFC").trim();
   const read = async (language: OcrLanguage, crop: HTMLCanvasElement) => {
-    const { data } = await withWorker(language, (worker) => worker.recognize(crop, {}, { blocks: bothLanguages }), "block");
+    const { data } = await withWorker(
+      language,
+      (worker) => worker.recognize(crop, {}, { blocks: bothLanguages, hocr: sizes !== undefined }),
+      "block",
+    );
+    // Row heights in crop px; the crop is cut from the render at TEXT_IMAGE_PX_PER_PT.
+    const rowHeights = data.hocr ? [...hocrLines(data.hocr).values()].map((line) => line.rowHeight) : [];
+    const rowHeightPx = rowHeights.sort((a, b) => a - b)[rowHeights.length >> 1];
     let raw = data.text;
     let confidence = data.confidence;
     let words: RecognizedWord[] = [];
@@ -758,11 +777,14 @@ async function readImageRows(
     // Latin-only readings need more confidence: signatures and logos read as stray Latin letters.
     const minimum = hasDevanagariLetters(text) ? MIN_TEXT_IMAGE_CONFIDENCE : MIN_LATIN_TEXT_IMAGE_CONFIDENCE;
     const readable = /[\p{L}\p{N}]/u.test(text) && confidence >= minimum;
-    return { text: readable ? text : "", raw: text, confidence, words };
+    const sizePt = rowHeightPx ? fontSizeOfCellRowHeight(rowHeightPx / TEXT_IMAGE_PX_PER_PT) : undefined;
+    return { text: readable ? text : "", raw: text, confidence, words, sizePt };
   };
   const speller = bothLanguages ? await loadHindiSpeller().catch(() => null) : null;
   return Promise.all(
-    crops.map(async (crop) => {
+    crops.map(async (crop, index) => {
+      // Signs drawn as shapes ("Rs."): the caller decides what counts, so any reading is returned.
+      if (englishOnly) return (await read("eng", crop)).raw || null;
       if (!bothLanguages) {
         // Rows of a digital page are mostly Hindi: English only when Hindi found no letters.
         const hindi = await read("hin", crop);
@@ -775,6 +797,7 @@ async function readImageRows(
       // Devanagari digit), and the English one cannot read Hindi. Hindi wins when it found
       // Devanagari letters and is about as sure; otherwise the surer reading wins.
       const [hindi, english] = await Promise.all([read("hin", crop), read("eng", crop)]);
+      if (sizes) sizes[index] = hindi.sizePt ?? english.sizePt;
       const winner =
         (hasDevanagariLetters(hindi.raw) && hindi.confidence >= english.confidence - 10) ||
         hindi.confidence > english.confidence
@@ -930,6 +953,7 @@ async function readPageLines(
         devanagariTextByFont: textByFont,
         readTextImages: options?.readTextImages && options.ocr !== "off" ? (rows) => readImageRows(page.pageIndex, rows) : undefined,
         readSymbols: options?.readSymbols ? (boxes) => readSymbolImages(page.pageIndex, boxes) : undefined,
+        readGlyphs: options?.readSymbols && options.ocr !== "off" ? (boxes) => readImageRows(page.pageIndex, boxes, { englishOnly: true }) : undefined,
         rulings: options?.rulings,
         fills: options?.fills,
         pictures: options?.pictures,

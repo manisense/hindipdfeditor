@@ -85,6 +85,23 @@ const JUSTIFIED_EDGE_PT = 1.5;
 
 const baseline = (line: OcrLine) => line.baselineYPt ?? line.yPt + line.hPt;
 
+/**
+ * The sizes a scanned line may be, in pt: between its row-height size and its text band's height,
+ * which OCR measures apart (a short line's few letters give it little to go by).
+ */
+function sizeRange(line: OcrLine): [number, number] {
+  const size = fontSizePtOf(line);
+  if (line.source !== 'ocr' || line.fontSizePt === undefined) return [size, size];
+  return [Math.min(size, line.hPt), Math.max(size, line.hPt)];
+}
+
+/** Lines are one size: within a point, or, scanned, when the sizes each may be overlap. */
+function sameSize(a: OcrLine, b: OcrLine): boolean {
+  if (Math.abs(fontSizePtOf(a) - fontSizePtOf(b)) <= 1) return true;
+  const [[a1, a2], [b1, b2]] = [sizeRange(a), sizeRange(b)];
+  return a1 <= b2 && b1 <= a2;
+}
+
 /** A visual row: its line, where tabs in its text start (pt, the lines' own coordinates), its runs. */
 type Row = { line: OcrLine; tabsAt: number[]; runs: WordRun[] };
 
@@ -161,7 +178,7 @@ export function paragraphsFromLines(
   });
   const sameLook = (a: OcrLine, b: OcrLine) => {
     const [la, lb] = [look(a), look(b)];
-    return Math.abs(la.fontSizePt - lb.fontSizePt) <= 1 && la.bold === lb.bold && la.color === lb.color && la.underline === lb.underline;
+    return sameSize(a, b) && la.bold === lb.bold && la.color === lb.color && la.underline === lb.underline;
   };
   const follows = (above: OcrLine, below: OcrLine) =>
     baseline(below) - baseline(above) <=
@@ -241,7 +258,7 @@ export function paragraphsFromLines(
     const sameEdgeLook =
       above !== undefined &&
       lastRun !== undefined &&
-      Math.abs(look(above).fontSizePt - look(line).fontSizePt) <= 1 &&
+      sameSize(above, line) &&
       look(above).underline === look(line).underline &&
       runKey({ ...lastRun, superscript: false }) === runKey({ ...runs[0], superscript: false });
     const joins =
@@ -535,14 +552,23 @@ export function pageBlocks(
 
     // Tables and free pictures anchor the region; paragraphs fill the space between them.
     const anchors = [
-      ...regionTables.map((table) => ({ yPt: table.yPt, bottomPt: table.yPt + table.hPt, table })),
-      ...regionPictures.map((picture) => ({ yPt: picture.yPt, bottomPt: picture.yPt + picture.hPt, picture })),
+      ...regionTables.map((table) => ({ yPt: table.yPt, bottomPt: table.yPt + table.hPt, box: table, table })),
+      ...regionPictures.map((picture) => ({ yPt: picture.yPt, bottomPt: picture.yPt + picture.hPt, box: picture, picture })),
     ].sort((a, b) => a.yPt - b.yPt);
 
-    let top = -Infinity;
-    const paragraphsBetween = (bottom: number) => {
-      const chunk = regionLines.filter((line) => centreOf(line).y >= top && centreOf(line).y < bottom);
+    // Lines are placed once each: those above an anchor go before it, and so do lines level with
+    // it that end left of it (a label beside a table); lines level with it on its right follow it.
+    // A Word table cannot sit beside text, and text level with an anchor must not be lost.
+    const placed = new Set<OcrLine>();
+    const paragraphsBetween = (bottom: number, anchor?: LayoutBox) => {
+      const chunk = regionLines.filter((line) => {
+        if (placed.has(line)) return false;
+        const { y } = centreOf(line);
+        if (y < bottom) return true;
+        return anchor !== undefined && y < anchor.yPt + anchor.hPt && line.xPt + line.wPt <= anchor.xPt;
+      });
       if (chunk.length === 0) return;
+      for (const line of chunk) placed.add(line);
       const prepared = columnar ? chunk.map((line) => ({ ...line, xPt: line.xPt - colMargin })) : chunk;
       const paragraphs = columnar
         ? paragraphsFromLines(prepared, colWidth, 0, colWidth)
@@ -558,7 +584,7 @@ export function pageBlocks(
     };
 
     for (const anchor of anchors) {
-      paragraphsBetween(anchor.yPt);
+      paragraphsBetween(anchor.yPt, anchor.box);
       if ('table' in anchor && anchor.table) {
         const table = anchor.table;
         pushTable(
@@ -574,7 +600,6 @@ export function pageBlocks(
         blocks.push({ kind: 'picture', picture: anchor.picture, indentPt: Math.max(0, Math.round(anchor.picture.xPt - colMargin)) });
         paragraphsBottom = -Infinity;
       }
-      top = Math.max(top, anchor.bottomPt);
       lastBottom = anchor.bottomPt;
     }
     paragraphsBetween(Infinity);
@@ -780,8 +805,8 @@ export function textBoxes(
     if ([...tables, ...kept].some((table) => overlapArea(table, box) > 0)) continue;
     const held = lines.filter((line) => line.text.trim() && inside(box, line));
     if (held.length === 0) continue;
-    // A box beside other text (a photo box next to a form) stays out: the page is read top to
-    // bottom, and text level with a table is not read.
+    // A box beside other text (a photo box next to a form) stays out: Word cannot set a table
+    // beside text, so its neighbours would move below it.
     const beside = lines.some((line) => line.text.trim() && !held.includes(line) && line.yPt < box.yPt + box.hPt && line.yPt + line.hPt > box.yPt);
     if (beside) continue;
     const slack = 1;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { agreedCellNumber, cleanCellReading, mergeCellReadings, tidyCellDates } from './cellReading';
+import { agreedCellNumber, cleanCellReading, mergeCellReadings, tidyCellDates, tidySerialHeading } from './cellReading';
 
 it('drops unsure speckle words at the ends of a cell', () => {
   expect(cleanCellReading([
@@ -84,4 +84,11 @@ it("keeps each kept word whole, boxes included, for the word merge", () => {
   const w = (text: string, x: number, confidence: number) => ({ text, x, y: 0, width: 30, height: 10, confidence });
   const cleaned = cleanCellReading([w("०", 0, 20), w("भवन", 40, 90), w("8ा५50", 80, 30), w(".", 120, 10)]);
   expect(cleaned?.words.map((word) => word.x)).toEqual([40, 80]);
+});
+
+describe('tidySerialHeading', () => {
+  it('puts back the dots of क्र.सं. alone in a cell, and leaves other text', () => {
+    expect(['क्रसं,', 'क्र सं', 'क्र.सं.', 'क्रसं.'].map(tidySerialHeading)).toEqual(['क्र.सं.', 'क्र.सं.', 'क्र.सं.', 'क्र.सं.']);
+    expect(tidySerialHeading('क्रसं, 5 परीक्षा')).toBe('क्रसं, 5 परीक्षा');
+  });
 });

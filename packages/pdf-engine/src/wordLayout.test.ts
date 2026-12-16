@@ -39,6 +39,24 @@ describe('paragraphsFromLines', () => {
     expect(paragraphs.map((p) => p.text.split(' ').pop())).toEqual(['होगा।', 'लाएँ।']);
   });
 
+  it('joins a short last line that OCR sizes apart from its paragraph', () => {
+    // The scanned notice: "समय पर पहुँचें।" reads as 13.6 pt by row height but 8.5 pt by its band.
+    const ocr = (text: string, yPt: number, wPt: number, hPt: number, fontSizePt: number): OcrLine => ({
+      id: text, text, xPt: 57, yPt, wPt, hPt, baselineYPt: yPt + hPt - 1, fontSizePt, source: 'ocr',
+    });
+    const paragraphs = paragraphsFromLines(
+      [
+        ocr('अधिक जानकारी के लिए श्री राजेंद्र प्रसाद त्रिपाठी (प्रधानाचार्य) से फ़ोन पर', 429.5, 453, 11, 11.9),
+        ocr('ज़रूरी सूचनाएँ विद्यालय की वेबसाइट और WhatsApp समूह पर भी दी जाएँगी। कृपया', 448.5, 456, 11.5, 11.5),
+        ocr('समय पर पहुँचें।', 472, 65.5, 8.5, 13.6),
+      ],
+      595,
+      54,
+      540,
+    );
+    expect(paragraphs).toHaveLength(1);
+  });
+
   it('joins the paragraphs of a narrow block in the middle of a wide page, not centring them', () => {
     // A portrait notice scanned onto a landscape page and turned upright: text 252–589 pt of 842.
     const ocr = (text: string, xPt: number, yPt: number, wPt: number): OcrLine => ({
@@ -292,6 +310,40 @@ describe('pageBlocks', () => {
       [[1, 1, '14']],
     ]);
     expect(grid?.rows[0].cells[0].paragraphs[0].indentPt).toBe(5);
+  });
+
+  it('keeps text set beside a table on a scan: left of it before the table, right of it after', () => {
+    const ocr = (text: string, xPt: number, yPt: number, wPt: number): OcrLine => ({
+      ...line(text, xPt, yPt, wPt), source: 'ocr', fontSizePt: 12,
+    });
+    const blocks = pageBlocks(
+      [
+        ocr('Heading above', 50, 100, 200),
+        ocr('Above, right', 400, 150, 60),
+        ocr('अनारक्षित', 205, 204, 60),
+        ocr('Note to the right', 400, 214, 120),
+        ocr('Text below', 50, 300, 200),
+      ],
+      595,
+      [{ ...table, xPt: 150, columns: [150, 200, 350], cells: table.cells.map((c) => (c.col === 0 ? { ...c, xPt: 150, wPt: 50 } : c)) }],
+    );
+    const texts = blocks.map((b) => (b.kind === 'paragraph' ? b.paragraph.text : b.kind));
+    expect(texts).toEqual(['Heading above', 'Above, right', 'table', 'Note to the right', 'Text below']);
+  });
+
+  it('keeps text set left of a table before it, and beside a picture', () => {
+    const ocr = (text: string, xPt: number, yPt: number, wPt: number): OcrLine => ({
+      ...line(text, xPt, yPt, wPt), source: 'ocr', fontSizePt: 12,
+    });
+    const picture = { xPt: 50, yPt: 300, wPt: 80, hPt: 80, jpeg: new Uint8Array() };
+    const blocks = pageBlocks(
+      [ocr('Side label', 10, 210, 30), ocr('अनारक्षित', 205, 204, 60), ocr('₹ 500 fee', 200, 330, 100)],
+      595,
+      [table],
+      [picture],
+    );
+    const texts = blocks.map((b) => (b.kind === 'paragraph' ? b.paragraph.text : b.kind));
+    expect(texts).toEqual(['Side label', 'table', 'picture', '₹ 500 fee']);
   });
 
   it('is plain paragraphs when the page has no tables', () => {

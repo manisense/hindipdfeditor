@@ -97,6 +97,15 @@ export function tidyCellDates(text: string): string {
   );
 }
 
+/**
+ * A cell holding only the serial-number heading of a Hindi table, read with its dots lost or
+ * turned to commas (क्रसं, क्र सं) written as क्र.सं. OCR drops dots that small; the heading is
+ * common enough, and alone in its cell, to be told apart.
+ */
+export function tidySerialHeading(text: string): string {
+  return /^क्र\s*[.,।]?\s*सं\s*[.,।]?$/u.test(text.trim()) ? 'क्र.सं.' : text;
+}
+
 /** Digits only, with Devanagari digits as ASCII ones (६ → 6). */
 const digitsOf = (text: string): string =>
   text.replace(/[०-९]/gu, (digit) => String(digit.charCodeAt(0) - 0x0966)).replace(/\D/gu, '');

@@ -1,4 +1,5 @@
 import { detectAlignedTables } from './alignedTables';
+import { tidySerialHeading } from './cellReading';
 import { buildWordDocument, type WordDocumentOptions, type WordPage } from './pdfToWord';
 import {
   isEnglishOcrJunk,
@@ -9,6 +10,7 @@ import {
 import { isHorizontalTextTransform } from './pdfTextExtract';
 import { detectLegacyFonts, isConvertibleLegacyFont } from './legacyFontDetector';
 import { detectTextLines, ocrPoolSize, readAreas } from './ocr';
+import { tableCellSizes, withHeadingSizes } from './ocrLineGeometry';
 import { mayShowText, type PtBox } from './pdfImageRects';
 import { getPageCount, getPageSize, renderPage, renderPageCanvas, setPdfBytes } from './pdfToImages';
 import type { ColorBox, Ruling } from './pdfRulings';
@@ -199,6 +201,8 @@ export async function convertPdfToWord(
           ...(line.uprightBaselineYPt !== undefined ? { baselineYPt: line.uprightBaselineYPt } : {}),
         }))
       : lines;
+    // Tesseract undersizes a short heading among smaller lines (see withHeadingSizes).
+    pageLines = withHeadingSizes(pageLines);
     // A scan has no drawn lines to read: find its tables in the page image and read each cell.
     if (tables.length === 0 && pageLines.length > 0 && pageLines.every((line) => line.source === 'ocr')) {
       const scanned = await scannedTables(pageIndex, rotation);
@@ -341,6 +345,7 @@ async function withCellText(
   rotation?: OcrRotation,
 ): Promise<OcrLine[]> {
   const cells = tables.flatMap((table) => table.cells);
+  const tableOf = tables.flatMap((table, t) => table.cells.map(() => t));
   const inside = (line: OcrLine) => {
     const x = line.xPt + line.wPt / 2;
     const y = line.yPt + line.hPt / 2;
@@ -352,19 +357,33 @@ async function withCellText(
     wPt: Math.max(1, cell.wPt - 2 * CELL_INSET_PT),
     hPt: Math.max(1, cell.hPt - 2 * CELL_INSET_PT),
   }));
-  const texts = await readAreas(pageIndex, areas, rotation);
+  const readSizes: (number | undefined)[] = [];
+  const texts = await readAreas(pageIndex, areas, rotation, readSizes);
+  // Font sizes from each cell's own OCR rows, as body text gets them (see tableCellSizes).
+  const sizes = tableCellSizes(areas.map((_, i) => readSizes[i]), tableOf);
   const cellLines: OcrLine[] = [];
   areas.forEach((area, i) => {
-    const text = texts[i]?.trim();
-    if (!text) return;
-    // Font size from the cell's own OCR lines when there are any, else from a typical row.
-    const sizes = lines.filter((line) => {
+    const read = texts[i]?.trim();
+    if (!read) return;
+    const text = tidySerialHeading(read);
+    const fontSizePt = sizes[i];
+    // Without rows read, the size comes from the cell's lines in the page's OCR, else a typical row.
+    const own = lines.filter((line) => {
       const x = line.xPt + line.wPt / 2;
       const y = line.yPt + line.hPt / 2;
       return x >= area.xPt && x <= area.xPt + area.wPt && y >= area.yPt && y <= area.yPt + area.hPt;
     });
-    const hPt = sizes.length > 0 ? Math.min(...sizes.map((line) => line.hPt)) : Math.min(area.hPt, 14);
-    cellLines.push({ id: crypto.randomUUID(), text, xPt: area.xPt, yPt: area.yPt, wPt: area.wPt, hPt, source: 'ocr' });
+    const hPt = fontSizePt ?? (own.length > 0 ? Math.min(...own.map((line) => line.hPt)) : Math.min(area.hPt, 14));
+    cellLines.push({
+      id: crypto.randomUUID(),
+      text,
+      xPt: area.xPt,
+      yPt: area.yPt,
+      wPt: area.wPt,
+      hPt,
+      ...(fontSizePt !== undefined ? { fontSizePt } : {}),
+      source: 'ocr',
+    });
   });
   return [...lines.filter((line) => !inside(line)), ...cellLines];
 }
