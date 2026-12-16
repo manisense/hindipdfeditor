@@ -43,6 +43,9 @@ import { LegacyFontWarning } from "../components/LegacyFontWarning";
 import { MaskOverlay, type DrawnMaskRect } from "../components/MaskOverlay";
 import { LineCheckPanel } from "../components/LineCheckPanel";
 import { OcrHighlightLayer } from "../components/OcrHighlightLayer";
+import { FillableCellsLayer } from "../components/FillableCellsLayer";
+import { usePageTables } from "../hooks/usePageTables";
+import { cellTextPlacement, fillableCells, tappedCell, untypedCells } from "@hindipdfeditor/pdf-engine/fillableCells";
 import { linesToCheck } from "@hindipdfeditor/pdf-engine/linesToCheck";
 import { PdfPageViewer } from "../components/PdfPageViewer";
 import { ToolShell } from "../components/ToolShell";
@@ -522,6 +525,16 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
       .filter((e): e is TextEdit => e.type === "text" && e.id !== focusedEditId && isUnchangedReplacement(e))
       .flatMap((e) => [e.id, e.maskId!]),
   );
+
+  const pageTablesFound = usePageTables(page?.pageIndex);
+  /** Empty table cells, offered as fields to type into once the page's lines are known. */
+  const emptyCells =
+    page && ocrStatusByPage[currentPageIndex] === "done"
+      ? untypedCells(
+          fillableCells(pageTablesFound, page.ocrLines),
+          page.edits.filter((e): e is TextEdit => e.type === "text"),
+        )
+      : [];
 
   const focusedEdit =
     page?.edits.find(
@@ -1441,7 +1454,13 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
       (edit) => onScreenSizePt(edit.id, page.widthPt, (edit as TextEdit).scaleX),
     );
     const hitEdit = target && "edit" in target ? target.edit : null;
-    const hitLine = target && "line" in target ? target.line : null;
+    // An empty table cell opens a text box fitted to it, as a form's field would; a tap in it opens
+    // the line it also hit only when the tap is on that line.
+    const cell =
+      !hitEdit && (editMode === "edit" || editMode === "addText")
+        ? tappedCell(emptyCells, target && "line" in target ? target.line : null, xPt, yPt)
+        : undefined;
+    const hitLine = !cell && target && "line" in target ? target.line : null;
 
     // `blur` fires before `click`, so React may already report no focused edit here; the
     // pointer-down capture records that this gesture began while a line was being edited.
@@ -1463,13 +1482,25 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     }
 
     // Phones open the keyboard only for focus given during the tap (see keyboardHold.ts).
-    const opensField = hitLine || (editMode === "addText" && ocrStatusByPage[currentPageIndex] !== "running");
+    const opensField = hitLine || cell || (editMode === "addText" && ocrStatusByPage[currentPageIndex] !== "running");
     if (opensField && prefersTouch()) holdKeyboard(clientYOfPt(yPt, page.widthPt));
 
     if (hitLine) {
       setFocusedEditId(null);
       const { rect, text } = await lineReplacementFor(page, hitLine);
       await maskAndReplaceRegion(rect, { ...text, prefill: hitLine.text }, hitLine, requestId);
+      return;
+    }
+
+    if (cell) {
+      checkpoint();
+      const edit = addTextEdit(currentPageIndex, {
+        ...cellTextPlacement(cell),
+        text: "",
+        color: "#111111",
+        fontFamily: "NotoSansDevanagari",
+      });
+      setFocusedEditId(edit.id);
       return;
     }
 
@@ -2229,6 +2260,12 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
               onZoomChange={setPageZoom}
               renderOverlays={(viewWidthPx) => (
                 <>
+                  <FillableCellsLayer
+                    cells={emptyCells}
+                    viewWidthPx={viewWidthPx}
+                    pageWidthPt={page.widthPt}
+                    visible={!editingBlocked && !boxMode && !previewing && !focusedEditId}
+                  />
                   <OcrHighlightLayer
                     lines={linesOutsideWhiteouts(page.ocrLines, page.edits)}
                     viewWidthPx={viewWidthPx}
