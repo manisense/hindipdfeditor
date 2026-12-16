@@ -611,9 +611,14 @@ const SUPERSCRIPT_HEIGHT = 0.8;
 const SUPERSCRIPT_RAISE = 0.12;
 /** A superscript this close to the run before it (share of that run's height) belongs to its word. */
 const SUPERSCRIPT_GAP = 0.3;
+/** Superscripts are short (st, th, a footnote number); longer raised text is a caption of its own. */
+const SUPERSCRIPT_MAX_CHARS = 4;
+/** Whether a run is short enough, and of the right script, to be a superscript. */
+const maySuperscript = (run: EmbeddedTextRun) =>
+  [...run.text.trim()].length <= SUPERSCRIPT_MAX_CHARS && !DEVANAGARI_LETTER.test(run.text) && /[\p{L}\p{N}*]/u.test(run.text);
 
 /**
- * Latin or digit runs of a line set small and raised above its baseline (the st of 1st, a
+ * Short Latin or digit runs of a line set small and raised above its baseline (the st of 1st, a
  * footnote mark). Devanagari runs are never superscripts: their signs are drawn small and high.
  */
 function superscriptRuns(ordered: readonly EmbeddedTextRun[]): Set<EmbeddedTextRun> {
@@ -621,7 +626,7 @@ function superscriptRuns(ordered: readonly EmbeddedTextRun[]): Set<EmbeddedTextR
   const main = ordered.reduce((a, b) => (b.hPt > a.hPt || (b.hPt === a.hPt && b.wPt > a.wPt) ? b : a));
   const mainBaseline = main.baselineYPt ?? main.yPt + main.hPt;
   for (const run of ordered) {
-    if (run === main || DEVANAGARI_LETTER.test(run.text) || !/[\p{L}\p{N}*]/u.test(run.text)) continue;
+    if (run === main || !maySuperscript(run)) continue;
     const baseline = run.baselineYPt ?? run.yPt + run.hPt;
     if (run.hPt <= SUPERSCRIPT_HEIGHT * main.hPt && baseline < mainBaseline - SUPERSCRIPT_RAISE * main.hPt) raised.add(run);
   }
@@ -630,14 +635,14 @@ function superscriptRuns(ordered: readonly EmbeddedTextRun[]): Set<EmbeddedTextR
 
 /**
  * The baseline of the line each small raised run sits in (the st of 1st sits just after its
- * word, higher than the line): a Latin or digit run at most `SUPERSCRIPT_HEIGHT` of a larger run's
+ * word, higher than the line): a short Latin or digit run at most `SUPERSCRIPT_HEIGHT` of a larger run's
  * height, its middle in the upper half of that run, touching it on the left or right.
  */
 function superscriptHostBaselines(runs: readonly EmbeddedTextRun[]): Map<EmbeddedTextRun, number> {
   const hosts = new Map<EmbeddedTextRun, number>();
   for (const run of runs) {
     const baseline = run.baselineYPt;
-    if (DEVANAGARI_LETTER.test(run.text) || baseline === undefined) continue;
+    if (baseline === undefined || !maySuperscript(run)) continue;
     const middle = run.yPt + run.hPt / 2;
     const host = runs.find(
       (other) =>

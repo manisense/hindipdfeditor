@@ -239,7 +239,10 @@ export function paragraphsFromLines(
     if (joins) {
       previous.text = `${previous.text} ${line.text.trim()}`;
       const joined = previousRuns.map((run) => ({ ...run }));
-      joined[joined.length - 1].text += ' ';
+      // The space between the lines is plain text, never raised with a closing superscript.
+      const end = joined[joined.length - 1];
+      const space = end.superscript ? runs[0] : end;
+      appendRuns(joined, [{ text: ' ', bold: space.bold, italic: space.italic, ...(space.color ? { color: space.color } : {}) }]);
       appendRuns(joined, runs);
       previous.runs = joined;
       previousLines?.push(line);
@@ -568,8 +571,11 @@ export function pageBlocks(
       return;
     }
     const columns = node.columns.map(itemsOf);
-    // A Word table cell cannot hold a table here: columns around a table are read one after another.
-    if (columns.some((items) => items.some((item) => item.kind === 'table'))) {
+    // A Word table cell cannot hold a table here, and columns of running text (an article) flow
+    // best as one text: both are read one column after another. Short blocks stay side by side.
+    const hasTable = columns.some((items) => items.some((item) => item.kind === 'table'));
+    const runningText = columns.every((items) => items.filter((item) => item.kind === 'line').length >= SHORT_BLOCK_LINES);
+    if (hasTable || runningText) {
       for (const column of node.columns) visit(column, true);
       return;
     }

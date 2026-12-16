@@ -172,6 +172,20 @@ describe('paragraphsFromLines keeps the shape of forms and headings', () => {
     ]);
   });
 
+  it('puts the space after a closing superscript in plain text when the next line joins', () => {
+    const plain = { serif: true, bold: false, italic: false };
+    const paragraphs = page([
+      { ...line('the work shall be finished on the 1st', 72, 314, 480, 11), font: plain, spans: [{ text: 'the work shall be finished on the 1', font: plain }, { text: 'st', font: plain, superscript: true }] },
+      { ...line('of every month without fail.', 72, 328, 160, 11), font: plain },
+    ]);
+    expect(paragraphs).toHaveLength(1);
+    expect(paragraphs[0].runs?.map((run) => [run.text, Boolean(run.superscript)])).toEqual([
+      ['the work shall be finished on the 1', false],
+      ['st', true],
+      [' of every month without fail.', false],
+    ]);
+  });
+
   it('ignores pieces by look that no longer spell the line’s text', () => {
     const [paragraph] = page([{ ...line('Changed text', 48, 100, 100, 11), spans: [{ text: 'Old ', font: { serif: false, bold: true, italic: false } }, { text: 'text' }] }]);
     expect(paragraph.runs).toBeUndefined();
@@ -305,6 +319,16 @@ describe('pageBlocks', () => {
     // Right column paragraphs are indented from the right column's own edge.
     expect(columns?.rows[0].cells[1].paragraphs[0].indentPt).toBe(0);
     expect(columns?.columnWidthsPt[0]).toBe(270);
+  });
+
+  it('reads two columns of running text one after the other, so the text flows', () => {
+    const column = (x: number) =>
+      Array.from({ length: 12 }, (_, k) => line(`${x === 50 ? 'Left' : 'Right'} article line ${k + 1} goes on and on`, x, 100 + k * 14, 220, 12));
+    const blocks = pageBlocks([...column(50), ...column(320)], 595, []);
+    expect(blocks.every((block) => block.kind === 'paragraph')).toBe(true);
+    const texts = blocks.map((block) => (block.kind === 'paragraph' ? block.paragraph.text : ''));
+    expect(texts[0]).toMatch(/^Left article line 1 /u);
+    expect(texts[texts.length - 1]).toMatch(/Right article line 12 goes on and on$/u);
   });
 
   it('keeps an address beside the name fields, and the greeting below both', () => {

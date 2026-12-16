@@ -64,6 +64,14 @@ describe('clusterRunsIntoLines', () => {
     expect(lines.map((line) => line.text)).toEqual(['of the year, as on 1st date']);
   });
 
+  it('does not take a short caption beside a heading for a superscript', () => {
+    const lines = clusterRunsIntoLines([
+      run('Annual Report', 50, 120, { yPt: 50, hPt: 20, baselineYPt: 66 }),
+      run('Draft for review', 172, 60, { yPt: 51, hPt: 8, baselineYPt: 58 }),
+    ]);
+    expect(lines.map((line) => line.text).sort()).toEqual(['Annual Report', 'Draft for review']);
+  });
+
   it('keeps the pieces of a line that mixes looks, and none for a line of one look', () => {
     const bold = { serif: true, bold: true, italic: false };
     const plain = { serif: true, bold: false, italic: false };
