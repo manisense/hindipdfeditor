@@ -165,6 +165,7 @@ async function oneWordCase(browser) {
   );
   for (const box of boxes) {
     await page.mouse.click(box.x, box.y);
+    await waitForTextField(page);
     await page.waitForTimeout(700);
     before = await page.evaluate(() => document.activeElement.value ?? "");
     if (before.trim().split(/\s+/).length >= 4) break;
@@ -1151,6 +1152,7 @@ async function editTextImageCase(browser) {
   }
   assert.ok(headingBox, "the image heading became an editable line");
   await page.mouse.click(headingBox.x + headingBox.width / 2, headingBox.y + headingBox.height / 2);
+  await waitForTextField(page);
   await page.waitForTimeout(700);
   const value = await page.evaluate(() => document.activeElement.value ?? "");
   assert.ok(value.includes("सुरक्षा"), "the line reads the image heading: " + value);
@@ -1624,6 +1626,7 @@ async function planBDevanagariCase(browser) {
     await box.scrollIntoViewIfNeeded();
     const bb = await box.boundingBox();
     await page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
+    await waitForTextField(page);
     await page.waitForTimeout(400);
     const current = await page.evaluate(() => document.activeElement.value ?? "");
     for (const key of edits.keys()) {
@@ -1640,6 +1643,7 @@ async function planBDevanagariCase(browser) {
     await box.scrollIntoViewIfNeeded();
     const bb = await box.boundingBox();
     await page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
+    await waitForTextField(page);
     await page.waitForTimeout(450);
     await page.locator("textarea:focus, input:focus").first().fill(edits.get(key));
     await page.waitForTimeout(200);
@@ -1723,6 +1727,7 @@ async function planBDevanagariCase(browser) {
         await box.scrollIntoViewIfNeeded();
         const bb = await box.boundingBox();
         await reopenPage.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
+        await waitForTextField(reopenPage);
         await reopenPage.waitForTimeout(300);
         reopenedLines.push(await reopenPage.evaluate(() => document.activeElement.value ?? ""));
         await reopenPage.keyboard.press("Escape");
@@ -1874,6 +1879,7 @@ async function planBOwnFontCase(browser) {
         await box.scrollIntoViewIfNeeded();
         const bb = await box.boundingBox();
         await reopenPage.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
+        await waitForTextField(reopenPage);
         await reopenPage.waitForTimeout(300);
         lines.push(await reopenPage.evaluate(() => document.activeElement.value ?? ""));
         await reopenPage.keyboard.press("Escape");
@@ -1931,6 +1937,7 @@ async function planBOwnFontCase(browser) {
         }, i);
         const bb = await box.boundingBox();
         await page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
+        await waitForTextField(page);
         await page.waitForTimeout(350);
         const current = await page.evaluate(() => document.activeElement.value ?? "");
         if (current.includes(matchPrefix)) {
