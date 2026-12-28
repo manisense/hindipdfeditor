@@ -18,3 +18,7 @@ it('names the page limit', () => {
   expect(tooManyPagesMessage(400).en).toContain(String(MAX_EDIT_PAGES));
   expect(tooManyPagesMessage(400).hi).toContain('400');
 });
+
+it("explains pdf-lib's password error", () => {
+  expect(openFailureMessage(new Error("NEEDS PASSWORD")).en).toContain("password-protected");
+});
