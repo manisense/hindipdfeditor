@@ -26,14 +26,18 @@ const planB = process.env.PLAN_B === "1";
 const isLocal = /^http:\/\/(127\.0\.0\.1|localhost)[:/]/u.test(baseUrl);
 const NAVIGATION = isLocal ? { waitUntil: "networkidle" } : { waitUntil: "load", timeout: 90000 };
 
-/** Waits until a text field has focus after a click on a line (slow devices and remote sites). */
+/**
+ * Waits until a text field has focus after a click on a line (slow devices and remote sites).
+ * Polls, because the site's Content Security Policy blocks Playwright's `waitForFunction`.
+ */
 async function waitForTextField(page) {
-  await page
-    .waitForFunction(() => {
+  for (const end = Date.now() + 20000; Date.now() < end; await page.waitForTimeout(50)) {
+    const focused = await page.evaluate(() => {
       const field = document.activeElement;
       return field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement;
-    }, null, { timeout: 20000 })
-    .catch(() => {});
+    });
+    if (focused) return;
+  }
 }
 const fixtures = path.join(here, "../../mobile-app/fixtures");
 const MAX_CHANGED_PIXELS = 0.001;
@@ -49,7 +53,9 @@ async function openPdf(page, file, pageIndex) {
 }
 
 async function tapLine(page, index) {
-  const box = await page.locator(".ocr-highlight-layer__box").nth(index).boundingBox();
+  const line = page.locator(".ocr-highlight-layer__box").nth(index);
+  await line.scrollIntoViewIfNeeded();
+  const box = await line.boundingBox();
   assert.ok(box, "detected line " + index + " exists");
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await waitForTextField(page);
@@ -656,11 +662,7 @@ async function glyphRepairCase(browser) {
   const count = await page.locator(".ocr-highlight-layer__box").count();
   for (let i = 0; i < count; i++) {
     // Each tapped line is undone again, so every line stays in the list at its index.
-    const box = page.locator(".ocr-highlight-layer__box").nth(i);
-    await box.scrollIntoViewIfNeeded();
-    const bb = await box.boundingBox();
-    await page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
-    await page.waitForTimeout(400);
+    await tapLine(page, i);
     read.push(await page.evaluate(() => document.activeElement.value ?? ""));
     await page.keyboard.press("Escape");
     await page.waitForTimeout(150);
@@ -702,9 +704,7 @@ async function spellCheckCase(browser) {
   await openPdf(page, file, 0);
   const count = await page.locator(".ocr-highlight-layer__box").count();
   for (let i = 0; i < count; i++) {
-    const box = await page.locator(".ocr-highlight-layer__box").nth(i).boundingBox();
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    await page.waitForTimeout(400);
+    await tapLine(page, i);
     if ((await page.evaluate(() => document.activeElement.value ?? "")).startsWith("धर्म और")) break;
     await page.keyboard.press("Escape");
     await page.waitForTimeout(150);
