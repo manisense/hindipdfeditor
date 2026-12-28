@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FlatList, Image, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import { AboutModal } from '../components/AboutModal';
 import type { ToolId } from '../components/ToolShell';
 import { useAppTheme, useUi } from '../hooks/useAppTheme';
 import { useTx } from '../i18n';
+import { renderPage } from '../lib/pdfToImages';
 import { useRecentFilesStore, type RecentFile } from '../state/recentFilesStore';
 import { BandIconButton } from '../ui/BandIconButton';
 import { AppMark } from '../ui/AppMark';
@@ -140,6 +141,60 @@ function SectionHeader({
   );
 }
 
+/**
+ * First page of a recent file. Draws one when the file has no stored preview, or when Android has
+ * cleared it; a document icon stands in until then.
+ */
+function RecentThumb({ file }: { file: RecentFile }) {
+  const ui = useUi();
+  const surface = useAppTheme().colors.surface;
+  const [storedGone, setStoredGone] = useState(false);
+  const [drawn, setDrawn] = useState<string | undefined>(undefined);
+  const needsDrawing = storedGone || !file.thumbnailUri;
+  const uri = needsDrawing ? drawn : file.thumbnailUri;
+
+  useEffect(() => {
+    if (!needsDrawing) return;
+    let active = true;
+    renderPage(file.uri, 0, 0.5)
+      .then((image) => {
+        if (active) setDrawn(image.uri);
+      })
+      .catch(() => {
+        // The icon stays: the file may be locked or damaged.
+      });
+    return () => {
+      active = false;
+    };
+  }, [needsDrawing, file.uri]);
+
+  return (
+    <View
+      style={{
+        width: THUMB_W,
+        height: THUMB_H,
+        borderRadius: 8,
+        backgroundColor: surface,
+        borderWidth: 1,
+        borderColor: ui.ring,
+        overflow: 'hidden',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      {uri ? (
+        <Image
+          source={{ uri }}
+          onError={() => setStoredGone(true)}
+          style={{ width: '100%', height: '100%' }}
+        />
+      ) : (
+        <Icon name="description" size={28} color={ui.inkTertiary} />
+      )}
+    </View>
+  );
+}
+
 function RecentThumbnails({
   files,
   onOpenFile,
@@ -149,7 +204,6 @@ function RecentThumbnails({
 }) {
   const ui = useUi();
   const tx = useTx();
-  const surface = useAppTheme().colors.surface;
   if (files.length === 0) {
     return (
       <UiText
@@ -175,30 +229,7 @@ function RecentThumbnails({
           onPress={() => onOpenFile(item)}
           style={{ width: THUMB_W, gap: 8 }}
         >
-          {item.thumbnailUri ? (
-            <Image
-              source={{ uri: item.thumbnailUri }}
-              style={{
-                width: THUMB_W,
-                height: THUMB_H,
-                borderRadius: 8,
-                backgroundColor: surface,
-                borderWidth: 1,
-                borderColor: ui.ring,
-              }}
-            />
-          ) : (
-            <View
-              style={{
-                width: THUMB_W,
-                height: THUMB_H,
-                borderRadius: 8,
-                backgroundColor: surface,
-                borderWidth: 1,
-                borderColor: ui.ring,
-              }}
-            />
-          )}
+          <RecentThumb file={item} />
           <UiText variant="meta" numberOfLines={1}>
             {item.name}
           </UiText>

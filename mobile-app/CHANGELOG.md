@@ -18,7 +18,7 @@ Native change, so this needs a new build and can't go over the air. Checked with
 - Saved PDFs no longer disappear from Files after 30 newer files, after another file with the same name, or through "Remove from list". Ones that were already lost come back.
 - Split starts with no pages chosen, shows its grid at once, and still opens when one page can't be drawn.
 - Files: name and size order are one list without date headings, "Oldest first" starts with the oldest, an unknown page count is left out instead of shown as 1, search matches both ways of typing ज़ and ड़, and previews are not drawn again after every tool.
-- PDFs opened from Files now show under Recent files on Home.
+- PDFs opened from Files now show under Recent files on Home, and a missing preview there is drawn again.
 - Split, Compress and Translate say when a chosen file can't be opened. Share and pick errors in Files are shown too.
 - "Save a copy" keeps the file's name instead of adding "-edited".
 
