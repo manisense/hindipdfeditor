@@ -10,6 +10,7 @@ All notable changes to this project are documented here, grouped by phase (see `
 - The editor warns about old fonts whose names have spaces or hyphens ("Kruti Dev 010", "SHREE-DEV7-0714E") and about Shree Lipi fonts. Before, it let these pages be edited as if they were Unicode. A page with a font whose name cannot be read is now blocked, as unknown encodings are.
 - Undo and redo no longer remove detected text, so lines stay tappable. Adding a blank page while text is still being detected no longer puts lines, or the "type over old font" choice, on the wrong page.
 - A quick double tap on a line opens it once. Before, it made two copies on top of each other.
+- Starred files stay starred when opened again, are kept however many newer files are opened, and are not replaced by another file with the same name.
 
 ## [Unreleased] — Translation on Cloudflare Workers AI, 16 December 2026 (server only)
 

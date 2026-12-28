@@ -150,3 +150,44 @@ describe('recentFilesStore', () => {
     expect(useRecentFilesStore.getState().files).toHaveLength(0);
   });
 });
+
+test('stars survive reopening the file and many newer files', async () => {
+  mockWriteAsStringAsync.mockResolvedValue(undefined);
+  const file = (name: string, starred: boolean) => ({
+    name,
+    uri: `file:///storage/${name}`,
+    sizeBytes: 1,
+    pageCount: 1,
+    category: 'all' as const,
+    starred,
+  });
+  const { addFile } = useRecentFilesStore.getState();
+  await addFile(file('kept.pdf', true));
+  await addFile(file('kept.pdf', false)); // the editor adds the file again on open
+  for (let i = 0; i < 35; i++) await addFile(file(`n${i}.pdf`, false));
+
+  const { files } = useRecentFilesStore.getState();
+  expect(files.find((f) => f.name === 'kept.pdf')?.starred).toBe(true);
+  expect(files.filter((f) => !f.starred)).toHaveLength(30);
+});
+
+test('a different file with the same name does not replace a starred one', async () => {
+  mockWriteAsStringAsync.mockResolvedValue(undefined);
+  const bill = (folder: string, starred: boolean) => ({
+    name: 'bill.pdf',
+    uri: `file:///storage/${folder}/bill.pdf`,
+    sizeBytes: 1,
+    pageCount: 1,
+    category: 'all' as const,
+    starred,
+  });
+  const { addFile } = useRecentFilesStore.getState();
+  await addFile(bill('home', true));
+  await addFile(bill('office', false));
+
+  const bills = useRecentFilesStore.getState().files.filter((f) => f.name === 'bill.pdf');
+  expect(bills.map((f) => [f.uri, f.starred])).toEqual([
+    ['file:///storage/office/bill.pdf', false],
+    ['file:///storage/home/bill.pdf', true],
+  ]);
+});
