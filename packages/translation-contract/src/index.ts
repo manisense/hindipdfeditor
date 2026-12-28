@@ -31,6 +31,9 @@ export const AI_LIMITS = {
   maxLineCharacters: 2_000,
   maxRequestCharacters: 32_000,
   maxOcrImageBytes: 8 * 1024 * 1024,
+  maxContextCharacters: 1_000,
+  maxIdCharacters: 200,
+  maxTranslationRequestBytes: 1_000_000,
   anonymousDocumentsPerDay: 10,
   anonymousPagesPerDay: 50,
 } as const;
@@ -151,6 +154,16 @@ function optionalString(
   return value;
 }
 
+function assertLength(
+  value: string,
+  key: string,
+  maxCharacters: number,
+): string {
+  if (value.length > maxCharacters)
+    throw new Error(`${key} exceeds the ${maxCharacters} character limit`);
+  return value;
+}
+
 /** Returns true when `value` is a supported translation direction. */
 export function isTranslationDirection(
   value: unknown,
@@ -176,8 +189,16 @@ export function parseTranslationRequest(value: unknown): TranslationRequest {
   if (!isRecord(value)) throw new Error("request must be an object");
   if (value.version !== AI_API_VERSION)
     throw new Error("unsupported API version");
-  const requestId = requiredString(value, "requestId");
-  const jobId = requiredString(value, "jobId");
+  const requestId = assertLength(
+    requiredString(value, "requestId"),
+    "requestId",
+    AI_LIMITS.maxIdCharacters,
+  );
+  const jobId = assertLength(
+    requiredString(value, "jobId"),
+    "jobId",
+    AI_LIMITS.maxIdCharacters,
+  );
   if (!isTranslationDirection(value.direction)) {
     throw new Error("direction must be hi-en or en-hi");
   }
@@ -194,7 +215,11 @@ export function parseTranslationRequest(value: unknown): TranslationRequest {
   let totalCharacters = 0;
   const lines = value.lines.map((entry, index): TranslationLine => {
     if (!isRecord(entry)) throw new Error(`lines[${index}] must be an object`);
-    const id = requiredString(entry, "id");
+    const id = assertLength(
+      requiredString(entry, "id"),
+      "id",
+      AI_LIMITS.maxIdCharacters,
+    );
     if (seenIds.has(id)) throw new Error(`duplicate line id: ${id}`);
     seenIds.add(id);
     const text = requiredString(entry, "text");
@@ -205,20 +230,15 @@ export function parseTranslationRequest(value: unknown): TranslationRequest {
     if (!Number.isInteger(entry.page) || (entry.page as number) < 0) {
       throw new Error(`line ${id} page must be a non-negative integer`);
     }
-    return {
-      id,
-      page: entry.page as number,
-      text,
-      ...(optionalString(entry, "block") !== undefined
-        ? { block: optionalString(entry, "block") }
-        : {}),
-      ...(optionalString(entry, "contextBefore") !== undefined
-        ? { contextBefore: optionalString(entry, "contextBefore") }
-        : {}),
-      ...(optionalString(entry, "contextAfter") !== undefined
-        ? { contextAfter: optionalString(entry, "contextAfter") }
-        : {}),
-    };
+    const context: Partial<
+      Pick<TranslationLine, "block" | "contextBefore" | "contextAfter">
+    > = {};
+    for (const key of ["block", "contextBefore", "contextAfter"] as const) {
+      const field = optionalString(entry, key);
+      if (field !== undefined)
+        context[key] = assertLength(field, key, AI_LIMITS.maxContextCharacters);
+    }
+    return { id, page: entry.page as number, text, ...context };
   });
   if (totalCharacters > AI_LIMITS.maxRequestCharacters) {
     throw new Error(

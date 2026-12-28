@@ -91,8 +91,10 @@ function parseOcrRequest(value: unknown): OcrRequest {
     request.version !== AI_API_VERSION ||
     typeof request.requestId !== "string" ||
     request.requestId.trim() === "" ||
+    request.requestId.length > AI_LIMITS.maxIdCharacters ||
     typeof request.jobId !== "string" ||
     request.jobId.trim() === "" ||
+    request.jobId.length > AI_LIMITS.maxIdCharacters ||
     !Number.isInteger(request.page) ||
     (request.page ?? -1) < 0 ||
     request.consent !== true ||
@@ -242,6 +244,16 @@ export async function handleRequest(
           "AI translation is temporarily unavailable.",
           503,
           true,
+        );
+      }
+      if (
+        Number(request.headers.get("Content-Length") ?? 0) >
+        AI_LIMITS.maxTranslationRequestBytes
+      ) {
+        throw new ApiError(
+          "PAYLOAD_TOO_LARGE",
+          "The translation request exceeds the allowed size.",
+          413,
         );
       }
       const value = await readJson(request);
