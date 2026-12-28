@@ -9,11 +9,13 @@ import {
 const mockReadAsStringAsync = jest.fn<Promise<string>, [string, unknown?]>();
 const mockGetInfoAsync = jest.fn();
 const mockWriteAsStringAsync = jest.fn();
+const mockDeleteAsync = jest.fn().mockResolvedValue(undefined);
 
 jest.mock('expo-file-system/legacy', () => ({
   readAsStringAsync: (...args: [string, unknown?]) => mockReadAsStringAsync(...args),
   getInfoAsync: (...args: unknown[]) => mockGetInfoAsync(...args),
   writeAsStringAsync: (...args: unknown[]) => mockWriteAsStringAsync(...args),
+  deleteAsync: (...args: unknown[]) => mockDeleteAsync(...args),
   cacheDirectory: 'file:///cache/',
   EncodingType: { Base64: 'base64' },
 }));
@@ -175,6 +177,9 @@ describe('pdfOps', () => {
 
       expect(result.uri).toBe('file:///cache/compressed-test-uuid-123.pdf');
       expect(result.pageCount).toBe(1);
+      expect(mockDeleteAsync).toHaveBeenCalledWith('file:///cache/rendered-page.jpg', {
+        idempotent: true,
+      });
     });
 
     it('keeps the page size in points even when the renderer capped the bitmap', async () => {

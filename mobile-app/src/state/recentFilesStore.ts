@@ -24,6 +24,9 @@ export type RecentFile = {
   category: 'all' | 'downloads' | 'starred';
 };
 
+/** Most unstarred files kept in the list; starred ones are kept until unstarred. */
+const MAX_RECENT_FILES = 30;
+
 const STORAGE_PATH = `${FileSystem.documentDirectory ?? ''}recent_files_index.json`;
 
 type RecentFilesState = {
@@ -76,15 +79,22 @@ export const useRecentFilesStore = create<RecentFilesState>((set, get) => ({
       day: 'numeric',
       year: 'numeric',
     });
+    const current = get().files;
     const file: RecentFile = {
       ...newFile,
+      // Opening a file adds it again without a star; only toggleStar may remove one.
+      starred: newFile.starred || current.some((f) => f.uri === newFile.uri && f.starred),
       id: `file-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       date: today,
       openedAt: Date.now(),
     };
-    const current = get().files;
-    const filtered = current.filter((f) => f.uri !== newFile.uri && f.name !== newFile.name);
-    const updated = [file, ...filtered].slice(0, 30);
+    // A picked file gets a new cache URI each time, so an older entry with its name is replaced,
+    // unless it is starred: that one may be a different file.
+    const others = current.filter(
+      (f) => f.uri !== newFile.uri && (f.starred || f.name !== newFile.name),
+    );
+    let unstarred = 0;
+    const updated = [file, ...others].filter((f) => f.starred || ++unstarred <= MAX_RECENT_FILES);
     set({ files: updated });
     await persistFiles(updated);
   },
