@@ -6,7 +6,7 @@ const PDF_MIME_TYPE = 'application/pdf';
 function safeBaseName(filename: string): string {
   const withoutExtension = filename.replace(/\.pdf$/i, '');
   const sanitized = withoutExtension.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').trim();
-  return sanitized || 'Hindi-PDF-edited';
+  return sanitized || 'Hindi-PDF';
 }
 
 /**
@@ -23,7 +23,7 @@ export async function savePdfToPickedDirectory(
 
   const destinationUri = await FileSystem.StorageAccessFramework.createFileAsync(
     permission.directoryUri,
-    `${safeBaseName(suggestedFilename)}-edited.pdf`,
+    `${safeBaseName(suggestedFilename)}.pdf`,
     PDF_MIME_TYPE,
   );
   try {

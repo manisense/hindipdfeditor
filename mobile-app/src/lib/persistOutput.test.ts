@@ -18,7 +18,13 @@ jest.mock('./verifyPdf', () => ({
 
 // Imported after the mocks so the module binds to the test functions above.
 // eslint-disable-next-line import/first
-import { discardTemporaryOutput, numberedFileName, persistOutput } from './persistOutput';
+import {
+  deleteSavedOutput,
+  discardTemporaryOutput,
+  isSavedOutput,
+  numberedFileName,
+  persistOutput,
+} from './persistOutput';
 
 const TEMP = 'file:///data/cache/merged-1.pdf';
 
@@ -77,4 +83,15 @@ it('never deletes a file outside the app cache', async () => {
   await discardTemporaryOutput('file:///data/files/Edited/source.pdf');
   await discardTemporaryOutput('content://com.android.providers/document/1');
   expect(mockDeleteAsync).not.toHaveBeenCalled();
+});
+
+it('deletes only files in the output folders', async () => {
+  expect(isSavedOutput('file:///data/files/Edited/a.pdf')).toBe(true);
+  expect(isSavedOutput('file:///data/files/recent_files_index.json')).toBe(false);
+
+  await deleteSavedOutput('file:///data/files/Edited/a.pdf');
+  expect(mockDeleteAsync).toHaveBeenCalledTimes(1);
+  await expect(deleteSavedOutput('file:///storage/emulated/0/Download/a.pdf')).rejects.toThrow();
+  await expect(deleteSavedOutput(TEMP)).rejects.toThrow();
+  expect(mockDeleteAsync).toHaveBeenCalledTimes(1);
 });

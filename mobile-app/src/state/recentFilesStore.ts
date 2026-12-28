@@ -2,6 +2,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { create } from 'zustand';
 
 import { normalizeEpochMs } from '../lib/fileTimes';
+import { isSavedOutput, listSavedOutputs } from '../lib/persistOutput';
 
 export type RecentFile = {
   id: string;
@@ -18,13 +19,17 @@ export type RecentFile = {
   openedAt?: number;
   folder?: string;
   path?: string;
+  /** Pages in the file; 0 when not known yet. */
   pageCount: number;
   starred?: boolean;
   isRecent?: boolean;
   category: 'all' | 'downloads' | 'starred';
 };
 
-/** Most unstarred files kept in the list; starred ones are kept until unstarred. */
+/**
+ * Most opened files kept in the list. Starred files and the app's own saved outputs don't count:
+ * an output exists nowhere else, so dropping it from the list would lose it.
+ */
 const MAX_RECENT_FILES = 30;
 
 const STORAGE_PATH = `${FileSystem.documentDirectory ?? ''}recent_files_index.json`;
@@ -47,30 +52,61 @@ async function persistFiles(files: RecentFile[]): Promise<void> {
   }
 }
 
+/** True for a picked file's cache copy that Android has since deleted; it can't be opened again. */
+async function isMissingCacheCopy(file: RecentFile): Promise<boolean> {
+  const cache = FileSystem.cacheDirectory;
+  if (!cache || !file.uri.startsWith(cache)) return false;
+  const info = await FileSystem.getInfoAsync(file.uri).catch(() => null);
+  return info?.exists === false;
+}
+
+/**
+ * The stored list made to match the phone: entries whose cache copy is gone are dropped, and
+ * saved outputs missing from the list are added back, newest first.
+ */
+async function reconcile(stored: RecentFile[]): Promise<RecentFile[]> {
+  const missing = await Promise.all(stored.map(isMissingCacheCopy));
+  const kept = stored.filter((_, i) => !missing[i]);
+  const listed = new Set(kept.map((f) => f.uri));
+  const found = (await listSavedOutputs()).filter((output) => !listed.has(output.uri));
+  const restored = found
+    .sort((a, b) => (b.modifiedMs ?? 0) - (a.modifiedMs ?? 0))
+    .map((output): RecentFile => ({
+      id: `saved-${output.uri}`,
+      name: output.name,
+      uri: output.uri,
+      sizeBytes: output.sizeBytes,
+      date: '',
+      openedAt: output.modifiedMs,
+      pageCount: 0,
+      category: 'downloads',
+    }));
+  return [...kept, ...restored];
+}
+
 export const useRecentFilesStore = create<RecentFilesState>((set, get) => ({
   files: [],
   loaded: false,
 
   initStore: async () => {
+    let stored: RecentFile[] = [];
     try {
       if (!FileSystem.documentDirectory) return;
       const info = await FileSystem.getInfoAsync(STORAGE_PATH);
       if (info.exists) {
-        const raw = await FileSystem.readAsStringAsync(STORAGE_PATH);
-        const parsed = JSON.parse(raw) as RecentFile[];
+        const parsed: unknown = JSON.parse(await FileSystem.readAsStringAsync(STORAGE_PATH));
         if (Array.isArray(parsed)) {
-          const files = parsed.map((f) => ({
+          stored = (parsed as RecentFile[]).map((f) => ({
             ...f,
             dateModified: normalizeEpochMs(f.dateModified),
           }));
-          set({ files, loaded: true });
-          return;
         }
       }
     } catch {
-      // ignore parse error, start empty
+      // Unreadable list: start empty; the saved outputs are found again below.
     }
-    set({ files: [], loaded: true });
+    const files = await reconcile(stored);
+    set({ files, loaded: true });
   },
 
   addFile: async (newFile) => {
@@ -89,12 +125,19 @@ export const useRecentFilesStore = create<RecentFilesState>((set, get) => ({
       openedAt: Date.now(),
     };
     // A picked file gets a new cache URI each time, so an older entry with its name is replaced,
-    // unless it is starred: that one may be a different file.
+    // unless either is a saved output or the older one is starred: those may be different files.
     const others = current.filter(
-      (f) => f.uri !== newFile.uri && (f.starred || f.name !== newFile.name),
+      (f) =>
+        f.uri !== newFile.uri &&
+        (f.starred ||
+          f.name !== newFile.name ||
+          isSavedOutput(f.uri) ||
+          isSavedOutput(newFile.uri)),
     );
-    let unstarred = 0;
-    const updated = [file, ...others].filter((f) => f.starred || ++unstarred <= MAX_RECENT_FILES);
+    let opened = 0;
+    const updated = [file, ...others].filter(
+      (f) => f.starred || isSavedOutput(f.uri) || ++opened <= MAX_RECENT_FILES,
+    );
     set({ files: updated });
     await persistFiles(updated);
   },

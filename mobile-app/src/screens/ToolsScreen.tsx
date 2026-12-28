@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import { AboutModal } from '../components/AboutModal';
 import type { ToolId } from '../components/ToolShell';
@@ -109,11 +109,15 @@ const GROUPS: { en: string; hi: string; tiles: ToolTile[] }[] = [
   },
 ];
 
+/** Space between tiles, in dp. */
+const TILE_GAP = 12;
+
 /** Tools tab: brand band and four groups of two-column tiles, each with a short description. */
 export function ToolsScreen({ onOpenTool }: Props) {
   const tx = useTx();
   const ui = useUi();
   const surface = useAppTheme().colors.surface;
+  const tileWidth = (useWindowDimensions().width - 16 * 2 - TILE_GAP) / 2;
   const [aboutVisible, setAboutVisible] = useState(false);
   const bandListRef = useRef<ScrollView>(null);
   const band = useBandCollapse(
@@ -159,7 +163,12 @@ export function ToolsScreen({ onOpenTool }: Props) {
                 {tx(group.en, group.hi)}
               </UiText>
               <View
-                style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: 16 }}
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  gap: TILE_GAP,
+                  paddingHorizontal: 16,
+                }}
               >
                 {group.tiles.map((tile) => {
                   const name = tx(tile.en, tile.hi);
@@ -172,8 +181,7 @@ export function ToolsScreen({ onOpenTool }: Props) {
                       onPress={() => onOpenTool(tile.id)}
                       android_ripple={{ color: ui.fill }}
                       style={{
-                        flexBasis: '47%',
-                        maxWidth: '47%',
+                        width: tileWidth,
                         minHeight: 48,
                         padding: 14,
                         gap: 6,
