@@ -10,6 +10,7 @@ import {
 
 import { AppButton } from "../components/AppButton";
 import { AppStatus } from "../components/AppStatus";
+import { ChoiceChips } from "../components/ChoiceChips";
 import { DropZone } from "../components/DropZone";
 import { SelectedFileSummary } from "../components/SelectedFileSummary";
 import { ToolShell } from "../components/ToolShell";
@@ -413,12 +414,6 @@ export function TranslatePdfTool() {
       const detected = await detectDirectionFromPdf(bytes);
       trackToolEvent("pdf_open_success", "translate");
       setDirection(detected);
-      if (!detected) {
-        setError({
-          en: "Could not detect clear Hindi or English text in this PDF. Try a digital (text-layer) file, or use Edit PDF → Enhance with AI first.",
-          hi: "इस पीडीएफ में साफ हिंदी या अंग्रेज़ी टेक्स्ट नहीं मिला। टेक्स्ट वाली डिजिटल फाइल आज़माएं, या पहले एडिट टूल में AI से सुधारें।",
-        });
-      }
     } catch (err) {
       setDirection(null);
       setError(failureText(err));
@@ -540,20 +535,29 @@ export function TranslatePdfTool() {
             />
             <div className="utility-tool__setting-card utility-tool__setting-card--translate">
               <fieldset disabled={busy || detectingLanguage}>
-                <legend>{tx("Translation direction", "अनुवाद की दिशा")}</legend>
                 {detectingLanguage ? (
                   <AppStatus busy>{tx("Detecting the source language…", "मूल भाषा पहचानी जा रही है…")}</AppStatus>
-                ) : direction ? (
-                  <div className="utility-tool__direction">
-                    <span>{direction === "hi-en" ? tx("Hindi", "हिंदी") : tx("English", "अंग्रेज़ी")}</span>
-                    <strong>→</strong>
-                    <span>{direction === "hi-en" ? tx("English", "अंग्रेज़ी") : tx("Hindi", "हिंदी")}</span>
-                    <small>{tx("Auto-detected", "अपने आप पहचानी गई")}</small>
-                  </div>
                 ) : (
-                  <AppStatus tone="warning">
-                    {tx("No clear Hindi or English source text detected.", "साफ हिंदी या अंग्रेज़ी टेक्स्ट नहीं मिला।")}
-                  </AppStatus>
+                  <>
+                    <ChoiceChips
+                      id="translate-direction"
+                      label={tx("Translation direction", "अनुवाद की दिशा")}
+                      value={direction}
+                      options={[
+                        ["hi-en", tx("Hindi to English", "हिंदी से अंग्रेज़ी")],
+                        ["en-hi", tx("English to Hindi", "अंग्रेज़ी से हिंदी")],
+                      ]}
+                      onChange={setDirection}
+                    />
+                    {!direction && (
+                      <p className="utility-tool__note">
+                        {tx(
+                          "The language could not be detected, which is normal for a scan. Choose the direction to continue.",
+                          "भाषा अपने आप नहीं पहचानी गई। स्कैन में ऐसा होता है। आगे बढ़ने के लिए दिशा चुनें।",
+                        )}
+                      </p>
+                    )}
+                  </>
                 )}
               </fieldset>
               <p className="utility-tool__note">

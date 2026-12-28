@@ -161,6 +161,24 @@ const { chromium } = require("playwright");
   if (JSON.stringify(events).includes("devanagari-fixture"))
     throw new Error("Filename in analytics");
   console.log("WORKFLOW_EVENTS", events);
+  const pageTop = await page.evaluate(
+    () => document.querySelector(".pdf-page-viewer").getBoundingClientRect().top + window.scrollY,
+  );
+  if (pageTop > 560) throw new Error("PDF starts too far down on a phone: " + Math.round(pageTop));
+  const toolbarButtons = page.locator(".app__toolbar-row button:enabled");
+  await toolbarButtons.first().focus();
+  for (let index = 1; index < (await toolbarButtons.count()); index += 1) {
+    await page.keyboard.press("Tab");
+    const cutOff = await page.evaluate(() => {
+      const { left, right } = document.activeElement.getBoundingClientRect();
+      return left < 0 || right > window.innerWidth ? document.activeElement.textContent.trim() : "";
+    });
+    if (cutOff) throw new Error("Tab leaves a toolbar button cut off: " + cutOff);
+  }
+  await page.evaluate(() => {
+    document.activeElement.blur();
+    for (const row of document.querySelectorAll(".app__toolbar-row")) row.scrollLeft = 0;
+  });
   await page.screenshot({
     path: path.join(outputDir, "hindi-editor-loaded.png"),
     fullPage: true,
@@ -217,7 +235,7 @@ const { chromium } = require("playwright");
     );
   await page.getByRole("checkbox").waitFor();
   await page
-    .getByText("Auto-detected", { exact: true })
+    .getByRole("radio", { name: "English to Hindi", exact: true, checked: true })
     .waitFor({ timeout: 60000 });
   if (await page.getByRole("checkbox").isChecked())
     throw new Error("AI consent preselected");
@@ -232,6 +250,21 @@ const { chromium } = require("playwright");
     path: path.join(outputDir, "hindi-translation-consent.png"),
     fullPage: true,
   });
+  const fixture = (name) => path.join(__dirname, "../../mobile-app/fixtures", name);
+  const direction = (name) => page.getByRole("radio", { name, exact: true });
+  for (const [file, detected] of [
+    ["translation-bilingual-fixture.pdf", "English to Hindi"],
+    ["scanned-calendar-fixture.pdf", null],
+  ]) {
+    await page.goto(baseUrl + "/tools/translate-hindi-pdf/", { waitUntil: "networkidle" });
+    await page.locator("input[type=file]").setInputFiles(fixture(file));
+    await direction("Hindi to English").waitFor();
+    if (detected && (await direction(detected).getAttribute("aria-checked")) !== "true")
+      throw new Error("Direction not detected for " + file);
+    await direction("Hindi to English").click();
+    if ((await direction("Hindi to English").getAttribute("aria-checked")) !== "true")
+      throw new Error("Direction cannot be chosen for " + file);
+  }
   for (const slug of [
     "hindi-pdf-kaise-edit-kare",
     "how-to-edit-hindi-pdf",
