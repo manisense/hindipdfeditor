@@ -13,6 +13,7 @@
     "TURNSTILE_EXPECTED_ACTION": "ai-session",
     "AI_TRANSLATION_ENABLED": "true",
     "AI_OCR_ENABLED": "true",
+    "AI_DAILY_UNITS_GLOBAL": "60000000",
   },
   "secrets": {
     "required": [

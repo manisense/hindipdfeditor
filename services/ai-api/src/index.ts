@@ -17,6 +17,7 @@ import { deleteExpiredQuotaRows, D1QuotaStore, type QuotaStore } from "./quota";
 import { createSession, verifySession } from "./session";
 import { translateWithProviders } from "./translationProviders";
 import { verifyTurnstile } from "./turnstile";
+import { OCR_UNITS, translationUnits, usageLimits } from "./usage";
 
 export type AppDependencies = {
   fetchImpl?: typeof fetch;
@@ -277,6 +278,11 @@ export async function handleRequest(
         translationRequest.jobId,
         translationRequest.lines.map((line) => line.page),
       );
+      await quotaStore.charge(
+        await usageLimits(request, env, session.actorId, usageDay(now)),
+        usageDay(now),
+        translationUnits(translationRequest.lines),
+      );
       const body = await translateWithProviders(
         translationRequest,
         env,
@@ -332,6 +338,11 @@ export async function handleRequest(
         usageDay(now),
         ocrRequest.jobId,
         [ocrRequest.page],
+      );
+      await quotaStore.charge(
+        await usageLimits(request, env, session.actorId, usageDay(now)),
+        usageDay(now),
+        OCR_UNITS,
       );
       const body = await ocrWithGemini(ocrRequest, env, fetchImpl);
       const response = jsonResponse(request, env, body);

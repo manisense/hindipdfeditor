@@ -17,6 +17,8 @@ Shared Cloudflare Worker for Android and web translation plus explicitly consent
 - Anonymous burst limits use a Worker Rate Limiting binding; daily documents/pages use D1.
 - D1 triggers enforce hard daily ceilings under concurrent requests; a daily cron removes quota
   rows older than eight days.
+- Characters sent to models are capped per day for each user, each network and in total
+  (`src/usage.ts`, web ADR 0036). The network is stored only as a keyed hash that changes daily.
 
 Do not put real secrets in `.dev.vars.example`, Wrangler `vars`, source control, Expo config, or web
 environment variables.
@@ -54,6 +56,8 @@ environment variables.
 
 Each device gets 10 AI documents and 50 pages a day (`AI_LIMITS` in `packages/translation-contract`), enforced by D1 triggers. `GET /v1/capabilities` reports the live values.
 
+All users together share `AI_DAILY_UNITS_GLOBAL` characters a day (`wrangler.jsonc`, 60 million). One OCR page counts as 10,000. When it runs out, AI calls answer 503 until midnight UTC; raise the variable and deploy to lift it. To see today's use, run `SELECT scope, units FROM quota_usage WHERE usage_day = date('now') ORDER BY units DESC LIMIT 20` in the D1 console.
+
 ## Deploy and migrations
 
 Always use the project-token wrapper; the global Wrangler login belongs to another account.
@@ -65,6 +69,8 @@ node ../../web-app/scripts/wrangler-project.mjs deploy -c "$PWD/wrangler.jsonc"
 ```
 
 The project token has no D1 permission. Apply a migration in the dashboard (**D1 → hindipdfeditor-ai → Console**, one statement at a time), or add **Account · D1 · Edit** to the token and run `d1 migrations apply hindipdfeditor-ai --remote -c "$PWD/wrangler.jsonc"` through the wrapper. Migration `0003` was applied through the console on 20 November 2026, so Wrangler's table does not record it; re-applying is safe.
+
+Migration `0004` must be applied **before** deploying the code that uses it. Without its `quota_usage` table every AI call fails.
 
 ### Put / rotate the Gemini key
 

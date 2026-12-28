@@ -11,6 +11,7 @@ export interface Env {
   TURNSTILE_HOSTNAMES: string;
   AI_TRANSLATION_ENABLED: string;
   AI_OCR_ENABLED: string;
+  AI_DAILY_UNITS_GLOBAL?: string;
   AI_DB: D1Database;
   AI_RATE_LIMITER: RateLimit;
   AI_ANALYTICS?: AnalyticsEngineDataset;
