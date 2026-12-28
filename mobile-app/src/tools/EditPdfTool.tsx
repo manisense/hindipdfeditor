@@ -35,6 +35,7 @@ import { legacyEditingPolicy, UNKNOWN_ENCODING_FONT_NAME } from '../lib/legacyEd
 import { detectTextLines } from '../lib/ocr';
 import { findOcrTargetAt, findTextEditAt } from '../lib/ocrHitTest';
 import { getPageCount, renderPage, sampleAverageColor, sampleTextColor } from '../lib/pdfToImages';
+import { createSingleFlight } from '../lib/singleFlight';
 import {
   fontSizeForOcrLine,
   ocrMaskRect,
@@ -414,7 +415,11 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
     }
   };
 
-  const handleTap = async (xPt: number, yPt: number) => {
+  /** True when the page this handler started on closed or moved while it waited. */
+  const pageChanged = () =>
+    useEditStore.getState().document?.pages[currentPageIndex]?.backgroundImageUri !== pageKey;
+
+  const placeAtTap = async (xPt: number, yPt: number) => {
     if (!page) return;
     if (editingBlocked) {
       reopenLegacySheet();
@@ -436,7 +441,6 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
 
       const ocrLine = findOcrTargetAt(page.ocrLines, xPt, yPt);
       if (ocrLine) {
-        checkpoint();
         const geom = textBoxGeometry(page.widthPt, ocrLine.xPt, ocrLine.wPt);
         const mask = ocrMaskRect(page.widthPt, page.heightPt, ocrLine);
 
@@ -471,6 +475,8 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
           textHPx,
         ).catch(() => '#15172c');
 
+        if (pageChanged()) return;
+        checkpoint();
         const maskEdit = addMaskEdit(currentPageIndex, { ...mask, color: sampledColor });
 
         const textEdit = addTextEdit(currentPageIndex, {
@@ -504,13 +510,12 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
     openLine(textEdit.id, textEdit);
   };
 
-  const handleMaskDrawn = async (drawn: DrawnMaskRect) => {
+  const placeDrawnMask = async (drawn: DrawnMaskRect) => {
     if (!page) return;
     if (editingBlocked) {
       reopenLegacySheet();
       return;
     }
-    checkpoint();
 
     const { x: xPx, y: yPx } = ptToImagePx(drawn.xPt, drawn.yPt, page.imagePxWidth, page.widthPt);
     const { wPx, hPx } = ptSizeToImagePx(drawn.wPt, drawn.hPt, page.imagePxWidth, page.widthPt);
@@ -523,6 +528,8 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
       MASK_SAMPLE_MARGIN_PX,
     ).catch(() => '#ffffff');
 
+    if (pageChanged()) return;
+    checkpoint();
     const maskEdit = addMaskEdit(currentPageIndex, {
       xPt: drawn.xPt,
       yPt: drawn.yPt,
@@ -625,13 +632,14 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
     }
   };
 
-  const handleInsertBlank = async () => {
+  const insertBlankPage = async () => {
     if (!document) return;
-    setFirstEditMade(true);
-    checkpoint();
     const widthPt = page?.widthPt ?? 595;
     const heightPt = page?.heightPt ?? 842;
     const blank = await createBlankPage(widthPt, heightPt, RASTER_SCALE);
+    if (pageChanged()) return;
+    setFirstEditMade(true);
+    checkpoint();
     insertPage(currentPageIndex + 1, {
       widthPt: blank.widthPt,
       heightPt: blank.heightPt,
@@ -644,6 +652,11 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
     });
     setCurrentPageIndex(currentPageIndex + 1);
   };
+
+  const [runPlacement] = useState(createSingleFlight);
+  const handleTap = (xPt: number, yPt: number) => void runPlacement(() => placeAtTap(xPt, yPt));
+  const handleMaskDrawn = (drawn: DrawnMaskRect) => void runPlacement(() => placeDrawnMask(drawn));
+  const handleInsertBlank = () => void runPlacement(insertBlankPage);
 
   /** Removes a line's text box and the cover it was paired with. */
   const removeLine = (edit: TextEdit) => {
@@ -1007,7 +1020,7 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
           title={tx('Add a blank page after this one', 'इसके बाद खाली पृष्ठ जोड़ें')}
           onPress={() => {
             setMenuVisible(false);
-            void handleInsertBlank();
+            handleInsertBlank();
           }}
         />
       </BottomSheet>
