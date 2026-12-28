@@ -1,5 +1,7 @@
 import { PDFArray, PDFDict, PDFDocument, PDFName, type PDFPage } from '@cantoo/pdf-lib';
 
+import { UNKNOWN_ENCODING_FONT_NAME } from './legacyEditingPolicy';
+
 /**
  * Detects pages set in a pre-Unicode legacy Devanagari font (spec Section 9): KrutiDev,
  * Shivaji, Chanakya, DevLys, Walkman-Chanakya, Agra, and Amar. These fonts map Latin
@@ -12,7 +14,7 @@ import { PDFArray, PDFDict, PDFDocument, PDFName, type PDFPage } from '@cantoo/p
  * (see ADR 0003, ADR 0001).
  */
 
-/** Case-insensitive prefix patterns matched against each font's true PostScript name. */
+/** Prefixes compared without case, spaces, hyphens or underscores. */
 const LEGACY_FONT_NAME_PREFIXES = [
   'KrutiDev',
   'Shivaji',
@@ -21,19 +23,23 @@ const LEGACY_FONT_NAME_PREFIXES = [
   'Walkman-Chanakya',
   'Agra',
   'Amar',
+  'ShreeDev',
+  'ShreeLipi',
 ];
 
 /** PDF font subsetting prepends a 6-uppercase-letter tag + `+`, e.g. `ABCDEF+KrutiDev010`. */
 const SUBSET_TAG_PATTERN = /^[A-Z]{6}\+/;
 
-/**
- * True if `fontName` (as found in the PDF, subset tag and all) matches one of the known
- * legacy Devanagari font name patterns.
- */
+/** A font name compared without case, spaces, hyphens or underscores ("Kruti Dev 010"). */
+const compactName = (name: string) =>
+  name
+    .replace(SUBSET_TAG_PATTERN, '')
+    .replace(/[\s_-]+/g, '')
+    .toLowerCase();
+
 export function isLegacyDevanagariFontName(fontName: string): boolean {
-  const withoutSubsetTag = fontName.replace(SUBSET_TAG_PATTERN, '');
-  const normalized = withoutSubsetTag.toLowerCase();
-  return LEGACY_FONT_NAME_PREFIXES.some((prefix) => normalized.startsWith(prefix.toLowerCase()));
+  const name = compactName(fontName);
+  return LEGACY_FONT_NAME_PREFIXES.some((prefix) => name.startsWith(compactName(prefix)));
 }
 
 /** Reads a font dict's true PostScript name, checking every place a viewer would look. */
@@ -62,22 +68,28 @@ function readFontName(fontDict: PDFDict, doc: PDFDocument): string | undefined {
 }
 
 /** Every distinct font name referenced by `page`'s resource dictionary. */
-export function getPageFontNames(page: PDFPage, doc: PDFDocument): string[] {
+export function getPageFontNames(
+  page: PDFPage,
+  doc: PDFDocument,
+): { names: string[]; unnamed: boolean } {
   const resources = page.node.Resources();
   const fontDict = resources?.lookupMaybe(PDFName.of('Font'), PDFDict);
   if (!fontDict) {
-    return [];
+    return { names: [], unnamed: false };
   }
 
+  let unnamed = false;
   const names = new Set<string>();
   for (const [, fontRef] of fontDict.entries()) {
     const resolvedFontDict = doc.context.lookup(fontRef, PDFDict);
     const name = readFontName(resolvedFontDict, doc);
     if (name) {
       names.add(name);
+    } else {
+      unnamed = true;
     }
   }
-  return [...names];
+  return { names: [...names], unnamed };
 }
 
 export type LegacyFontWarning = { page: number; fontName: string };
@@ -102,7 +114,9 @@ export async function detectLegacyFonts(
   const warnings: LegacyFontWarning[] = [];
 
   doc.getPages().forEach((page, pageIndex) => {
-    for (const fontName of getPageFontNames(page, doc)) {
+    const { names, unnamed } = getPageFontNames(page, doc);
+    if (unnamed) warnings.push({ page: pageIndex, fontName: UNKNOWN_ENCODING_FONT_NAME });
+    for (const fontName of names) {
       if (isLegacyDevanagariFontName(fontName)) {
         warnings.push({ page: pageIndex, fontName });
       }

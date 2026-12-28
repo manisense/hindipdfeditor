@@ -1,3 +1,4 @@
+import { UNKNOWN_ENCODING_FONT_NAME } from './legacyEditingPolicy';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { PDFDict, PDFDocument, PDFName, StandardFonts } from '@cantoo/pdf-lib';
@@ -7,6 +8,12 @@ const FIXTURE_PATH = path.join(__dirname, '..', '..', 'fixtures', 'devanagari-fi
 
 describe('isLegacyDevanagariFontName', () => {
   const legacyExamples = [
+    'Kruti Dev 010',
+    'ABCDEF+Kruti-Dev-010',
+    'Kruti_Dev_010',
+    'Walkman Chanakya 905',
+    'SHREE-DEV7-0714E',
+    'Shree Lipi',
     'KrutiDev010',
     'ABCDEF+KrutiDev060 Bold',
     'Shivaji01',
@@ -97,4 +104,17 @@ describe('detectLegacyFonts', () => {
     const warnings = await detectLegacyFonts(bytes.toString('base64'));
     expect(warnings).toEqual([]);
   });
+});
+
+it('blocks only the page whose font has no readable name', async () => {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  doc.addPage().drawText('one', { x: 50, y: 50, font });
+  doc.addPage();
+  const reloaded = await PDFDocument.load(await doc.save());
+  const fonts = reloaded.getPages()[0].node.Resources()!.lookupMaybe(PDFName.of('Font'), PDFDict)!;
+  reloaded.context.lookup(fonts.entries()[0][1], PDFDict).delete(PDFName.of('BaseFont'));
+
+  const warnings = await detectLegacyFonts(await reloaded.save());
+  expect(warnings).toEqual([{ page: 0, fontName: UNKNOWN_ENCODING_FONT_NAME }]);
 });
