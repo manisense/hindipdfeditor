@@ -4,6 +4,11 @@
 
 ### Fixed
 - Merge PDF and Split PDF keep the pages of PDFs that are locked against changes. Before, those pages came out blank and the tool still said the file was ready. A PDF that needs a password to open now gives the password message.
+- When Cloudflare Workers AI is slow, the Gemini backup now answers within the 35 seconds the apps wait. Before, a slow translation could fail just before it finished.
+- An AI request refused at the daily limit no longer uses up part of that limit.
+
+### Changed
+- The AI service has daily caps on the text sent to AI models: per user, per network and for everyone together (ADR 0036). Normal use stays below them. It also refuses oversized requests.
 
 ## Translation runs on Cloudflare Workers AI, 16 December 2026
 

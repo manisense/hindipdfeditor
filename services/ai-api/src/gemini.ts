@@ -108,7 +108,15 @@ function translationModels(env: Env): string[] {
 }
 
 /**
- * Translates with Gemini's fast models, minimal thinking, 15 s per try. A busy
+ * Time allowed per Gemini try, in ms, for `lineCount` lines. A chunk of up to 5 lines may follow a
+ * 12 s Workers AI timeout and be tried on two models, which must fit the apps' 35 s timeout.
+ */
+export function geminiTimeoutMs(lineCount: number): number {
+  return lineCount <= 5 ? 9_000 : 15_000;
+}
+
+/**
+ * Translates with Gemini's fast models and minimal thinking. A busy
  * (429/503), timed-out or malformed answer hands over to the next model.
  */
 export async function translateWithGemini(
@@ -140,7 +148,11 @@ export async function translateWithGemini(
                 },
               },
               fetchImpl,
-              { model, attempts, timeoutMs: 15_000 },
+              {
+                model,
+                attempts,
+                timeoutMs: geminiTimeoutMs(request.lines.length),
+              },
             ),
           ),
       });
