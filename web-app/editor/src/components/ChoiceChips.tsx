@@ -9,7 +9,7 @@ export function ChoiceChips<T extends string>({
 }: {
   id: string;
   label: string;
-  value: T;
+  value: T | null;
   options: readonly (readonly [T, string])[];
   disabled?: boolean;
   onChange: (value: T) => void;

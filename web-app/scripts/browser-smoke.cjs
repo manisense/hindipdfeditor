@@ -221,7 +221,7 @@ const { chromium } = require("playwright");
     );
   await page.getByRole("checkbox").waitFor();
   await page
-    .getByText("Auto-detected", { exact: true })
+    .getByRole("radio", { name: "English to Hindi", exact: true, checked: true })
     .waitFor({ timeout: 60000 });
   if (await page.getByRole("checkbox").isChecked())
     throw new Error("AI consent preselected");
@@ -236,6 +236,21 @@ const { chromium } = require("playwright");
     path: path.join(outputDir, "hindi-translation-consent.png"),
     fullPage: true,
   });
+  const fixture = (name) => path.join(__dirname, "../../mobile-app/fixtures", name);
+  const direction = (name) => page.getByRole("radio", { name, exact: true });
+  for (const [file, detected] of [
+    ["translation-bilingual-fixture.pdf", "English to Hindi"],
+    ["scanned-calendar-fixture.pdf", null],
+  ]) {
+    await page.goto(baseUrl + "/tools/translate-hindi-pdf/", { waitUntil: "networkidle" });
+    await page.locator("input[type=file]").setInputFiles(fixture(file));
+    await direction("Hindi to English").waitFor();
+    if (detected && (await direction(detected).getAttribute("aria-checked")) !== "true")
+      throw new Error("Direction not detected for " + file);
+    await direction("Hindi to English").click();
+    if ((await direction("Hindi to English").getAttribute("aria-checked")) !== "true")
+      throw new Error("Direction cannot be chosen for " + file);
+  }
   for (const slug of [
     "hindi-pdf-kaise-edit-kare",
     "how-to-edit-hindi-pdf",

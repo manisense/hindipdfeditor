@@ -8,6 +8,9 @@
 - When Cloudflare Workers AI is slow, the Gemini backup now answers within the 35 seconds the apps wait. Before, a slow translation could fail just before it finished.
 - An AI request refused at the daily limit no longer uses up part of that limit.
 
+### Added
+- Translate lets you choose the direction, Hindi to English or English to Hindi. The detected direction is selected for you. Scanned PDFs, whose language cannot be detected, can now be translated too. The editor's Translate has the same choice.
+
 ### Changed
 - The AI service has daily caps on the text sent to AI models: per user, per network and for everyone together (ADR 0036). Normal use stays below them. It also refuses oversized requests.
 

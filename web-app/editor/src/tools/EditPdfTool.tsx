@@ -27,6 +27,7 @@ import {
 
 import { AppButton } from "../components/AppButton";
 import { AppPopup } from "../components/AppPopup";
+import { ChoiceChips } from "../components/ChoiceChips";
 import { AppStatus } from "../components/AppStatus";
 import { useAppPopup } from "../components/appPopupContext";
 import { DropZone } from "../components/DropZone";
@@ -307,7 +308,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
   const [aiConsentVisible, setAiConsentVisible] = useState(false);
   const [translationOptionsVisible, setTranslationOptionsVisible] =
     useState(false);
-  const [detectedDirection, setDetectedDirection] =
+  const [translationDirection, setTranslationDirection] =
     useState<TranslationDirection | null>(null);
   const [pendingTranslation, setPendingTranslation] = useState<{
     direction: TranslationDirection;
@@ -954,14 +955,14 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     const direction =
       detectTranslationDirection(currentTexts) ??
       detectTranslationDirection(pageTexts);
-    setDetectedDirection(direction);
+    setTranslationDirection(direction);
     setTranslationOptionsVisible(true);
   };
 
   const queueTranslation = (scope: "page" | "document") => {
-    if (!detectedDirection) return;
+    if (!translationDirection) return;
     setTranslationOptionsVisible(false);
-    setPendingTranslation({ direction: detectedDirection, scope });
+    setPendingTranslation({ direction: translationDirection, scope });
     setAiGateMode("translate");
     setTurnstileToken(null);
     setAiConsentVisible(true);
@@ -2416,46 +2417,39 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
                 variant="ghost"
                 onClick={() => setTranslationOptionsVisible(false)}
               />
-              {detectedDirection && (
-                <>
                   <AppButton
                     title={tx("This page", "यह पेज")}
                     small
                     variant="secondary"
+                    disabled={!translationDirection}
                     onClick={() => queueTranslation("page")}
                   />
                   <AppButton
                     title={tx("Whole PDF", "पूरी पीडीएफ")}
                     small
+                    disabled={!translationDirection}
                     onClick={() => queueTranslation("document")}
                     data-popup-initial-focus
                   />
-                </>
-              )}
             </>
           }
         >
-          {detectedDirection ? (
-            <p>
-              {tx("Detected", "पहचानी गई दिशा:")}{" "}
-              <strong>
-                {detectedDirection === "hi-en"
-                  ? tx("Hindi → English", "हिंदी → अंग्रेजी")
-                  : tx("English → Hindi", "अंग्रेजी → हिंदी")}
-              </strong>
-              {tx(
-                ". Source-language lines are sent securely through our AI service (Cloudflare Workers AI, with Google Gemini as a backup). The original PDF is never overwritten.",
-                "। स्रोत भाषा की लाइनें सुरक्षित रूप से हमारी AI सर्विस (Cloudflare Workers AI, बैकअप में Google Gemini) से भेजी जाती हैं। मूल पीडीएफ कभी नहीं बदलती।",
-              )}
-            </p>
-          ) : (
-            <p>
-              {tx(
-                "No clear Hindi or English source text was detected yet. Run Enhance with AI or wait for text detection, then try Translate again.",
-                'अभी साफ हिंदी या अंग्रेजी टेक्स्ट नहीं मिला। "AI से सुधारें" चलाएं या टेक्स्ट पहचान पूरी होने दें, फिर दोबारा अनुवाद करें।',
-              )}
-            </p>
-          )}
+          <ChoiceChips
+            id="editor-translate-direction"
+            label={tx("Translation direction", "अनुवाद की दिशा")}
+            value={translationDirection}
+            options={[
+              ["hi-en", tx("Hindi to English", "हिंदी से अंग्रेज़ी")],
+              ["en-hi", tx("English to Hindi", "अंग्रेज़ी से हिंदी")],
+            ]}
+            onChange={setTranslationDirection}
+          />
+          <p>
+            {tx(
+              "Source-language lines are sent securely through our AI service (Cloudflare Workers AI, with Google Gemini as a backup). The original PDF is never overwritten.",
+              "स्रोत भाषा की लाइनें सुरक्षित रूप से हमारी AI सर्विस (Cloudflare Workers AI, बैकअप में Google Gemini) से भेजी जाती हैं। मूल पीडीएफ कभी नहीं बदलती।",
+            )}
+          </p>
         </AppPopup>
       )}
 
