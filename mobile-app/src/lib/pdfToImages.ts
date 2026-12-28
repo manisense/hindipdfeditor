@@ -9,6 +9,9 @@ import PdfPageImage from '../../modules/pdf-page-image/src';
  * again later by editing only this file.
  */
 
+/** Scale, in px per PDF point, of the page images that are edited, read by OCR and printed. */
+export const PAGE_RASTER_SCALE = 3;
+
 export interface PageImage {
   /**
    * `file://` URI to the rendered background image, in the app's cache directory. JPEG, not

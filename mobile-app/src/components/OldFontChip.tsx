@@ -9,8 +9,8 @@ const LEGACY_FONT_ICON_COLOR = '#C2560A';
 
 /**
  * Persistent pill marking a known old-font page that is in cover-and-retype (raster-only Unicode
- * replacement) mode. The editor floats it over the page just under its bar (surface pill,
- * elevation 2). Tapping it reopens the old-font sheet.
+ * replacement) mode. It sits in the editor's strip above the page (surface pill, elevation 2).
+ * Tapping it reopens the old-font sheet.
  */
 export function OldFontChip({ onPress }: { onPress: () => void }) {
   const ui = useUi();

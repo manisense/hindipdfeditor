@@ -1,11 +1,14 @@
 import { createEditStore, type DocumentState } from '../../state/editStore';
 import {
   changeCounts,
+  changedSummary,
   createEditSession,
   defaultEditedName,
   editsSnapshot,
   hasUnsavedEdits,
   isUntouchedReplacement,
+  movedOnPage,
+  pageAfterHistoryStep,
 } from './editorDocument';
 
 function makeDocument(pageCount = 2): DocumentState {
@@ -174,5 +177,70 @@ describe('isUntouchedReplacement', () => {
   it('is false for added text with no original line', () => {
     const added = { ...created, replacement: undefined };
     expect(isUntouchedReplacement(added, added)).toBe(false);
+  });
+});
+
+describe('pageAfterHistoryStep', () => {
+  const blank = {
+    widthPt: 595,
+    heightPt: 842,
+    backgroundImageUri: 'file:///fake/blank.png',
+    imagePxWidth: 1785,
+    imagePxHeight: 2526,
+    edits: [],
+    ocrLines: [],
+    isBlank: true,
+  };
+  /** Runs `step` and returns the page to show, starting from page `current`. */
+  const shown = (store: ReturnType<typeof makeStore>, step: 'undo' | 'redo', current: number) => {
+    const before = store.getState().document!;
+    store.getState()[step]();
+    return pageAfterHistoryStep(before, store.getState().document!, current);
+  };
+
+  it('leaves a page that undo removes, and returns to it on redo', () => {
+    const store = makeStore();
+    store.getState().checkpoint();
+    store.getState().insertPage(2, blank);
+    expect(shown(store, 'undo', 2)).toBe(1);
+    expect(shown(store, 'redo', 0)).toBe(2);
+  });
+
+  it('goes to the page whose edit was undone', () => {
+    const store = makeStore();
+    store.getState().checkpoint();
+    store.getState().addTextEdit(1, TEXT);
+    expect(shown(store, 'undo', 0)).toBe(1);
+  });
+});
+
+describe('changedSummary', () => {
+  const en = (english: string) => english;
+  const hi = (_: string, hindi: string) => hindi;
+
+  it('uses the singular for one line and one page', () => {
+    expect(changedSummary({ lines: 1, pages: 1 }, en)).toBe('1 line changed on 1 page');
+    expect(changedSummary({ lines: 3, pages: 2 }, en)).toBe('3 lines changed on 2 pages');
+    expect(changedSummary({ lines: 1, pages: 1 }, hi)).toBe('1 पृष्ठ पर 1 पंक्ति बदली');
+    expect(changedSummary({ lines: 3, pages: 2 }, hi)).toBe('2 पृष्ठों पर 3 पंक्तियाँ बदलीं');
+    expect(changedSummary({ lines: 0, pages: 0 }, en)).toBe('No lines changed');
+  });
+});
+
+describe('movedOnPage', () => {
+  const page = { widthPt: 595, heightPt: 842 };
+  const edit = { ...TEXT, type: 'text' as const, id: 'a', page: 0 };
+
+  it('moves by the given points and stops at the page edges', () => {
+    expect(movedOnPage(edit, page, 2, -2)).toEqual({ xPt: 12, yPt: 18 });
+    expect(movedOnPage(edit, page, -50, -50)).toEqual({ xPt: 0, yPt: 0 });
+    expect(movedOnPage(edit, page, 9999, 9999)).toEqual({ xPt: 583, yPt: 828 });
+  });
+
+  it('counts as a change, so Done keeps a line that was only moved', () => {
+    const line = { id: 'l', text: TEXT.text, xPt: 0, yPt: 0, wPt: 5, hPt: 5 };
+    const created = { ...edit, replacement: { maskId: 'm', ocrLine: line } };
+    expect(isUntouchedReplacement(created, created)).toBe(true);
+    expect(isUntouchedReplacement(created, { ...created, xPt: 12 })).toBe(false);
   });
 });

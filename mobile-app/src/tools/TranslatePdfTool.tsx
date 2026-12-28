@@ -13,7 +13,12 @@ import { formatFileSize } from '../lib/fileSize';
 import { fontFaceWeight, getFontBase64, type DevanagariFontFamily } from '../lib/fontAsset';
 import { containsDevanagari, containsLatin, translateOcrLines } from '../lib/geminiTranslate';
 import { detectTextLines } from '../lib/ocr';
-import { getPageCount, renderPage, sampleAverageColor } from '../lib/pdfToImages';
+import {
+  getPageCount,
+  PAGE_RASTER_SCALE,
+  renderPage,
+  sampleAverageColor,
+} from '../lib/pdfToImages';
 import { translationJobId } from '../lib/translationJobId';
 import { geometryForTranslatedLine, successfulTranslations } from '../lib/translateEdits';
 import {
@@ -205,9 +210,10 @@ export function TranslatePdfTool({ initialFileUri, initialFileName, onClose, onO
       for (let i = 0; i < total; i++) {
         throwIfCancelled();
         setProgress({ step: 'reading', page: i + 1, total });
-        const img = await renderPage(selectedDoc.uri, i, 3);
+        const img = await renderPage(selectedDoc.uri, i, PAGE_RASTER_SCALE);
         pages.push({
           pageIndex: i,
+          sourcePageIndex: i,
           widthPt: img.widthPt,
           heightPt: img.heightPt,
           backgroundImageUri: img.uri,
