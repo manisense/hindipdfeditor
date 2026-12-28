@@ -24,6 +24,9 @@ export function asApiError(error: unknown): ApiError {
   if (error instanceof SyntaxError) {
     return new ApiError("BAD_REQUEST", "Request body must be valid JSON.", 400);
   }
+  // Database errors name tables and columns, never document text; other errors might quote it.
+  if (error instanceof Error && error.message.startsWith("D1_"))
+    console.error(error.message);
   return new ApiError(
     "INTERNAL_ERROR",
     "The AI service could not complete the request.",
