@@ -51,86 +51,157 @@ export async function mergePdfFiles(files: File[]): Promise<Uint8Array> {
 }
 
 /**
- * Extracts an inclusive 1-based page range into a new PDF.
+ * Copies the given pages of `file` into a new PDF, in the order given.
  *
- * @param file Source PDF.
- * @param fromPage 1-based start page (inclusive).
- * @param toPage 1-based end page (inclusive).
+ * @param pageIndices Zero-based page indices; at least one, all inside the document.
  */
-export async function splitPdfFile(
-  file: File,
-  fromPage: number,
-  toPage: number,
-): Promise<Uint8Array> {
+export async function extractPdfPages(file: File, pageIndices: readonly number[]): Promise<Uint8Array> {
   const src = await loadSourcePdf(await fileToBytes(file));
   const pageCount = src.getPageCount();
   if (
-    !Number.isInteger(fromPage) ||
-    !Number.isInteger(toPage) ||
-    fromPage < 1 ||
-    toPage > pageCount ||
-    fromPage > toPage
+    pageIndices.length === 0 ||
+    pageIndices.some((index) => !Number.isInteger(index) || index < 0 || index >= pageCount)
   ) {
-    throw new Error(`Page range must be between 1 and ${pageCount}`);
+    throw new Error(`Pages must be between 1 and ${pageCount}`);
   }
   const out = await PDFDocument.create();
-  const indices = Array.from(
-    { length: toPage - fromPage + 1 },
-    (_, i) => fromPage - 1 + i,
-  );
-  const pages = await out.copyPages(src, indices);
-  for (const page of pages) out.addPage(page);
+  for (const page of await out.copyPages(src, [...pageIndices])) out.addPage(page);
   const bytes = await out.save();
-  await validatePdfBytes(bytes, indices.length);
+  await validatePdfBytes(bytes, pageIndices.length);
   return bytes;
 }
 
+/** Called after each page is drawn: `page` of `total`, both counts. */
+export type PageProgress = (page: number, total: number) => void;
+
+type RasterLevel = {
+  /** JPEG quality, 0 to 1. */
+  quality: number;
+  /** Raster scale in px per PDF point. */
+  scale: number;
+};
+
 /**
- * Compresses a PDF by rasterizing each page to JPEG and rebuilding the document.
- * Quality is 0–1 (lower = smaller file). Page sizes stay in PDF points.
+ * Rebuilds `file` with every page drawn as one JPEG; page sizes stay in PDF points.
  *
- * @param file Source PDF.
- * @param quality JPEG quality 0–1.
- * @param scale Raster scale relative to page points (2 = 2×).
+ * @param maxBytes Stops and returns null as soon as the pages drawn so far pass this many bytes.
+ */
+async function rasterizePdf(
+  file: File,
+  { quality, scale }: RasterLevel,
+  onPage?: PageProgress,
+  maxBytes = Infinity,
+): Promise<{ bytes: Uint8Array; pageCount: number } | null> {
+  const pdf = await pdfjs.getDocument(pdfjsDocumentParams(await fileToBytes(file))).promise;
+  try {
+    const out = await PDFDocument.create();
+    let drawnBytes = 0;
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(viewport.width));
+      canvas.height = Math.max(1, Math.round(viewport.height));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas unavailable");
+      await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+      const jpegBytes = dataUrlToBytes(canvas.toDataURL("image/jpeg", quality));
+      // Frees the bitmap now; long files otherwise hold every page's pixels until collected.
+      canvas.width = 0;
+      page.cleanup();
+      drawnBytes += jpegBytes.length;
+      if (drawnBytes > maxBytes) return null;
+      const embedded = await out.embedJpg(jpegBytes);
+      // pdf.js viewport is in CSS pixels at the given scale; page size in points is viewport/scale.
+      const width = viewport.width / scale;
+      const height = viewport.height / scale;
+      out.addPage([width, height]).drawImage(embedded, { x: 0, y: 0, width, height });
+      onPage?.(i, pdf.numPages);
+    }
+    const bytes = await out.save();
+    await validatePdfBytes(bytes, pdf.numPages);
+    return { bytes, pageCount: pdf.numPages };
+  } finally {
+    await pdf.destroy();
+  }
+}
+
+type CompressedPdf = {
+  bytes: Uint8Array;
+  pageCount: number;
+  /** True when the pages were only repacked, so text can still be selected. */
+  keepsText: boolean;
+};
+
+/** Saves `file` again with its objects packed together. Text, form fields and links stay. */
+async function repackPdf(file: File): Promise<CompressedPdf> {
+  const source = await loadSourcePdf(await fileToBytes(file));
+  const pageCount = source.getPageCount();
+  const bytes = await source.save();
+  await validatePdfBytes(bytes, pageCount);
+  return { bytes, pageCount, keepsText: true };
+}
+
+/**
+ * Compresses a PDF by drawing each page as a JPEG, or by only repacking it when that is at least
+ * as small. The result can still be larger than the source, so callers must compare the sizes
+ * before calling it smaller.
+ *
+ * @param quality JPEG quality 0 to 1 (lower = smaller file).
  */
 export async function compressPdfFile(
   file: File,
   quality = 0.72,
-  scale = 1.5,
-): Promise<{ bytes: Uint8Array; pageCount: number; originalBytes: number }> {
-  const originalBytes = file.size;
-  const data = await fileToBytes(file);
-  const pdf = await pdfjs.getDocument(pdfjsDocumentParams(data.slice())).promise;
-  const out = await PDFDocument.create();
+  onPage?: PageProgress,
+): Promise<CompressedPdf> {
+  const repacked = await repackPdf(file);
+  const drawn = await rasterizePdf(file, { quality, scale: 1.5 }, onPage, repacked.bytes.length);
+  return drawn && drawn.bytes.length < repacked.bytes.length ? { ...drawn, keepsText: false } : repacked;
+}
 
-  for (let i = 1; i <= pdf.numPages; i++) {
-    const page = await pdf.getPage(i);
-    const viewport = page.getViewport({ scale });
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(viewport.width));
-    canvas.height = Math.max(1, Math.round(viewport.height));
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("Canvas unavailable");
-    await page.render({ canvasContext: ctx, viewport, canvas }).promise;
-    const jpeg = canvas.toDataURL("image/jpeg", quality);
-    const jpegBytes = dataUrlToBytes(jpeg);
-    const embedded = await out.embedJpg(jpegBytes);
-    // pdf.js viewport is in CSS pixels at the given scale; page size in points is viewport/scale.
-    const widthPt = viewport.width / scale;
-    const heightPt = viewport.height / scale;
-    const pdfPage = out.addPage([widthPt, heightPt]);
-    pdfPage.drawImage(embedded, {
-      x: 0,
-      y: 0,
-      width: widthPt,
-      height: heightPt,
-    });
+/** Tried in order, sharpest first. Below the last one, body text stops being readable. */
+const SIZE_LEVELS: readonly RasterLevel[] = [
+  { scale: 2, quality: 0.75 },
+  { scale: 1.5, quality: 0.72 },
+  { scale: 1.5, quality: 0.5 },
+  { scale: 1.25, quality: 0.45 },
+  { scale: 1.1, quality: 0.35 },
+];
+
+export type CompressToSizeResult =
+  /** The source already fits; nothing was made. */
+  | { status: "already-fits" }
+  | ({ status: "fits" } & CompressedPdf)
+  /** Even the lowest readable quality is `smallestBytes` bytes. */
+  | { status: "too-big"; smallestBytes: number };
+
+/**
+ * Makes `file` fit in `maxBytes` bytes at the best quality that does. Repacking the file without
+ * touching its pages is tried first because it keeps text and form fields; drawing pages as
+ * pictures comes after.
+ */
+export async function compressPdfToSize(
+  file: File,
+  maxBytes: number,
+  onPage?: PageProgress,
+): Promise<CompressToSizeResult> {
+  if (file.size <= maxBytes) return { status: "already-fits" };
+
+  const repacked = await repackPdf(file);
+  if (repacked.bytes.length <= maxBytes) return { status: "fits", ...repacked };
+
+  for (const level of SIZE_LEVELS) {
+    const last = level === SIZE_LEVELS[SIZE_LEVELS.length - 1];
+    // The last level always finishes, so a miss can report how small the file can get.
+    const result = await rasterizePdf(file, level, onPage, last ? Infinity : maxBytes);
+    if (result && result.bytes.length <= maxBytes) {
+      return { status: "fits", ...result, keepsText: false };
+    }
+    if (last && result) {
+      return { status: "too-big", smallestBytes: Math.min(result.bytes.length, repacked.bytes.length) };
+    }
   }
-
-  const bytes = await out.save();
-  await validatePdfBytes(bytes, pdf.numPages);
-  await pdf.destroy();
-  return { bytes, pageCount: pdf.numPages, originalBytes };
+  throw new Error("Compression stopped early");
 }
 
 function dataUrlToBytes(dataUrl: string): Uint8Array {

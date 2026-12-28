@@ -7,22 +7,40 @@ import { AppStatus } from "../components/AppStatus";
 import { DropZone } from "../components/DropZone";
 import { SelectedFileSummary } from "../components/SelectedFileSummary";
 import { ToolShell } from "../components/ToolShell";
-import { downloadPdfBytes, getPdfPageCount, splitPdfFile } from "@hindipdfeditor/pdf-engine/pdfOps";
+import { downloadPdfBytes, extractPdfPages, getPdfPageCount } from "@hindipdfeditor/pdf-engine/pdfOps";
+import { pagesFromList, type PageList } from "../lib/pageList";
 import { getTool } from "../lib/tools";
 import { openFailureMessage, type Bilingual } from "../lib/userMessages";
 import "./UtilityTool.css";
 
 const tool = getTool("split")!;
 
+/** What to fix in a page list that can't be used. */
+function listProblem(problem: NonNullable<PageList["problem"]>, pageCount: number): Bilingual {
+  switch (problem) {
+    case "empty":
+      return { en: "Type the pages you want to keep.", hi: "जो पेज रखने हैं, उनके नंबर लिखें।" };
+    case "unreadable":
+      return { en: "Use page numbers like 1-3, 5.", hi: "पेज नंबर ऐसे लिखें: 1-3, 5" };
+    case "outside":
+      return { en: `This PDF has pages 1 to ${pageCount}.`, hi: `इस पीडीएफ में 1 से ${pageCount} तक पेज हैं।` };
+    case "backwards":
+      return { en: "Write the smaller page first, like 2-5.", hi: "छोटा पेज नंबर पहले लिखें, जैसे 2-5" };
+  }
+}
+
 export function SplitPdfTool() {
   const tx = useTx();
   const [file, setFile] = useState<File | null>(null);
   const [pageCount, setPageCount] = useState(0);
-  const [fromPage, setFromPage] = useState(1);
-  const [toPage, setToPage] = useState(1);
+  const [list, setList] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Bilingual | null>(null);
   const [doneName, setDoneName] = useState<string | null>(null);
+
+  const chosen = pagesFromList(list, pageCount);
+  // An empty box is where everyone starts, so it is not shown as a mistake.
+  const problem = chosen.problem && chosen.problem !== "empty" ? listProblem(chosen.problem, pageCount) : null;
 
   const step = doneName ? 3 : file ? 2 : 1;
 
@@ -34,8 +52,7 @@ export function SplitPdfTool() {
       trackToolEvent("pdf_open_success", "split");
       setFile(next);
       setPageCount(count);
-      setFromPage(1);
-      setToPage(count);
+      setList(count === 1 ? "1" : `1-${count}`);
     } catch (err) {
       setError(openFailureMessage(err));
     }
@@ -43,14 +60,16 @@ export function SplitPdfTool() {
 
   const runSplit = async () => {
     if (busy) return;
-    if (!file) return;
+    if (!file || !chosen.pages) return;
     setBusy(true);
     setError(null);
     setDoneName(null);
     try {
-      const bytes = await splitPdfFile(file, fromPage, toPage);
+      const bytes = await extractPdfPages(file, chosen.pages);
       const base = file.name.replace(/\.pdf$/i, "") || "split";
-      const filename = `${base}-p${fromPage}-${toPage}.pdf`;
+      // Long lists would make a file name some systems refuse.
+      const pagesPart = chosen.pages.length === 1 ? `p${chosen.pages[0]! + 1}` : `${chosen.pages.length}-pages`;
+      const filename = `${base}-${pagesPart}.pdf`;
       downloadPdfBytes(bytes, filename);
       trackToolEvent("export_success", "split");
       setDoneName(filename);
@@ -89,55 +108,37 @@ export function SplitPdfTool() {
           <div className="utility-tool__panel">
             <SelectedFileSummary
               name={file.name}
-              meta={`${pageCount} page${pageCount === 1 ? "" : "s"}`}
+              meta={tx(`${pageCount} page${pageCount === 1 ? "" : "s"}`, `${pageCount} पेज`)}
             />
             <div className="utility-tool__setting-card">
-              <div className="utility-tool__setting-heading">
-                <div>
-                  <strong>
-                    {tx("Choose pages to keep", "रखने वाले पेज चुनें")}
-                  </strong>
-                  <span>
-                    {tx(
-                      "Enter one continuous page range",
-                      "एक लगातार पेज रेंज डालें",
-                    )}
-                  </span>
-                </div>
-              </div>
-              <div className="utility-tool__range">
-                <label>
-                  {tx("From page", "पेज से")}
-                  <input
-                    type="number"
-                    disabled={busy}
-                    min={1}
-                    max={pageCount}
-                    value={fromPage}
-                    onChange={(e) => {
-                      setFromPage(Number(e.target.value));
-                      setDoneName(null);
-                    }}
-                  />
-                </label>
-                <span className="utility-tool__range-arrow" aria-hidden="true">
-                  →
-                </span>
-                <label>
-                  {tx("To page", "पेज तक")}
-                  <input
-                    type="number"
-                    disabled={busy}
-                    min={1}
-                    max={pageCount}
-                    value={toPage}
-                    onChange={(e) => {
-                      setToPage(Number(e.target.value));
-                      setDoneName(null);
-                    }}
-                  />
-                </label>
-              </div>
+              <label className="utility-tool__field">
+                {tx("Pages to keep", "रखने वाले पेज")}
+                <input
+                  value={list}
+                  disabled={busy}
+                  autoComplete="off"
+                  aria-invalid={problem ? true : undefined}
+                  aria-describedby="split-pages-help"
+                  onChange={(event) => {
+                    setList(event.target.value);
+                    setDoneName(null);
+                  }}
+                />
+              </label>
+              <p
+                id="split-pages-help"
+                aria-live="polite"
+                className={problem ? "utility-tool__field-error" : "utility-tool__note"}
+              >
+                {problem
+                  ? tx(problem.en, problem.hi)
+                  : chosen.pages
+                    ? tx(
+                        `New PDF: ${chosen.pages.length} of ${pageCount} pages. Use commas and ranges, like 1-3, 5.`,
+                        `नई पीडीएफ: ${pageCount} में से ${chosen.pages.length} पेज। कॉमा और रेंज लिखें, जैसे 1-3, 5`,
+                      )
+                    : tx("Use commas and ranges, like 1-3, 5.", "कॉमा और रेंज लिखें, जैसे 1-3, 5")}
+              </p>
             </div>
             <div className="utility-tool__actions">
               <AppButton
@@ -154,7 +155,7 @@ export function SplitPdfTool() {
               <AppButton
                 title={busy ? tx("Splitting…", "पेज अलग हो रहे हैं…") : tx("Split & download", "अलग करें और डाउनलोड करें")}
                 onClick={() => void runSplit()}
-                disabled={busy}
+                disabled={busy || !chosen.pages}
               />
             </div>
           </div>

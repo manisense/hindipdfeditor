@@ -1,5 +1,10 @@
 const DEVANAGARI_DIGITS = '०१२३४५६७८९';
 
+/** `text` with Hindi digits (०-९) written as 0-9. */
+export function toAsciiDigits(text: string): string {
+  return text.replace(/[०-९]/gu, (d) => String(DEVANAGARI_DIGITS.indexOf(d)));
+}
+
 /**
  * The page number a typed value names, kept inside the document.
  *
@@ -8,7 +13,7 @@ const DEVANAGARI_DIGITS = '०१२३४५६७८९';
  * @returns Zero-based page index, or null when the text is not a number.
  */
 export function pageFromInput(text: string, count: number): number | null {
-  const digits = text.replace(/[०-९]/gu, (d) => String(DEVANAGARI_DIGITS.indexOf(d))).trim();
+  const digits = toAsciiDigits(text).trim();
   if (!/^\d+$/u.test(digits)) return null;
   return Math.min(count, Math.max(1, Number(digits))) - 1;
 }
