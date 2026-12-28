@@ -219,6 +219,20 @@ export function deletableRenderUris(
 }
 
 /**
+ * `target` with the OCR lines `current` holds for the same pages. OCR results are not edits, so
+ * undo and redo keep them. Pages are matched by their render file, since inserting a page shifts
+ * indexes. Returns the same objects where nothing differs, so snapshots stay comparable.
+ */
+function keepOcrLines(target: DocumentState, current: DocumentState): DocumentState {
+  const found = new Map(current.pages.map((page) => [page.backgroundImageUri, page.ocrLines]));
+  const pages = target.pages.map((page) => {
+    const ocrLines = found.get(page.backgroundImageUri);
+    return page.ocrLines.length > 0 || !ocrLines?.length ? page : { ...page, ocrLines };
+  });
+  return pages.some((page, index) => page !== target.pages[index]) ? { ...target, pages } : target;
+}
+
+/**
  * Creates an independent edit store instance. The app uses the default singleton export
  * (`useEditStore`) below; this factory exists so tests can create a fresh, isolated store
  * per test instead of sharing module-level state across the whole suite.
@@ -242,7 +256,7 @@ export function createEditStore(generateId: () => string = Crypto.randomUUID) {
       const { document, history, future } = get();
       if (!document || history.length === 0) return;
       set({
-        document: history[history.length - 1],
+        document: keepOcrLines(history[history.length - 1], document),
         history: history.slice(0, -1),
         future: [...future, document].slice(-HISTORY_LIMIT),
       });
@@ -252,7 +266,7 @@ export function createEditStore(generateId: () => string = Crypto.randomUUID) {
       const { document, history, future } = get();
       if (!document || future.length === 0) return;
       set({
-        document: future[future.length - 1],
+        document: keepOcrLines(future[future.length - 1], document),
         history: [...history, document].slice(-HISTORY_LIMIT),
         future: future.slice(0, -1),
       });
@@ -261,15 +275,8 @@ export function createEditStore(generateId: () => string = Crypto.randomUUID) {
     revertToCheckpoint: () => {
       const { document, history } = get();
       if (!document || history.length === 0) return;
-      const target = history[history.length - 1];
-      const samePages = target.pages.length === document.pages.length;
       set({
-        document: {
-          ...target,
-          pages: samePages
-            ? target.pages.map((p, i) => ({ ...p, ocrLines: document.pages[i].ocrLines }))
-            : target.pages,
-        },
+        document: keepOcrLines(history[history.length - 1], document),
         history: history.slice(0, -1),
       });
     },

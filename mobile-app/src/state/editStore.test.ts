@@ -515,3 +515,26 @@ describe('deletableRenderUris', () => {
     expect(deletableRenderUris(['file:///data/cache/a.jpg'], null, [])).toEqual([]);
   });
 });
+
+it('undo and redo keep OCR lines found since, on the right page, after a page is inserted', () => {
+  const store = makeStore();
+  store.getState().loadDocument(makeDocument());
+  const line = { id: 'l', text: 'नया', xPt: 0, yPt: 0, wPt: 5, hPt: 5 };
+  store.getState().checkpoint();
+  store.getState().insertPage(1, {
+    widthPt: 595,
+    heightPt: 842,
+    backgroundImageUri: 'file:///fake/blank.jpg',
+    imagePxWidth: 1190,
+    imagePxHeight: 1684,
+    edits: [],
+    ocrLines: [],
+    isBlank: true,
+  });
+  store.getState().setOcrLines(2, [line]);
+
+  store.getState().undo();
+  expect(store.getState().document!.pages.map((p) => p.ocrLines.length)).toEqual([0, 1]);
+  store.getState().redo();
+  expect(store.getState().document!.pages.map((p) => p.ocrLines.length)).toEqual([0, 0, 1]);
+});

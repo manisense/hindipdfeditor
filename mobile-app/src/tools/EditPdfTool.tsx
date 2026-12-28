@@ -240,13 +240,14 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
     [document?.legacyFontWarnings, currentPageIndex],
   );
 
-  const [legacyBypassPages, setLegacyBypassPages] = useState<Set<number>>(new Set());
+  const pageKey = page?.backgroundImageUri ?? '';
+  const [legacyBypassPages, setLegacyBypassPages] = useState<Set<string>>(new Set());
   const policy = useMemo(
-    () => legacyEditingPolicy(currentPageLegacyFontNames, legacyBypassPages.has(currentPageIndex)),
-    [currentPageLegacyFontNames, legacyBypassPages, currentPageIndex],
+    () => legacyEditingPolicy(currentPageLegacyFontNames, legacyBypassPages.has(pageKey)),
+    [currentPageLegacyFontNames, legacyBypassPages, pageKey],
   );
   const editingBlocked = policy.editingBlocked;
-  const [legacySheetDismissedPages, setLegacySheetDismissedPages] = useState<Set<number>>(
+  const [legacySheetDismissedPages, setLegacySheetDismissedPages] = useState<Set<string>>(
     new Set(),
   );
   const [legacySheetReopened, setLegacySheetReopened] = useState(false);
@@ -254,12 +255,12 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
     legacySheetReopened ||
     (currentPageLegacyFontNames.length > 0 &&
       editingBlocked &&
-      !legacySheetDismissedPages.has(currentPageIndex));
+      !legacySheetDismissedPages.has(pageKey));
   const replacementModeOn = policy.knownLegacyFontNames.length > 0 && !editingBlocked;
   const reopenLegacySheet = () =>
     setLegacySheetDismissedPages((prev) => {
       const next = new Set(prev);
-      next.delete(currentPageIndex);
+      next.delete(pageKey);
       return next;
     });
 
@@ -272,8 +273,14 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
     setOcrStatusByPage((s) => ({ ...s, [pageIndex]: 'running' }));
     await detectTextLines(pageState)
       .then((lines) => {
-        if (useEditStore.getState().document?.sourceUri !== doc.sourceUri) return;
-        setOcrLines(pageIndex, lines);
+        const live = useEditStore.getState().document;
+        if (live?.sourceUri !== doc.sourceUri) return;
+        // A blank page inserted meanwhile shifts indexes; the render file still names the page.
+        const index = live.pages.findIndex(
+          (p) => p.backgroundImageUri === pageState.backgroundImageUri,
+        );
+        if (index < 0) return;
+        setOcrLines(index, lines);
         setOcrStatusByPage((s) => ({ ...s, [pageIndex]: 'done' }));
       })
       .catch((err) => {
@@ -958,7 +965,7 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
         visible={legacySheetVisible}
         onClose={() => {
           setLegacySheetReopened(false);
-          setLegacySheetDismissedPages((prev) => new Set(prev).add(currentPageIndex));
+          setLegacySheetDismissedPages((prev) => new Set(prev).add(pageKey));
         }}
         fontNames={policy.knownLegacyFontNames}
         inspectionFailed={policy.inspectionFailed}
@@ -966,7 +973,7 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
           !policy.inspectionFailed
             ? () => {
                 setLegacySheetReopened(false);
-                setLegacyBypassPages((prev) => new Set(prev).add(currentPageIndex));
+                setLegacyBypassPages((prev) => new Set(prev).add(pageKey));
                 snackbar.show(
                   tx(
                     'Old-font page: cover old text and type new text on top',
