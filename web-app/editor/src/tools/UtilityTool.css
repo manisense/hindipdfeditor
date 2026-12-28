@@ -251,10 +251,6 @@
   padding: 0;
 }
 
-
-
-
-
 .utility-tool__security-check {
   align-items: flex-start;
   background: var(--surface);
@@ -303,7 +299,6 @@
   .utility-tool__actions .app-button {
     width: 100%;
   }
-
 }
 
 .utility-tool__consent {
