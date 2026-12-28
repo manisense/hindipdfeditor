@@ -15,6 +15,15 @@ export async function fileToBytes(file: File): Promise<Uint8Array> {
   return new Uint8Array(await file.arrayBuffer());
 }
 
+/**
+ * Loads a source PDF for copying. The empty password opens files that are only locked against
+ * changes (common for government notices); without it their pages are copied still encrypted and
+ * come out blank. Throws when the file needs a password to open.
+ */
+async function loadSourcePdf(bytes: Uint8Array): Promise<PDFDocument> {
+  return PDFDocument.load(bytes, { password: "" });
+}
+
 /** Triggers a browser download for raw PDF bytes. */
 export function downloadPdfBytes(bytes: Uint8Array, filename: string): void {
   const copy = new Uint8Array(bytes);
@@ -32,9 +41,7 @@ export async function mergePdfFiles(files: File[]): Promise<Uint8Array> {
   }
   const merged = await PDFDocument.create();
   for (const file of files) {
-    const src = await PDFDocument.load(await fileToBytes(file), {
-      ignoreEncryption: true,
-    });
+    const src = await loadSourcePdf(await fileToBytes(file));
     const pages = await merged.copyPages(src, src.getPageIndices());
     for (const page of pages) merged.addPage(page);
   }
@@ -55,9 +62,7 @@ export async function splitPdfFile(
   fromPage: number,
   toPage: number,
 ): Promise<Uint8Array> {
-  const src = await PDFDocument.load(await fileToBytes(file), {
-    ignoreEncryption: true,
-  });
+  const src = await loadSourcePdf(await fileToBytes(file));
   const pageCount = src.getPageCount();
   if (
     !Number.isInteger(fromPage) ||
@@ -138,8 +143,6 @@ function dataUrlToBytes(dataUrl: string): Uint8Array {
 
 /** Returns page count for a PDF file. */
 export async function getPdfPageCount(file: File): Promise<number> {
-  const src = await PDFDocument.load(await fileToBytes(file), {
-    ignoreEncryption: true,
-  });
+  const src = await loadSourcePdf(await fileToBytes(file));
   return src.getPageCount();
 }

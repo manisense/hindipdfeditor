@@ -4,6 +4,8 @@
 
 Accepted — July 2026
 
+Amended 28 December 2026: the rejection of broad storage permissions no longer holds. The Files tab lists the PDFs on the phone and needs `MANAGE_EXTERNAL_STORAGE` (Android 11+). The app asks only when the person taps Allow access, and the system picker still works without it. Play requires an all-files-access declaration (`docs/PLAY_STORE.md`); if Google refuses it, the permission and the device scan are removed.
+
 ## Context
 
 The app uses custom native modules (`pdf-page-image`, `text-recognition`) and cannot ship as Expo Go. Local `assembleDebug` APKs use the debug keystore and include dev-oriented permissions — unsuitable for Google Play.

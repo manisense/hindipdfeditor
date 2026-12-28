@@ -1,6 +1,6 @@
 # Privacy Policy — Hindi PDF Editor
 
-**Last updated:** 23 July 2026
+**Last updated:** 28 December 2026
 **App:** Hindi PDF Editor (`com.hindipdfeditor.app`)
 **Developer:** Manisense
 **Public URL:** `https://hindipdfeditor.com/privacy/`
@@ -39,12 +39,12 @@ You can use the full app without this feature; on-device OCR (ML Kit) works offl
 
 ## Permissions
 
-| Permission   | Why                                                    |
-| ------------ | ------------------------------------------------------ |
-| **Internet** | Optional AI OCR/Translate and user-requested downloads |
-| **Vibrate**  | Standard system feedback (if used by the OS/keyboard)  |
+| Permission                                                               | Why                                                                                                                              |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| **Internet**                                                             | Optional AI OCR/Translate and user-requested downloads                                                                           |
+| **All files access** (Android 11+) or **storage access** (older Android) | Optional. Lets the Files tab list the PDFs on your phone. Asked for only when you tap Allow access; the list stays on your phone |
 
-The app uses the system document picker to open PDFs — it does **not** request broad storage access on modern Android.
+The app asks for access to your files only when you tap Allow access in the Files tab, so it can list the PDFs on your phone. You can refuse and still open PDFs one at a time with Android's system document picker. You can turn the access off at any time in Android settings.
 
 ## Children's privacy
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## Fixes from the December review
+
+### Fixed
+- Merge PDF and Split PDF keep the pages of PDFs that are locked against changes. Before, those pages came out blank and the tool still said the file was ready. A PDF that needs a password to open now gives the password message.
+
 ## Translation runs on Cloudflare Workers AI, 16 December 2026
 
 ### Changed

@@ -136,7 +136,7 @@ export async function readFormWidgets(bytes: Uint8Array): Promise<FormReadResult
  */
 async function addAcroFormNames(bytes: Uint8Array, widgets: FormWidget[]): Promise<void> {
   try {
-    const form = (await PDFDocument.load(bytes.slice(), { ignoreEncryption: true })).getForm();
+    const form = (await PDFDocument.load(bytes.slice(), { password: '' })).getForm();
     for (const field of form.getFields()) {
       const name = field.getName();
       const mine = widgets.filter((w) => w.field === name);

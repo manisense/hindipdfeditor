@@ -50,6 +50,15 @@ export async function savePdfBytesToCache(bytes: Uint8Array, prefix = 'output'):
 }
 
 /**
+ * Loads a base64 source PDF for copying. The empty password opens files that are only locked
+ * against changes; without it their pages are copied still encrypted and come out blank.
+ * Throws when the file needs a password to open.
+ */
+async function loadSourcePdf(base64: string): Promise<PDFDocument> {
+  return PDFDocument.load(base64, { password: '' });
+}
+
+/**
  * Merges multiple PDF files into one document in specified order.
  * Never mutates source documents.
  */
@@ -61,7 +70,7 @@ export async function mergePdfFiles(sourceUris: string[]): Promise<string> {
   const mergedDoc = await PDFDocument.create();
   for (const uri of sourceUris) {
     const base64 = await readBase64(uri);
-    const srcDoc = await PDFDocument.load(base64, { ignoreEncryption: true });
+    const srcDoc = await loadSourcePdf(base64);
     const copiedPages = await mergedDoc.copyPages(srcDoc, srcDoc.getPageIndices());
     for (const page of copiedPages) {
       mergedDoc.addPage(page);
@@ -85,7 +94,7 @@ export async function extractPdfPages(sourceUri: string, pageIndices: number[]):
   }
 
   const base64 = await readBase64(sourceUri);
-  const srcDoc = await PDFDocument.load(base64, { ignoreEncryption: true });
+  const srcDoc = await loadSourcePdf(base64);
   const totalPages = srcDoc.getPageCount();
 
   const uniqueIndices: number[] = [];
@@ -127,7 +136,7 @@ export async function splitPdfFile(
   toPage: number,
 ): Promise<string> {
   const base64 = await readBase64(sourceUri);
-  const srcDoc = await PDFDocument.load(base64, { ignoreEncryption: true });
+  const srcDoc = await loadSourcePdf(base64);
   const pageCount = srcDoc.getPageCount();
 
   if (fromPage < 1 || toPage > pageCount || fromPage > toPage) {

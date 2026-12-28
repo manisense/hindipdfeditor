@@ -50,7 +50,7 @@ const documents = new WeakMap<Uint8Array, Promise<PDFDocument>>();
 export async function pageContents(pdfBytes: Uint8Array, pageIndex: number): Promise<string> {
   let doc = documents.get(pdfBytes);
   if (!doc) {
-    doc = PDFDocument.load(pdfBytes.slice(), { ignoreEncryption: true, updateMetadata: false });
+    doc = PDFDocument.load(pdfBytes.slice(), { password: '', updateMetadata: false });
     documents.set(pdfBytes, doc);
   }
   const loaded = await doc;

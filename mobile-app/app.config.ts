@@ -41,8 +41,9 @@ const config: ExpoConfig = {
       backgroundImage: './assets/android-icon-background.png',
       monochromeImage: './assets/android-icon-monochrome.png',
     },
-    // Play Store: only declare what we need. Document picker uses the system SAF on Android 13+
-    // and does not require broad storage permissions. Block permissions added by transitive deps.
+    // MANAGE_EXTERNAL_STORAGE backs the Files tab's list of the phone's PDFs and is asked for only
+    // on "Allow access". It needs Google Play's all-files-access declaration (docs/PLAY_STORE.md).
+    // Opening one PDF uses the system picker and needs no permission.
     permissions: [
       'INTERNET',
       'READ_EXTERNAL_STORAGE',
