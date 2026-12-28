@@ -22,11 +22,11 @@ Use these answers when filling out **Play Console → App content → Data safet
 
 ### Optional — Detected text lines
 
-| Field      | Value                                  |
-| ---------- | -------------------------------------- |
-| Collected? | Only if user explicitly uses Translate |
+| Field      | Value                                                                  |
+| ---------- | ---------------------------------------------------------------------- |
+| Collected? | Only if user explicitly uses Translate                                 |
 | Shared?    | Processed by our API, Cloudflare Workers AI and (backup) Google Gemini |
-| Purpose    | Hindi ↔ English translation            |
+| Purpose    | Hindi ↔ English translation                                            |
 
 ## Data NOT collected by developer
 
