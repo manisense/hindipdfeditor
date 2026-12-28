@@ -4,7 +4,7 @@ import { UNKNOWN_ENCODING_FONT_NAME } from './legacyEditingPolicy';
 
 /**
  * Detects pages set in a pre-Unicode legacy Devanagari font (spec Section 9): KrutiDev,
- * Shivaji, Chanakya, DevLys, Walkman-Chanakya, Agra, and Amar. These fonts map Latin
+ * Shivaji, Chanakya, DevLys, Walkman-Chanakya, Agra, Amar, and Shree Lipi. These fonts map Latin
  * keystrokes to Devanagari *shapes* purely visually - the stored bytes are plain
  * ASCII/Latin, not Unicode Devanagari code points - so editing or masking a page using one
  * of these fonts without warning first risks building on top of a text layer that's
@@ -37,6 +37,7 @@ const compactName = (name: string) =>
     .replace(/[\s_-]+/g, '')
     .toLowerCase();
 
+/** True if `fontName` (as found in the PDF, subset tag and all) is a known legacy Devanagari font. */
 export function isLegacyDevanagariFontName(fontName: string): boolean {
   const name = compactName(fontName);
   return LEGACY_FONT_NAME_PREFIXES.some((prefix) => name.startsWith(compactName(prefix)));
@@ -67,7 +68,7 @@ function readFontName(fontDict: PDFDict, doc: PDFDocument): string | undefined {
   return undefined;
 }
 
-/** Every distinct font name referenced by `page`'s resource dictionary. */
+/** Every distinct font name in `page`'s resources, and whether any font there has no name. */
 export function getPageFontNames(
   page: PDFPage,
   doc: PDFDocument,

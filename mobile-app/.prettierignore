@@ -1,0 +1,2 @@
+# Sources of PDF fixtures: whitespace changes would change the PDFs.
+fixtures/*.html

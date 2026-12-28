@@ -12,6 +12,7 @@ All notable changes to this project are documented here, grouped by phase (see `
 - A quick double tap on a line opens it once. Before, it made two copies on top of each other.
 - Starred files stay starred when opened again, are kept however many newer files are opened, and are not replaced by another file with the same name.
 - Translate says at once when a PDF has more than 40 pages, instead of stopping partway. Translate and Compress no longer leave page images in the phone's cache.
+- `npm audit fix` without breaking changes: findings drop from 17 (1 critical) to 12 (0 critical). The rest need Expo SDK 57.
 
 ## [Unreleased] — Translation on Cloudflare Workers AI, 16 December 2026 (server only)
 

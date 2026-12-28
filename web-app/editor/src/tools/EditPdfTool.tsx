@@ -2425,20 +2425,20 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
                 variant="ghost"
                 onClick={() => setTranslationOptionsVisible(false)}
               />
-                  <AppButton
-                    title={tx("This page", "यह पेज")}
-                    small
-                    variant="secondary"
-                    disabled={!translationDirection}
-                    onClick={() => queueTranslation("page")}
-                  />
-                  <AppButton
-                    title={tx("Whole PDF", "पूरी पीडीएफ")}
-                    small
-                    disabled={!translationDirection}
-                    onClick={() => queueTranslation("document")}
-                    data-popup-initial-focus
-                  />
+              <AppButton
+                title={tx("This page", "यह पेज")}
+                small
+                variant="secondary"
+                disabled={!translationDirection}
+                onClick={() => queueTranslation("page")}
+              />
+              <AppButton
+                title={tx("Whole PDF", "पूरी पीडीएफ")}
+                small
+                disabled={!translationDirection}
+                onClick={() => queueTranslation("document")}
+                data-popup-initial-focus={translationDirection ? true : undefined}
+              />
             </>
           }
         >
