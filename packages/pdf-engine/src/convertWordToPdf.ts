@@ -11,6 +11,9 @@ const CAPTURE_PIXEL_RATIO = 2;
 const PX_PER_PT = 96 / 72;
 /** JPEG quality of captured pages. */
 const PAGE_JPEG_QUALITY = 0.9;
+/** Page and margins for sections whose file names none: A4 with 1-inch margins, in PDF points. */
+const DEFAULT_PAGE = { width: '595.3pt', minHeight: '841.9pt', boxSizing: 'border-box' };
+const DEFAULT_MARGIN = '72pt';
 /** A row is blank when every sampled pixel is at least this light. */
 const BLANK_LUMA = 245;
 
@@ -34,6 +37,12 @@ export async function renderWordDocument(file: Blob, host: HTMLElement): Promise
     renderFootnotes: true,
     useBase64URL: true,
   });
+  // Files made outside Word can leave the page size out. The section would then take the width of
+  // the preview box, and the PDF page with it.
+  for (const section of host.querySelectorAll<HTMLElement>('section.docx')) {
+    if (!section.style.width) Object.assign(section.style, DEFAULT_PAGE);
+    if (!section.style.paddingLeft) section.style.padding = DEFAULT_MARGIN;
+  }
   for (const element of host.querySelectorAll<HTMLElement>('section.docx, section.docx *')) {
     const family = getComputedStyle(element).fontFamily;
     if (/NotoSansDevanagari/u.test(family)) continue;

@@ -16,6 +16,8 @@ const I_BEFORE_VIRAMA = /\u093F(\u094D[\u0915-\u0939\u0958-\u095F]\u093C?)/u;
  *   Himachal and Bihar notices: प्रदेश, परिभाषाएं). See {@link usesFontQuoteGlyphs};
  * - vowel-sign fragments the mapping leaves are joined: आॅ→ऑ, ाॅ→ॉ, ाें→ों, ाे→ो, ाै→ौ, ाा→ा;
  * - the mapping reads `pkS` as चै (it is चौ: च + ौ), so a zero-width space keeps `p` and `kS` apart;
+ * - the mapping drops a halant typed at the end of a word (श्रीमान्, अर्थात्), so a zero-width space
+ *   keeps the `~` key and the space after it apart;
  * - ि left before a virama in long clusters (स्टि्र, स्पि्ल) moves after the cluster (स्ट्रि, स्प्लि);
  * - `è` is the half form ध् (like `/`); the mapping reads it as a full ध (अधिासूचना);
  * - `£` (ि with a reph) is left unread by the mapping (विनि£दष्ट for विनिर्दिष्ट);
@@ -32,6 +34,7 @@ export function krutiDevToUnicode(text: string, context: string = text): string 
     .replace(/[‘’]/gu, fontQuotes ? '"' : "'")
     .replace(/[“”]/gu, fontQuotes ? "'" : '"')
     .replace(/pkS/gu, 'p\u200BkS')
+    .replace(/~(?=\s)/gu, '~\u200B')
     .replace(/è/gu, '/')
     // `£` is ि with a reph: typed before the letter it goes with, like `f` with `Z` after it.
     .replace(/£(.)/gu, 'f$1Z')
