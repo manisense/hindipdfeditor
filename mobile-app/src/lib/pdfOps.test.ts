@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import {
   decodePDFRawStream,
   PDFArray,
@@ -33,7 +35,8 @@ jest.mock('./pdfToImages', () => ({
 }));
 
 /* eslint-disable import/first */
-import { compressPdfFile, extractPdfPages, mergePdfFiles, splitPdfFile } from './pdfOps';
+import { compressPdfFile, extractPdfPages, mergePdfFiles } from './pdfOps';
+import { renderPage } from './pdfToImages';
 
 async function createTestPdfBase64(pageCount: number): Promise<string> {
   const doc = await PDFDocument.create();
@@ -101,37 +104,6 @@ describe('pdfOps', () => {
     });
   });
 
-  describe('splitPdfFile', () => {
-    it('throws when page range is invalid', async () => {
-      const pdfBase64 = await createTestPdfBase64(3);
-      mockReadAsStringAsync.mockResolvedValue(pdfBase64);
-
-      await expect(splitPdfFile('file:///path/doc.pdf', 0, 2)).rejects.toThrow(
-        'Page range must be between 1 and 3',
-      );
-      await expect(splitPdfFile('file:///path/doc.pdf', 2, 4)).rejects.toThrow(
-        'Page range must be between 1 and 3',
-      );
-      await expect(splitPdfFile('file:///path/doc.pdf', 3, 1)).rejects.toThrow(
-        'Page range must be between 1 and 3',
-      );
-    });
-
-    it('extracts valid page range into a new PDF', async () => {
-      const pdfBase64 = await createTestPdfBase64(5);
-      mockReadAsStringAsync.mockResolvedValue(pdfBase64);
-
-      const outputUri = await splitPdfFile('file:///path/doc.pdf', 2, 4);
-
-      expect(outputUri).toBe('file:///cache/split-test-uuid-123.pdf');
-      expect(mockWriteAsStringAsync).toHaveBeenCalledWith(
-        'file:///cache/split-test-uuid-123.pdf',
-        expect.any(String),
-        { encoding: 'base64' },
-      );
-    });
-  });
-
   describe('extractPdfPages', () => {
     it('throws when pageIndices is empty', async () => {
       await expect(extractPdfPages('file:///path/doc.pdf', [])).rejects.toThrow(
@@ -168,32 +140,71 @@ describe('pdfOps', () => {
   });
 
   describe('compressPdfFile', () => {
-    it('rasterizes pages and builds a compressed PDF', async () => {
-      // Valid minimal 1x1 JPEG base64 with SOI marker
-      mockReadAsStringAsync.mockResolvedValue(
-        '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=',
+    // Smallest valid 1x1 JPEG.
+    const JPEG =
+      '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
+    const LEVEL = { scale: 2, quality: 70 };
+
+    /** Reads the source as `pdf` and every page picture as `jpeg` (both base64). */
+    function mockFiles(pdf: string, jpeg: string) {
+      mockReadAsStringAsync.mockImplementation((uri: string) =>
+        Promise.resolve(uri.endsWith('.jpg') ? jpeg : pdf),
       );
-      const result = await compressPdfFile('file:///path/source.pdf', 1, 2);
+    }
+
+    /** One page holding random bytes that packing can't shrink. */
+    async function heavyPdfBase64(): Promise<string> {
+      const doc = await PDFDocument.create();
+      doc.addPage([595, 842]);
+      await doc.attach(randomBytes(20_000), 'data.bin');
+      return doc.saveAsBase64();
+    }
+
+    it('draws the pages when that is smaller, and deletes each page picture', async () => {
+      const source = await heavyPdfBase64();
+      mockFiles(source, JPEG);
+      const result = await compressPdfFile('file:///path/source.pdf', 1, LEVEL);
 
       expect(result.uri).toBe('file:///cache/compressed-test-uuid-123.pdf');
-      expect(result.pageCount).toBe(1);
+      expect(result.keepsText).toBe(false);
+      expect(result.compressedBytes).toBeLessThan(5000);
+      expect(renderPage).toHaveBeenCalledWith('file:///path/source.pdf', 0, 2, 70);
       expect(mockDeleteAsync).toHaveBeenCalledWith('file:///cache/rendered-page.jpg', {
         idempotent: true,
       });
+      // The mock returns 800x1200 px for a 595x842 pt page: px / scale would give 400x600 pt.
+      const output = await PDFDocument.load(mockWriteAsStringAsync.mock.calls.at(-1)?.[1]);
+      expect(output.getPage(0).getSize()).toEqual({ width: 595, height: 842 });
     });
 
-    it('keeps the page size in points even when the renderer capped the bitmap', async () => {
-      mockReadAsStringAsync.mockResolvedValue(
-        '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=',
-      );
-      await compressPdfFile('file:///path/source.pdf', 1, 2);
+    it('keeps the pages as they are when pictures would be bigger, and stops drawing', async () => {
+      mockFiles(await createTestPdfBase64(3), randomBytes(50_000).toString('base64'));
+      const result = await compressPdfFile('file:///path/source.pdf', 3, LEVEL);
 
-      // The mock returns 800x1200 px for a 595x842 pt page: px / scale would give 400x600 pt.
-      const written = mockWriteAsStringAsync.mock.calls.at(-1)?.[1] as string;
-      const output = await PDFDocument.load(written);
-      const size = output.getPage(0).getSize();
-      expect(size.width).toBeCloseTo(595);
-      expect(size.height).toBeCloseTo(842);
+      expect(result.keepsText).toBe(true);
+      expect(result.compressedBytes).toBeLessThan(5000);
+      expect(renderPage).toHaveBeenCalledTimes(1);
+    });
+
+    it('still draws the pages of a file that cannot be parsed', async () => {
+      mockFiles('bm90IGEgcGRm', JPEG);
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const result = await compressPdfFile('file:///path/source.pdf', 2, LEVEL);
+      warn.mockRestore();
+
+      expect(result.keepsText).toBe(false);
+      expect(renderPage).toHaveBeenCalledTimes(2);
+    });
+
+    it('stops at the next page, writing nothing, when onPage throws', async () => {
+      mockFiles(await heavyPdfBase64(), JPEG);
+      await expect(
+        compressPdfFile('file:///path/source.pdf', 3, LEVEL, (page) => {
+          if (page === 2) throw new Error('cancelled');
+        }),
+      ).rejects.toThrow('cancelled');
+      expect(renderPage).toHaveBeenCalledTimes(1);
+      expect(mockWriteAsStringAsync).not.toHaveBeenCalled();
     });
   });
 
@@ -204,11 +215,9 @@ describe('pdfOps', () => {
       expect(await writtenPageDrawsText()).toBe(true);
     });
 
-    it('extract and split keep their pages', async () => {
+    it('extract keeps their pages', async () => {
       mockReadAsStringAsync.mockResolvedValue(await lockedPdfBase64());
       await extractPdfPages('file:///a.pdf', [0]);
-      expect(await writtenPageDrawsText()).toBe(true);
-      await splitPdfFile('file:///a.pdf', 1, 1);
       expect(await writtenPageDrawsText()).toBe(true);
     });
 

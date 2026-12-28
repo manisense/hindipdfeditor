@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import expo.modules.kotlin.exception.Exceptions
@@ -52,8 +53,9 @@ class PdfPageImageModule : Module() {
     // scale is unitless (output px per PDF point) - callers pass 2-3x per
     // hindi-pdf-editor-spec.md's performance constraint (Section 4.1/AGENTS.md), not
     // an arbitrarily higher number.
-    AsyncFunction("renderPage") { uri: String, page: Int, scale: Double ->
-      renderPage(uri, page, scale)
+    // quality is the JPEG quality (1-100); callers that leave it out get DEFAULT_JPEG_QUALITY.
+    AsyncFunction("renderPage") { uri: String, page: Int, scale: Double, quality: Int? ->
+      renderPage(uri, page, scale, (quality ?: DEFAULT_JPEG_QUALITY).coerceIn(1, 100))
     }
 
     // All Int params are background-image px (the same space PageState.imagePxWidth/Height and
@@ -76,6 +78,11 @@ class PdfPageImageModule : Module() {
     // paper color for mask fills.
     AsyncFunction("sampleTextColor") { uri: String, xPx: Int, yPx: Int, wPx: Int, hPx: Int ->
       sampleTextColor(uri, xPx, yPx, wPx, hPx)
+    }
+
+    // Name of a file another app shared through a content:// URI.
+    AsyncFunction("getDisplayName") { uri: String ->
+      displayName(uri)
     }
 
     // Checks if the app has broad device storage permission
@@ -111,6 +118,16 @@ class PdfPageImageModule : Module() {
   // rendered at a proportionally lower scale by PdfRenderService.
   private val maxRenderPixels = 16_000_000L
 
+  /** The name another app gives the file behind a content URI, or null when it gives none. */
+  private fun displayName(uriString: String): String? =
+    context.contentResolver.query(
+      Uri.parse(uriString),
+      arrayOf(OpenableColumns.DISPLAY_NAME),
+      null,
+      null,
+      null
+    )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+
   private fun openSource(uriString: String): ParcelFileDescriptor = try {
     openParcelFileDescriptor(uriString)
   } catch (e: Exception) {
@@ -120,11 +137,24 @@ class PdfPageImageModule : Module() {
   private fun pageCount(uriString: String): Int =
     openSource(uriString).use { pfd -> renderClient.pageCount(pfd, uriString) }
 
-  private fun renderPage(uriString: String, pageIndex: Int, scale: Double): PageImageResult {
+  private fun renderPage(
+    uriString: String,
+    pageIndex: Int,
+    scale: Double,
+    quality: Int
+  ): PageImageResult {
     val outputFile = File(appContext.cacheDirectory, "pdf-page-image-${UUID.randomUUID()}.jpg")
     try {
       val rendered = openSource(uriString).use { pfd ->
-        renderClient.renderPage(pfd, uriString, pageIndex, scale, maxRenderPixels, outputFile)
+        renderClient.renderPage(
+          pfd,
+          uriString,
+          pageIndex,
+          scale,
+          quality,
+          maxRenderPixels,
+          outputFile
+        )
       }
       return PageImageResult(
         uri = Uri.fromFile(outputFile).toString(),
@@ -595,5 +625,10 @@ class PdfPageImageModule : Module() {
       }
       isGranted
     }
+  }
+
+  private companion object {
+    /** JPEG quality for page images that are edited, read by OCR and printed. */
+    const val DEFAULT_JPEG_QUALITY = 97
   }
 }

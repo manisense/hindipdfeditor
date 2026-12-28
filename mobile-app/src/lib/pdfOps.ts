@@ -123,82 +123,105 @@ export async function extractPdfPages(sourceUri: string, pageIndices: number[]):
   return await savePdfBase64ToCache(outputBase64, 'split');
 }
 
+/** Render scale (px per PDF point) and JPEG quality (1 to 100, unitless) for compressed pages. */
+export type CompressQuality = { scale: number; quality: number };
+
+export type CompressedPdf = {
+  uri: string;
+  /** Size of the source file, in bytes; 0 when unknown. */
+  originalBytes: number;
+  /** Size of the new file, in bytes. */
+  compressedBytes: number;
+  /** True when the pages were only repacked, so their text can still be selected. */
+  keepsText: boolean;
+};
+
 /**
- * Extracts an inclusive 1-based page range into a new PDF.
- *
- * @param sourceUri Local URI of the source PDF.
- * @param fromPage 1-based start page (inclusive).
- * @param toPage 1-based end page (inclusive).
+ * Source size, in bytes, above which the lossless repack is skipped: it holds the whole file in
+ * memory, while drawing pages one by one does not.
  */
-export async function splitPdfFile(
-  sourceUri: string,
-  fromPage: number,
-  toPage: number,
-): Promise<string> {
-  const base64 = await readBase64(sourceUri);
-  const srcDoc = await loadSourcePdf(base64);
-  const pageCount = srcDoc.getPageCount();
+const MAX_REPACK_BYTES = 40 * 1024 * 1024;
 
-  if (fromPage < 1 || toPage > pageCount || fromPage > toPage) {
-    throw new Error(`Page range must be between 1 and ${pageCount}`);
+/** Size in bytes of the data a base64 string encodes (within 2 bytes). */
+const base64Bytes = (base64: string) => Math.floor((base64.length * 3) / 4);
+
+/**
+ * The source saved again with its objects packed together. Null when it can't be parsed, or when
+ * the pages found are not the `pageCount` pages the phone's renderer sees.
+ */
+async function repackPdf(sourceUri: string, pageCount: number): Promise<string | null> {
+  try {
+    const source = await loadSourcePdf(await readBase64(sourceUri));
+    if (source.getPageCount() !== pageCount) return null;
+    return await source.saveAsBase64();
+  } catch (error) {
+    console.warn('Could not repack the PDF; drawing its pages instead', error);
+    return null;
   }
-
-  const indices = Array.from({ length: toPage - fromPage + 1 }, (_, i) => fromPage - 1 + i);
-  const outDoc = await PDFDocument.create();
-  const copiedPages = await outDoc.copyPages(srcDoc, indices);
-  for (const page of copiedPages) {
-    outDoc.addPage(page);
-  }
-
-  const outputBase64 = await outDoc.saveAsBase64();
-  return await savePdfBase64ToCache(outputBase64, 'split');
 }
 
 /**
- * Compresses a PDF by rasterizing each page with native PdfRenderer and rebuilding with optimized JPEGs.
- * Page point dimensions are strictly preserved.
+ * Makes a smaller copy of a PDF: each page drawn as one JPEG, or the pages only repacked when
+ * that is at least as small, because repacking keeps their text. Page sizes stay the same. The
+ * copy can still be larger than the source, so compare the sizes before calling it smaller.
+ *
+ * @param pageCount Number of pages in the source.
+ * @param onPage Called before each page is drawn, with its 1-based number. Throw from it to stop.
  */
 export async function compressPdfFile(
   sourceUri: string,
   pageCount: number,
-  scale = 2,
-): Promise<{ uri: string; originalBytes: number; compressedBytes: number; pageCount: number }> {
-  const sourceInfo = await FileSystem.getInfoAsync(sourceUri);
-  const originalBytes =
-    sourceInfo.exists && typeof sourceInfo.size === 'number' ? sourceInfo.size : 0;
+  { scale, quality }: CompressQuality,
+  onPage?: (page: number) => void,
+): Promise<CompressedPdf> {
+  const info = await FileSystem.getInfoAsync(sourceUri);
+  const originalBytes = info.exists && typeof info.size === 'number' ? info.size : 0;
+  const repacked = originalBytes <= MAX_REPACK_BYTES ? await repackPdf(sourceUri, pageCount) : null;
+  const limitBytes = repacked ? base64Bytes(repacked) : Infinity;
 
+  const drawn = await drawPagesAsJpegs(
+    sourceUri,
+    pageCount,
+    { scale, quality },
+    limitBytes,
+    onPage,
+  );
+  const keepsText = repacked !== null && (drawn === null || base64Bytes(drawn) >= limitBytes);
+  const output = keepsText ? repacked : drawn;
+  if (output === null) throw new Error('Compression produced no output');
+  return {
+    uri: await savePdfBase64ToCache(output, 'compressed'),
+    originalBytes,
+    compressedBytes: base64Bytes(output),
+    keepsText,
+  };
+}
+
+/** A PDF (base64) of page pictures; null as soon as the pictures pass `limitBytes` bytes. */
+async function drawPagesAsJpegs(
+  sourceUri: string,
+  pageCount: number,
+  { scale, quality }: CompressQuality,
+  limitBytes: number,
+  onPage?: (page: number) => void,
+): Promise<string | null> {
   const outDoc = await PDFDocument.create();
-
+  let drawnBytes = 0;
   for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
-    // Rasterize page to high-quality JPEG using native PdfRenderer
-    const image = await renderPage(sourceUri, pageIndex, scale);
+    onPage?.(pageIndex + 1);
+    const image = await renderPage(sourceUri, pageIndex, scale, quality);
     const jpegBase64 = await readBase64(image.uri).finally(() =>
       FileSystem.deleteAsync(image.uri, { idempotent: true }).catch(() => undefined),
     );
-    const embeddedJpg = await outDoc.embedJpg(jpegBase64);
-
+    drawnBytes += base64Bytes(jpegBase64);
+    if (drawnBytes > limitBytes) return null;
     const { widthPt, heightPt } = image;
-    const page = outDoc.addPage([widthPt, heightPt]);
-    page.drawImage(embeddedJpg, {
+    outDoc.addPage([widthPt, heightPt]).drawImage(await outDoc.embedJpg(jpegBase64), {
       x: 0,
       y: 0,
       width: widthPt,
       height: heightPt,
     });
   }
-
-  const outputBase64 = await outDoc.saveAsBase64();
-  const outputUri = await savePdfBase64ToCache(outputBase64, 'compressed');
-  const outInfo = await FileSystem.getInfoAsync(outputUri);
-  const compressedBytes =
-    outInfo.exists && typeof outInfo.size === 'number'
-      ? outInfo.size
-      : Math.floor((outputBase64.length * 3) / 4);
-
-  return {
-    uri: outputUri,
-    originalBytes,
-    compressedBytes,
-    pageCount,
-  };
+  return outDoc.saveAsBase64();
 }

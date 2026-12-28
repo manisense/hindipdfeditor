@@ -12,8 +12,8 @@ internal object PdfRenderProtocol {
   const val TRANSACTION_PAGE_COUNT = android.os.IBinder.FIRST_CALL_TRANSACTION
 
   /**
-   * In: fd, pageIndex (int), scale (double, px per PDF point), maxPixels (long, px), output path
-   * (string). Out: status, then pxWidth (int, px), pxHeight (int, px), widthPt (int, pt),
+   * In: fd, pageIndex (int), scale (double, px per PDF point), quality (int, 1-100), maxPixels
+   * (long, px), output path (string). Out: status, then pxWidth (int, px), pxHeight (int, px), widthPt (int, pt),
    * heightPt (int, pt); or pageCount (int) for [STATUS_PAGE_NOT_FOUND]; or message (string).
    */
   const val TRANSACTION_RENDER = android.os.IBinder.FIRST_CALL_TRANSACTION + 1

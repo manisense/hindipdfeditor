@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { View } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import * as DocumentPicker from 'expo-document-picker';
@@ -32,15 +32,13 @@ import { discardTemporaryOutput, persistOutput } from '../lib/persistOutput';
 import { ToolDoneScreen } from '../screens/ToolDoneScreen';
 import { ToolFileRow } from '../screens/tools/ToolFileRow';
 import { ToolPickPrompt } from '../screens/tools/ToolPickPrompt';
+import { ToolWorking } from '../screens/tools/ToolWorking';
 import { pagesLabel } from '../screens/tools/toolText';
 import { useSavedFileActions, type SavedFile } from '../screens/tools/useSavedFileActions';
 import type { DocumentState, PageState } from '../state/editStore';
 import { useRecentFilesStore, type RecentFile } from '../state/recentFilesStore';
-import { Icon } from '../ui/Icon';
-import { PillButton } from '../ui/PillButton';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { ToolScaffold } from '../ui/ToolScaffold';
-import { uiDark } from '../ui/tokens';
 import { UiText } from '../ui/UiText';
 import { commonErrors, useErrorDialog } from '../ui/useErrorDialog';
 
@@ -155,6 +153,8 @@ export function TranslatePdfTool({ initialFileUri, initialFileName, onClose, onO
   /** Id of the run that may still update the screen; Cancel and unmount bump it. */
   const runIdRef = useRef(0);
 
+  const showInitialFileError = useEffectEvent(() => showError(errors.open));
+
   useEffect(() => {
     if (!initialFileUri) return;
     let isMounted = true;
@@ -163,7 +163,10 @@ export function TranslatePdfTool({ initialFileUri, initialFileName, onClose, onO
         if (!isMounted) return;
         setSelectedDoc(doc);
       })
-      .catch((err) => console.warn('Failed to load initial file in TranslatePdfTool', err));
+      .catch((err) => {
+        console.warn('Failed to load initial file in TranslatePdfTool', err);
+        if (isMounted) showInitialFileError();
+      });
     return () => {
       isMounted = false;
     };
@@ -454,49 +457,16 @@ export function TranslatePdfTool({ initialFileUri, initialFileName, onClose, onO
                 `पृष्ठ ${progress.page} की ${progress.lines} पंक्तियों का अनुवाद`,
               )
             : tx('Assembling final translated document', 'अनुवादित फ़ाइल बन रही है');
-    const fraction = progressFraction(progress);
     return (
-      <ToolScaffold title={title} leadingIcon="close" onLeading={cancel}>
-        <View style={{ paddingTop: 96, paddingHorizontal: 32, alignItems: 'center', gap: 12 }}>
-          <Icon name="translate" size={48} color={ui.category.translate} />
-          <UiText variant="title" accessibilityRole="header" style={{ marginTop: 8 }}>
-            {tx('Translating', 'अनुवाद हो रहा है')}
-          </UiText>
-          <UiText
-            variant="body"
-            color={ui.inkLabel}
-            accessibilityLiveRegion="polite"
-            style={{ textAlign: 'center' }}
-          >
-            {message}
-          </UiText>
-          <View
-            accessibilityRole="progressbar"
-            accessibilityValue={{ min: 0, max: 100, now: Math.round(fraction * 100) }}
-            style={{
-              alignSelf: 'stretch',
-              height: 6,
-              marginTop: 12,
-              borderRadius: 9999,
-              backgroundColor: ui === uiDark ? ui.fill : '#E4E4E7',
-              overflow: 'hidden',
-            }}
-          >
-            <View
-              style={{
-                width: `${Math.round(fraction * 100)}%`,
-                height: '100%',
-                borderRadius: 9999,
-                backgroundColor: ui.brand,
-              }}
-            />
-          </View>
-          <UiText variant="meta" color={ui.inkSecondary} style={{ marginTop: 12 }}>
-            {tx('Keep the app open until it finishes.', 'पूरा होने तक ऐप खुला रखें।')}
-          </UiText>
-          <PillButton kind="text" title={tx('Cancel', 'रद्द करें')} onPress={cancel} />
-        </View>
-      </ToolScaffold>
+      <ToolWorking
+        title={title}
+        icon="translate"
+        iconColor={ui.category.translate}
+        heading={tx('Translating', 'अनुवाद हो रहा है')}
+        message={message}
+        fraction={progressFraction(progress)}
+        onCancel={cancel}
+      />
     );
   }
 
