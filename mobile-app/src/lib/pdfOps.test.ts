@@ -1,4 +1,10 @@
-import { PDFDocument } from '@cantoo/pdf-lib';
+import {
+  decodePDFRawStream,
+  PDFArray,
+  PDFDocument,
+  PDFRawStream,
+  StandardFonts,
+} from '@cantoo/pdf-lib';
 
 const mockReadAsStringAsync = jest.fn<Promise<string>, [string, unknown?]>();
 const mockGetInfoAsync = jest.fn();
@@ -33,6 +39,30 @@ async function createTestPdfBase64(pageCount: number): Promise<string> {
     doc.addPage([595, 842]);
   }
   return doc.saveAsBase64();
+}
+
+async function lockedPdfBase64(userPassword = ''): Promise<string> {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  doc.addPage([300, 300]).drawText('LOCKED', { x: 20, y: 100, font });
+  doc.encrypt({ ownerPassword: 'owner', userPassword });
+  return Buffer.from(await doc.save({ useObjectStreams: false })).toString('base64');
+}
+
+/** True when page 1 of the PDF last written by the code under test still draws text. */
+async function writtenPageDrawsText(): Promise<boolean> {
+  const calls = mockWriteAsStringAsync.mock.calls;
+  const doc = await PDFDocument.load(calls[calls.length - 1][1] as string);
+  const contents = doc.getPage(0).node.Contents();
+  const streams =
+    contents instanceof PDFArray
+      ? contents.asArray().map((ref) => doc.context.lookup(ref))
+      : [contents];
+  return streams.some(
+    (stream) =>
+      stream instanceof PDFRawStream &&
+      Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1').includes('Tj'),
+  );
 }
 
 describe('pdfOps', () => {
@@ -159,6 +189,27 @@ describe('pdfOps', () => {
       const size = output.getPage(0).getSize();
       expect(size.width).toBeCloseTo(595);
       expect(size.height).toBeCloseTo(842);
+    });
+  });
+
+  describe('owner-locked PDFs', () => {
+    it('merge keeps their pages', async () => {
+      mockReadAsStringAsync.mockResolvedValue(await lockedPdfBase64());
+      await mergePdfFiles(['file:///a.pdf', 'file:///b.pdf']);
+      expect(await writtenPageDrawsText()).toBe(true);
+    });
+
+    it('extract and split keep their pages', async () => {
+      mockReadAsStringAsync.mockResolvedValue(await lockedPdfBase64());
+      await extractPdfPages('file:///a.pdf', [0]);
+      expect(await writtenPageDrawsText()).toBe(true);
+      await splitPdfFile('file:///a.pdf', 1, 1);
+      expect(await writtenPageDrawsText()).toBe(true);
+    });
+
+    it('refuses a PDF that needs a password to open', async () => {
+      mockReadAsStringAsync.mockResolvedValue(await lockedPdfBase64('user'));
+      await expect(mergePdfFiles(['file:///a.pdf', 'file:///b.pdf'])).rejects.toThrow(/password/i);
     });
   });
 });

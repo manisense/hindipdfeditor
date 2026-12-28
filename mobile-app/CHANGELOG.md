@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here, grouped by phase (see `hindi-pdf-editor-spec.md` Section 10 for the phase definitions). Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased] — Fixes from the December review
+
+### Fixed
+
+- Merge and Split keep the pages of PDFs that are locked against changes. Before, those pages came out blank and the app still said the file was saved. A PDF that needs a password to open is now refused with the existing "may be locked" message.
+
 ## [Unreleased] — Translation on Cloudflare Workers AI, 16 December 2026 (server only)
 
 ### Changed
