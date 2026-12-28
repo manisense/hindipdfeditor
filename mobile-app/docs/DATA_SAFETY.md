@@ -42,6 +42,7 @@ Use these answers when filling out **Play Console → App content → Data safet
 - Data encrypted in transit (TLS)
 - Users can use app fully offline without AI feature
 - AI credential is server-side only; content is not written to quota storage or content logs
+- To stop misuse, the AI service counts characters per day against an anonymous app ID and a scrambled form of your network address that changes daily. These counts are deleted after about 8 days.
 
 ## Public URLs
 

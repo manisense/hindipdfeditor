@@ -17,6 +17,7 @@ import { deleteExpiredQuotaRows, D1QuotaStore, type QuotaStore } from "./quota";
 import { createSession, verifySession } from "./session";
 import { translateWithProviders } from "./translationProviders";
 import { verifyTurnstile } from "./turnstile";
+import { OCR_UNITS, translationUnits, usageLimits } from "./usage";
 
 export type AppDependencies = {
   fetchImpl?: typeof fetch;
@@ -91,8 +92,10 @@ function parseOcrRequest(value: unknown): OcrRequest {
     request.version !== AI_API_VERSION ||
     typeof request.requestId !== "string" ||
     request.requestId.trim() === "" ||
+    request.requestId.length > AI_LIMITS.maxIdCharacters ||
     typeof request.jobId !== "string" ||
     request.jobId.trim() === "" ||
+    request.jobId.length > AI_LIMITS.maxIdCharacters ||
     !Number.isInteger(request.page) ||
     (request.page ?? -1) < 0 ||
     request.consent !== true ||
@@ -244,6 +247,16 @@ export async function handleRequest(
           true,
         );
       }
+      if (
+        Number(request.headers.get("Content-Length") ?? 0) >
+        AI_LIMITS.maxTranslationRequestBytes
+      ) {
+        throw new ApiError(
+          "PAYLOAD_TOO_LARGE",
+          "The translation request exceeds the allowed size.",
+          413,
+        );
+      }
       const value = await readJson(request);
       requestId = requestIdFrom(value);
       let translationRequest;
@@ -264,6 +277,11 @@ export async function handleRequest(
         usageDay(now),
         translationRequest.jobId,
         translationRequest.lines.map((line) => line.page),
+      );
+      await quotaStore.charge(
+        await usageLimits(request, env, session.actorId, usageDay(now)),
+        usageDay(now),
+        translationUnits(translationRequest.lines),
       );
       const body = await translateWithProviders(
         translationRequest,
@@ -320,6 +338,11 @@ export async function handleRequest(
         usageDay(now),
         ocrRequest.jobId,
         [ocrRequest.page],
+      );
+      await quotaStore.charge(
+        await usageLimits(request, env, session.actorId, usageDay(now)),
+        usageDay(now),
+        OCR_UNITS,
       );
       const body = await ocrWithGemini(ocrRequest, env, fetchImpl);
       const response = jsonResponse(request, env, body);

@@ -6,7 +6,11 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import type { Env } from "../src/env";
-import { ocrWithGemini, translateWithGemini } from "../src/gemini";
+import {
+  geminiTimeoutMs,
+  ocrWithGemini,
+  translateWithGemini,
+} from "../src/gemini";
 
 const env = {
   GEMINI_API_KEY: "secret-key",
@@ -302,4 +306,12 @@ describe("Gemini OCR boundary", () => {
       code: "INVALID_OUTPUT",
     });
   });
+});
+
+it("keeps the slowest fallback inside the apps' 35 s timeout", () => {
+  const workersAi = 12_000;
+  expect(workersAi + 2 * geminiTimeoutMs(5)).toBeLessThanOrEqual(31_000);
+  // Without Workers AI the whole request goes to Gemini, which gets longer for its 40 lines.
+  expect(2 * geminiTimeoutMs(40)).toBeLessThanOrEqual(31_000);
+  expect(geminiTimeoutMs(40)).toBeGreaterThan(geminiTimeoutMs(5));
 });

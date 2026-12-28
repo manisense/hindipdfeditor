@@ -33,7 +33,7 @@ If you explicitly use **AI OCR** or **Translate**:
 - Translate sends detected source-language lines, not the whole PDF, through the same service to Cloudflare Workers AI. If Workers AI fails or a line fails our checks, those lines go to Google's Gemini API instead.
 - The Gemini API credential is held only as a server secret and is never shipped in the app.
 - Gemini requests are made with response storage disabled. Cloudflare and Google still process submitted content under their applicable API terms and privacy practices.
-- Anonymous daily quota records expire after operational retention; document content is not stored in our quota database or content logs.
+- To stop misuse, the AI service counts characters per day against an anonymous app ID and a scrambled form of your network address that changes daily. These counts are deleted after about 8 days. Document content is not stored in our quota database or content logs.
 
 You can use the full app without this feature; on-device OCR (ML Kit) works offline with no network call.
 

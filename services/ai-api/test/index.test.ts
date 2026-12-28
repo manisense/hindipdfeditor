@@ -1,4 +1,7 @@
-import { AI_API_VERSION } from "@hindipdfeditor/translation-contract";
+import {
+  AI_API_VERSION,
+  parseTranslationRequest,
+} from "@hindipdfeditor/translation-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Env } from "../src/env";
@@ -267,4 +270,121 @@ describe("AI API router", () => {
       ],
     });
   });
+});
+
+it("refuses oversized context and ids", () => {
+  const base = {
+    version: AI_API_VERSION,
+    requestId: "request-1",
+    jobId: "job-1",
+    direction: "hi-en",
+  };
+  const line = { id: "1", page: 0, text: "नमस्ते" };
+  const tooLong = "x".repeat(1_001);
+  for (const field of ["contextBefore", "contextAfter", "block"]) {
+    expect(() =>
+      parseTranslationRequest({
+        ...base,
+        lines: [{ ...line, [field]: tooLong }],
+      }),
+    ).toThrow(field);
+  }
+  expect(() =>
+    parseTranslationRequest({ ...base, jobId: "j".repeat(201), lines: [line] }),
+  ).toThrow("jobId");
+  expect(
+    parseTranslationRequest({
+      ...base,
+      lines: [{ ...line, contextBefore: "x".repeat(1_000) }],
+    }).lines,
+  ).toHaveLength(1);
+});
+
+it("refuses an OCR job id over the length limit", async () => {
+  const { token } = await createSession(
+    "android-installation-123456",
+    "android",
+    SECRET,
+    NOW,
+  );
+  const response = await handleRequest(
+    request(
+      "/v1/ocr",
+      {
+        version: AI_API_VERSION,
+        requestId: "request-1",
+        jobId: "j".repeat(201),
+        page: 0,
+        consent: true,
+        imageBase64: "AAAA",
+        mimeType: "image/png",
+        imagePxWidth: 1,
+        imagePxHeight: 1,
+      },
+      { Authorization: `Bearer ${token}` },
+    ),
+    environment(),
+    undefined,
+    {
+      fetchImpl: vi.fn<typeof fetch>(),
+      now: () => NOW,
+      quotaStore: new MemoryQuotaStore(),
+    },
+  );
+  expect(response.status).toBe(400);
+});
+
+it("refuses AI calls once the shared daily cap is used, before calling a model", async () => {
+  const env = { ...environment(), AI_DAILY_UNITS_GLOBAL: "3" };
+  const { token } = await createSession(
+    "android-installation-123456",
+    "android",
+    SECRET,
+    NOW,
+  );
+  const fetchImpl = vi.fn<typeof fetch>();
+  const authorization = { Authorization: `Bearer ${token}` };
+  const base = {
+    version: AI_API_VERSION,
+    requestId: "request-1",
+    jobId: "job-1",
+  };
+  for (const [path, body] of [
+    [
+      "/v1/translate",
+      {
+        ...base,
+        direction: "hi-en",
+        lines: [{ id: "1", page: 0, text: "नमस्ते" }],
+      },
+    ],
+    [
+      "/v1/ocr",
+      {
+        ...base,
+        page: 0,
+        consent: true,
+        imageBase64: "AAAA",
+        mimeType: "image/png",
+        imagePxWidth: 1,
+        imagePxHeight: 1,
+      },
+    ],
+  ] as const) {
+    const response = await handleRequest(
+      request(path, body, authorization),
+      env,
+      undefined,
+      {
+        fetchImpl,
+        now: () => NOW,
+        quotaStore: new MemoryQuotaStore(),
+      },
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      error: { code: "FEATURE_DISABLED" },
+    });
+  }
+  expect(fetchImpl).not.toHaveBeenCalled();
 });
