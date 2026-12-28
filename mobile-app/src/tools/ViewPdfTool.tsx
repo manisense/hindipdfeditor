@@ -182,6 +182,12 @@ export function ViewPdfTool({ initialFile, onClose, onOpenEditor, onOpenTranslat
     showError({ ...commonErrors(tx).open, onRetry: () => void pickFile() });
   };
   const reportOpenError = useEffectEvent(showOpenError);
+  /** Shows a file passed in and moves it to the top of the recent files. */
+  const showInitialFile = useEffectEvent((file: RecentFile, total: number) => {
+    const opened = { ...file, pageCount: total };
+    setDoc({ file: opened, pageCount: total });
+    void addFile(opened);
+  });
 
   // `loading` starts true when a file was passed in; this loads it once.
   useEffect(() => {
@@ -189,7 +195,7 @@ export function ViewPdfTool({ initialFile, onClose, onOpenEditor, onOpenTranslat
     let active = true;
     getPageCount(initialFile.uri)
       .then((total) => {
-        if (active) setDoc({ file: { ...initialFile, pageCount: total }, pageCount: total });
+        if (active) showInitialFile(initialFile, total);
       })
       .catch((error: unknown) => {
         if (active) reportOpenError(error);

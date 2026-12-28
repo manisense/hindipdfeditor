@@ -24,7 +24,7 @@ const config: ExpoConfig = {
   name: 'Hindi PDF Editor',
   slug: 'hindipdfeditor',
   owner: 'hindipdf',
-  version: '1.1.0',
+  version: '1.2.0',
   // No manifest lock: tablets and foldables rotate (Play's large-screen guidance, and Android 16
   // ignores the lock there anyway). Phones stay portrait via src/hooks/useOrientationPolicy.ts.
   orientation: 'default',
@@ -33,7 +33,7 @@ const config: ExpoConfig = {
   scheme: 'hindipdfeditor',
   android: {
     package: 'com.hindipdfeditor.app',
-    versionCode: 8,
+    versionCode: 9,
     allowBackup: false,
     adaptiveIcon: {
       backgroundColor: '#1843DD',
@@ -56,6 +56,15 @@ const config: ExpoConfig = {
       'android.permission.RECORD_AUDIO',
       'android.permission.CAMERA',
     ],
+    // Lists the app under "Open with" for PDFs in WhatsApp, Gmail and file managers. "Share" comes
+    // from the expo-sharing plugin below; src/lib/incomingPdf.ts receives both.
+    intentFilters: [
+      {
+        action: 'VIEW',
+        category: ['DEFAULT', 'BROWSABLE'],
+        data: [{ scheme: 'content', mimeType: 'application/pdf' }],
+      },
+    ],
     playStoreUrl: 'https://play.google.com/store/apps/details?id=com.hindipdfeditor.app',
   },
   runtimeVersion: {
@@ -77,7 +86,7 @@ const config: ExpoConfig = {
     'expo-status-bar',
     'expo-system-ui',
     'expo-asset',
-    'expo-sharing',
+    ['expo-sharing', { android: { enabled: true, singleShareMimeTypes: ['application/pdf'] } }],
     'expo-font',
     'expo-updates',
     [

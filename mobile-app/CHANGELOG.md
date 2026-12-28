@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented here, grouped by phase (see `hindi-pdf-editor-spec.md` Section 10 for the phase definitions). Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased] — 1.2.0: Compress, saved files and opening from other apps, 29 December 2026
+
+Native change, so this needs a new build and can't go over the air. Checked with unit tests, a compile of the native module, the real compress code on six PDFs, and a browser preview. **Not verified on a device.**
+
+### Added
+
+- The app is listed under "Open with" and "Share" for PDFs in WhatsApp, Gmail and file managers (ADR 0017).
+- The Files menu has Translate, Merge, Split and Compress, and Delete for PDFs the app saved.
+- Compress shows the page it is on and can be cancelled.
+
+### Fixed
+
+- Compress makes files smaller. It saved page pictures at near-lossless quality, so ordinary PDFs came out several times bigger. Now each level has its own picture quality, a PDF that packs smaller without pictures keeps its text, and the app says so when no smaller copy is possible.
+- Saved PDFs no longer disappear from Files after 30 newer files, after another file with the same name, or through "Remove from list". Ones that were already lost come back.
+- Split starts with no pages chosen, shows its grid at once, and still opens when one page can't be drawn.
+- Files: name and size order are one list without date headings, "Oldest first" starts with the oldest, an unknown page count is left out instead of shown as 1, search matches both ways of typing ज़ and ड़, and previews are not drawn again after every tool.
+- PDFs opened from Files now show under Recent files on Home.
+- Split, Compress and Translate say when a chosen file can't be opened. Share and pick errors in Files are shown too.
+- "Save a copy" keeps the file's name instead of adding "-edited".
+
 ## [Unreleased] — Editor opens at once and keeps your pages sharp, 29 December 2026
 
 Checked with unit tests, a browser preview of the app, and the export code run on eight real PDFs with Chromium printing in place of Android's. **Not verified on a device.**
