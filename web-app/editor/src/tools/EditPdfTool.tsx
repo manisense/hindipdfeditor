@@ -1895,7 +1895,15 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
             exitToolMode();
           }}
         >
-          <section className="app__toolbar-card">
+          <section
+            className="app__toolbar-card"
+            onFocus={({ target }) => {
+              // The rows swipe on phones, and browsers leave a half-visible button where it is.
+              // Keyboard focus only: scrolling during a tap would move the button off the finger.
+              if (target.matches(":focus-visible"))
+                target.scrollIntoView({ block: "nearest", inline: "nearest" });
+            }}
+          >
             <div className="app__toolbar-row app__toolbar-row--document">
               {document.pages.length > 1 ? (
                 <div className="app__pager">

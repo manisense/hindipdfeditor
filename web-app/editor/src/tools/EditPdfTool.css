@@ -213,6 +213,7 @@
 
   .app__toolbar-row {
     min-width: 0;
+    scroll-padding-inline: 0 32px;
   }
 
   .app__toolbar-row--ai,

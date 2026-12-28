@@ -4,7 +4,7 @@
 
 ### Fixed
 - Merge PDF and Split PDF keep the pages of PDFs that are locked against changes. Before, those pages came out blank and the tool still said the file was ready. A PDF that needs a password to open now gives the password message.
-- On a phone, the PDF is visible as soon as it opens in the editor. The tool buttons sit in rows that swipe; before, they were stacked and pushed the page off the screen.
+- On a phone, the PDF is visible as soon as it opens in the editor. The tool buttons sit in rows that swipe; before, they were stacked and pushed the page off the screen. Moving with the Tab key brings each button fully into view.
 - When Cloudflare Workers AI is slow, the Gemini backup now answers within the 35 seconds the apps wait. Before, a slow translation could fail just before it finished.
 - An AI request refused at the daily limit no longer uses up part of that limit.
 

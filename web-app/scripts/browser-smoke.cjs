@@ -165,6 +165,20 @@ const { chromium } = require("playwright");
     () => document.querySelector(".pdf-page-viewer").getBoundingClientRect().top + window.scrollY,
   );
   if (pageTop > 560) throw new Error("PDF starts too far down on a phone: " + Math.round(pageTop));
+  const toolbarButtons = page.locator(".app__toolbar-row button:enabled");
+  await toolbarButtons.first().focus();
+  for (let index = 1; index < (await toolbarButtons.count()); index += 1) {
+    await page.keyboard.press("Tab");
+    const cutOff = await page.evaluate(() => {
+      const { left, right } = document.activeElement.getBoundingClientRect();
+      return left < 0 || right > window.innerWidth ? document.activeElement.textContent.trim() : "";
+    });
+    if (cutOff) throw new Error("Tab leaves a toolbar button cut off: " + cutOff);
+  }
+  await page.evaluate(() => {
+    document.activeElement.blur();
+    for (const row of document.querySelectorAll(".app__toolbar-row")) row.scrollLeft = 0;
+  });
   await page.screenshot({
     path: path.join(outputDir, "hindi-editor-loaded.png"),
     fullPage: true,
