@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import type { TranslationDirection } from '@hindipdfeditor/translation-contract';
+import { AI_LIMITS, type TranslationDirection } from '@hindipdfeditor/translation-contract';
 
 import { useUi } from '../hooks/useAppTheme';
 import { useTx } from '../i18n';
@@ -17,6 +17,7 @@ import { getPageCount, renderPage, sampleAverageColor } from '../lib/pdfToImages
 import { translationJobId } from '../lib/translationJobId';
 import { geometryForTranslatedLine, successfulTranslations } from '../lib/translateEdits';
 import {
+  assertTranslatablePageCount,
   classifyTranslateFailure,
   NoTextFoundError,
   TextDetectionError,
@@ -100,6 +101,11 @@ function failureMessage(
       return tx(
         "The text on a page couldn't be read. Try again, or try another copy of the file.",
         'एक पृष्ठ का टेक्स्ट पढ़ा नहीं जा सका। फिर से करें, या फ़ाइल की दूसरी कॉपी आज़माएँ।',
+      );
+    case 'too-long':
+      return tx(
+        `Translate works on PDFs of up to ${AI_LIMITS.maxDocumentPages} pages. Use the Split tool to take out the pages you need.`,
+        `अनुवाद ${AI_LIMITS.maxDocumentPages} पृष्ठों तक की PDF पर काम करता है। "अलग करें" टूल से ज़रूरी पृष्ठ निकालें।`,
       );
     case 'no-text':
       return direction === 'hi-en'
@@ -191,9 +197,11 @@ export function TranslatePdfTool({ initialFileUri, initialFileName, onClose, onO
     };
     const total = selectedDoc.pageCount;
     setProgress({ step: 'reading', page: 1, total });
+    const pages: PageState[] = [];
+    let thumbnailUri: string | undefined;
     try {
+      assertTranslatablePageCount(total);
       // 1. Rasterize pages
-      const pages: PageState[] = [];
       for (let i = 0; i < total; i++) {
         throwIfCancelled();
         setProgress({ step: 'reading', page: i + 1, total });
@@ -362,11 +370,12 @@ export function TranslatePdfTool({ initialFileUri, initialFileName, onClose, onO
         await FileSystem.deleteAsync(output.uri, { idempotent: true }).catch(() => undefined);
         return;
       }
+      thumbnailUri = pages[0]?.backgroundImageUri;
       await addRecentFile({
         name: output.name,
         hindiName: `${base}_अनुवादित.pdf`,
         uri: output.uri,
-        thumbnailUri: pages[0]?.backgroundImageUri,
+        thumbnailUri,
         sizeBytes: output.sizeBytes,
         pageCount: output.pageCount,
         category: 'downloads',
@@ -381,9 +390,16 @@ export function TranslatePdfTool({ initialFileUri, initialFileName, onClose, onO
         title: tx("Couldn't translate the PDF", 'PDF का अनुवाद नहीं हो सका'),
         body: failureMessage(failure, direction, tx),
         onRetry:
-          failure === 'quota' || failure === 'no-text' ? undefined : () => void runTranslation(),
+          failure === 'quota' || failure === 'no-text' || failure === 'too-long'
+            ? undefined
+            : () => void runTranslation(),
       });
     } finally {
+      for (const { backgroundImageUri } of pages) {
+        if (backgroundImageUri !== thumbnailUri) {
+          FileSystem.deleteAsync(backgroundImageUri, { idempotent: true }).catch(() => undefined);
+        }
+      }
       if (runIdRef.current === runId) setProgress(null);
     }
   };

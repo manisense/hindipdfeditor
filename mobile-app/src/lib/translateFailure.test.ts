@@ -1,5 +1,11 @@
+import { AI_LIMITS } from '@hindipdfeditor/translation-contract';
 import { AiServiceError } from './aiApiClient';
-import { classifyTranslateFailure, NoTextFoundError, TextDetectionError } from './translateFailure';
+import {
+  assertTranslatablePageCount,
+  classifyTranslateFailure,
+  NoTextFoundError,
+  TextDetectionError,
+} from './translateFailure';
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'id' }));
 jest.mock('expo-file-system/legacy', () => ({}));
@@ -36,4 +42,15 @@ describe('classifyTranslateFailure', () => {
     expect(classifyTranslateFailure(new Error('boom'))).toBe('unavailable');
     expect(classifyTranslateFailure('boom')).toBe('unavailable');
   });
+});
+
+it('refuses documents over the page limit', () => {
+  expect(() => assertTranslatablePageCount(AI_LIMITS.maxDocumentPages)).not.toThrow();
+  let error: unknown;
+  try {
+    assertTranslatablePageCount(AI_LIMITS.maxDocumentPages + 1);
+  } catch (e) {
+    error = e;
+  }
+  expect(classifyTranslateFailure(error)).toBe('too-long');
 });

@@ -172,7 +172,9 @@ export async function compressPdfFile(
   for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
     // Rasterize page to high-quality JPEG using native PdfRenderer
     const image = await renderPage(sourceUri, pageIndex, scale);
-    const jpegBase64 = await readBase64(image.uri);
+    const jpegBase64 = await readBase64(image.uri).finally(() =>
+      FileSystem.deleteAsync(image.uri, { idempotent: true }).catch(() => undefined),
+    );
     const embeddedJpg = await outDoc.embedJpg(jpegBase64);
 
     const { widthPt, heightPt } = image;
