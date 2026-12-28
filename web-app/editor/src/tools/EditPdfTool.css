@@ -211,20 +211,24 @@
     padding: 11px;
   }
 
-  .app__toolbar-row--ai,
-  .app__toolbar-row--modes {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .app__toolbar-row {
+    min-width: 0;
   }
 
+  .app__toolbar-row--ai,
   .app__toolbar-row--modes {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    flex-wrap: nowrap;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+    overflow-x: auto;
+    padding-right: 32px;
+    scrollbar-width: none;
   }
 
   .app__toolbar-row--ai .app-button,
   .app__toolbar-row--modes .app-button {
-    padding-inline: 8px;
-    width: 100%;
+    flex: none;
+    min-height: 44px;
   }
 
   .app__filename span {
@@ -237,21 +241,31 @@
 }
 
 @media (max-width: 430px) {
+  /* The file name on its own line, then page, undo, redo, preview and history on one that swipes. */
   .app__toolbar-row--document {
-    align-items: stretch;
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: auto auto;
+    justify-content: start;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
-  .app__filename {
-    flex-basis: 100%;
-    order: -1;
+  .app__toolbar-row--document > * {
+    grid-row: 2;
+    white-space: nowrap;
+  }
+
+  .app__toolbar-row--document > .app__filename {
+    grid-column: 1 / span 5;
+    grid-row: 1;
+    justify-self: start;
+    left: 0;
+    position: sticky;
   }
 
   .app__filename span {
     max-width: 74vw;
-  }
-
-  .app__toolbar-row--modes {
-    grid-template-columns: 1fr;
   }
 
   .app__loading-card {

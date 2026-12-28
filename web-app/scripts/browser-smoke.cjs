@@ -161,6 +161,10 @@ const { chromium } = require("playwright");
   if (JSON.stringify(events).includes("devanagari-fixture"))
     throw new Error("Filename in analytics");
   console.log("WORKFLOW_EVENTS", events);
+  const pageTop = await page.evaluate(
+    () => document.querySelector(".pdf-page-viewer").getBoundingClientRect().top + window.scrollY,
+  );
+  if (pageTop > 560) throw new Error("PDF starts too far down on a phone: " + Math.round(pageTop));
   await page.screenshot({
     path: path.join(outputDir, "hindi-editor-loaded.png"),
     fullPage: true,
