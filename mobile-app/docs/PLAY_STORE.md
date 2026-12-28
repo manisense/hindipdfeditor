@@ -42,6 +42,7 @@ EAS will:
 ## App content declarations
 
 - [ ] **Data safety** — use `docs/DATA_SAFETY.md`
+- [ ] **All files access** — complete the permission declaration for `MANAGE_EXTERNAL_STORAGE`. Core feature: the Files tab lists, searches and opens the PDFs on the phone. If Google refuses it, remove the permission and the device scan before release.
 - [ ] **Website** — use `https://hindipdfeditor.com`
 - [ ] **Support contact** — use `support@hindipdfeditor.com` or `https://hindipdfeditor.com/support/`
 - [ ] **Ads** — No ads
