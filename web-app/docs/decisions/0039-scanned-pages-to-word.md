@@ -17,6 +17,8 @@ All of this runs in the browser, on the page's pixels and Tesseract's output.
 - **English pages**: when the English model is sure of the page and the Hindi model found next to nothing, only the English reading counts.
 - **Layered scans**: office scanners store a page as one picture with one-colour masks over it. Masks no longer stop such a page from being treated as a scan.
 - **Wide gaps**: a row is split where a gap is wider than two line heights, so a label and its value are two lines. A piece is judged as part of its row: one well-read Hindi word shows that a row with handwriting on it is print.
+- **Cells that read as nothing**: a piece of a cell with no reading of its own keeps the page's reading, if that is sure and no wider than the piece.
+- **Bullets**: signs such as « © * at a line's start are misread bullets only when two or more lines on the page have them.
 
 ## Checked
 
