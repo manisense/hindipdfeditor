@@ -279,11 +279,17 @@ export function scanImageCoverage(
 const SCAN_BAND_WIDTH_SHARE = 0.9;
 /** Largest share of the page area (0–1) another image may have on a scanned page (a scanner logo). */
 const SCAN_EXTRA_IMAGE_SHARE = 0.05;
+/** A picture covering this share of the page (0–1) is the page itself. */
+const FULL_PAGE_SHARE = 0.95;
+/** An operator code no operator has, to leave a kind of image out. */
+const NO_OPERATOR = -1;
 
 /**
  * True when a page's images look like a scanned page: they cover at least
  * `MIN_SCAN_IMAGE_COVERAGE` of it, and every image is the scan itself (that large alone, or a
  * full-width band of one) or tiny (a scanner's logo). A designed page — a background picture with photos on it — is not a scan.
+ * Office scanners also split a page into a picture of the whole page and one-colour masks of its
+ * text drawn over parts of it: over a page-sized picture, masks are layers of the scan.
  * @param viewport Page viewport at scale 1 (pt).
  */
 export function isPureScanImageLayout(
@@ -294,12 +300,17 @@ export function isPureScanImageLayout(
 ): boolean {
   if (scanImageCoverage(fnArray, argsArray, viewport, ops) < MIN_SCAN_IMAGE_COVERAGE) return false;
   const pageArea = viewport.width * viewport.height;
-  return imageRectsFromOperators(fnArray, argsArray, ops).every((rect) => {
+  const sizeOf = (rect: [number, number, number, number]) => {
     const [x1, y1, x2, y2] = viewport.convertToViewportRectangle(rect);
     const w = Math.min(viewport.width, Math.max(x1, x2)) - Math.max(0, Math.min(x1, x2));
     const h = Math.min(viewport.height, Math.max(y1, y2)) - Math.max(0, Math.min(y1, y2));
+    return { w, h, share: (w * h) / pageArea };
+  };
+  const pictures = imageRectsFromOperators(fnArray, argsArray, { ...ops, paintImageMaskXObject: NO_OPERATOR });
+  const layered = pictures.some((rect) => sizeOf(rect).share >= FULL_PAGE_SHARE);
+  return (layered ? pictures : imageRectsFromOperators(fnArray, argsArray, ops)).every((rect) => {
+    const { w, h, share } = sizeOf(rect);
     if (w <= 0 || h <= 0) return true;
-    const share = (w * h) / pageArea;
     return w >= viewport.width * SCAN_BAND_WIDTH_SHARE || share >= MIN_SCAN_IMAGE_COVERAGE || share < SCAN_EXTRA_IMAGE_SHARE;
   });
 }

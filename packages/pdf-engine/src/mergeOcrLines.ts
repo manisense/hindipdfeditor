@@ -66,13 +66,28 @@ const WORD_SPLIT_RE = /[\s/\-|,.;:()[\]"“”'’!?…«»]+/u;
  * a line confidence of 0, so that alone is no guide), and a faint banner read from a turned page,
  * though unsure, had seven whole words.
  *
+ * A piece of a row that reads as text as a whole (a form's "पटना, दिनांक" beside its number) is too
+ * short to hold four words: one is enough.
+ *
  * @param line A recognised line; lines without word confidences are kept.
  */
-export function isUnreadableOcrLine(line: Pick<RecognizedLine, "text" | "confidence" | "sureWordShare">): boolean {
+export function isUnreadableOcrLine(line: Pick<RecognizedLine, "text" | "confidence" | "sureWordShare" | "ofReadableRow">): boolean {
   if (line.sureWordShare === undefined) return false;
   if (line.sureWordShare >= MIN_SURE_WORD_SHARE || (line.confidence ?? 0) >= SURE_LINE_CONFIDENCE) return false;
   const wholeWords = line.text.split(WORD_SPLIT_RE).filter((word) => WHOLE_WORD_RE.test(word)).length;
-  return wholeWords < SENTENCE_WORDS;
+  return wholeWords < (line.ofReadableRow ? 1 : SENTENCE_WORDS);
+}
+
+/** Confidence (0–100) at which one whole Hindi word shows its row is text, whatever else is on it. */
+const SURE_HINDI_WORD_CONFIDENCE = 70;
+
+/**
+ * Whether a word is a whole Hindi word read well. Handwriting beside print (a number filled in
+ * after संख्या) drags a row's own confidence down to nothing; such a word shows it is print.
+ */
+export function isSureHindiWord(word: { text: string; confidence: number }): boolean {
+  const bare = word.text.replace(/^[^\p{L}]+|[^\p{L}\p{M}]+$/gu, "");
+  return word.confidence >= SURE_HINDI_WORD_CONFIDENCE && DEVANAGARI_RE.test(bare) && WHOLE_WORD_RE.test(bare);
 }
 
 export function containsDevanagari(text: string): boolean {
@@ -89,8 +104,24 @@ function overlapOfSmaller(a: RecognizedLine, b: RecognizedLine): number {
   return smaller === 0 ? 0 : intersection / smaller;
 }
 
+/** Whether two lines are readings of the same place on the page (boxes in one px space). */
+function linesOverlap(a: RecognizedLine, b: RecognizedLine): boolean {
+  return overlapOfSmaller(a, b) > OVERLAP_RATIO;
+}
+
+/**
+ * Whether other readings of a line's place reach across at least half of it. A row may be read in
+ * pieces: one item number on its own does not stand in for the sentence after it.
+ */
+export function coversLine(line: RecognizedLine, others: readonly RecognizedLine[]): boolean {
+  const across = others
+    .filter((other) => linesOverlap(line, other))
+    .reduce((sum, other) => sum + Math.max(0, Math.min(line.x + line.width, other.x + other.width) - Math.max(line.x, other.x)), 0);
+  return across > OVERLAP_RATIO * line.width;
+}
+
 function overlapsAny(line: RecognizedLine, kept: RecognizedLine[]): boolean {
-  return kept.some((k) => overlapOfSmaller(line, k) > OVERLAP_RATIO);
+  return kept.some((k) => linesOverlap(line, k));
 }
 
 /**
@@ -111,14 +142,16 @@ export function mergeOcrLines(
   const hindiLines = devanagariLines.filter(
     (l) =>
       containsDevanagari(l.text) &&
-      !latinLines.some(
-        (latin) =>
+      !coversLine(
+        l,
+        latinLines.filter(
+          (latin) =>
           l.confidence !== undefined &&
           latin.confidence !== undefined &&
           latin.confidence > l.confidence &&
           latin.confidence >= MIN_LATIN_OVERRIDE_CONFIDENCE &&
-          (latin.sureWordShare ?? 1) >= MIN_LATIN_SURE_WORD_SHARE &&
-          overlapOfSmaller(l, latin) > OVERLAP_RATIO,
+          (latin.sureWordShare ?? 1) >= MIN_LATIN_SURE_WORD_SHARE,
+        ),
       ),
   );
   kept.push(...hindiLines);
@@ -156,6 +189,33 @@ export type RecognizedWord = {
  * दस्तावेज़ at 36 on a scanned notice); real English reads far above this, gibberish below.
  */
 const MIN_LATIN_OVER_DEVANAGARI_CONFIDENCE = 80;
+
+/** Fewest sure English words that make a page English enough to judge. */
+const ENGLISH_PAGE_WORDS = 25;
+/** Most Hindi words, per sure English word, noise can account for on an English page. */
+const MAX_HINDI_PER_ENGLISH = 0.01;
+/** Confidence (0–100) at which a Hindi-model word with Devanagari letters is taken for Hindi. */
+const SURE_HINDI_CONFIDENCE = 70;
+
+/**
+ * Whether a page is all English: the English model is sure of plenty of words, and the Hindi model
+ * is sure of next to none that the English one did not read. The Hindi model finds letters like
+ * चारो in English print, so on such a page only the English reading counts.
+ *
+ * @param hindiWords Words from the Hindi model, boxes in px.
+ * @param latinWords Words from the English model, boxes in px.
+ */
+export function isEnglishPage(hindiWords: readonly RecognizedWord[], latinWords: readonly RecognizedWord[]): boolean {
+  const sure = latinWords.filter((word) => word.confidence >= MIN_LATIN_OVER_DEVANAGARI_CONFIDENCE && /[A-Za-z]{2}/u.test(word.text));
+  if (sure.length < ENGLISH_PAGE_WORDS) return false;
+  const hindi = hindiWords.filter(
+    (word) =>
+      word.confidence >= SURE_HINDI_CONFIDENCE &&
+      (word.text.match(/[\u0904-\u0939\u0958-\u0961]/gu) ?? []).length >= 2 &&
+      !sure.some((latin) => overlapOfSmaller(word, latin) > OVERLAP_RATIO),
+  );
+  return hindi.length <= MAX_HINDI_PER_ENGLISH * sure.length;
+}
 
 /** Matches a Devanagari letter (vowel or consonant), not a Devanagari digit or sign. */
 const DEVANAGARI_LETTER_RE = /[\u0904-\u0939\u0958-\u0961\u0972-\u097f]/u;

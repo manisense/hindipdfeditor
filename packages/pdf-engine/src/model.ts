@@ -119,6 +119,8 @@ export type OcrLine = {
    * also takes in raised superscripts, or an OCR line, sized from the engine's row height.
    */
   fontSizePt?: number;
+  /** How sure the OCR engine is of the line (0–100), when it says. */
+  confidence?: number;
 };
 
 /** A piece of a line in one look, when a line mixes looks (a bold label, then plain text). */

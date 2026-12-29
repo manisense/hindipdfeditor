@@ -4,7 +4,7 @@
  * A flat fill erases every border that crosses the edited box. Instead: estimate the paper colour
  * from the brighter half of the region, treat anything clearly darker as ink, keep dark runs long
  * enough to be lines rather than letters, and repaint the remaining ink plus a small halo of
- * anti-aliasing with the paper colour.
+ * anti-aliasing from the background around it, so a watermark or tint behind the text runs on.
  *
  * Devanagari complicates "long horizontal run": the headline (शिरोरेखा) joining a word's letters
  * is one. A ruled line has paper on both sides along its length; a headline has letter bodies
@@ -12,10 +12,17 @@
  * therefore treated as text.
  */
 
+import { fillFromBackground } from './backgroundFill';
+
 /** Ink must be this much darker (0–255 luma) than the paper. Catches anti-aliased glyph edges. */
 const INK_LUMA_MARGIN = 25;
 /** Pixels around removed ink that are repainted too, so no grey outline of the letters remains. */
 const HALO_PX = 2;
+/**
+ * How far from ink the background is copied from, in px, widest first: sharpening and JPEG leave a
+ * light rim beside letters and rules. Tight lines have only the narrower strip.
+ */
+const CLEAR_OF_INK_PX = [4, HALO_PX];
 /**
  * Around the edited lines' erased ink (when their place is known), the area repainted reaches
  * this share of a line: JPEG ringing around letters is too light to count as ink and would
@@ -57,7 +64,7 @@ function median(values: number[]): number {
 }
 
 /**
- * Erases text ink in place and returns the paper colour used.
+ * Erases text ink in place and returns the region's paper colour.
  *
  * @param rgba Region pixels, RGBA, row-major (as in `ImageData.data`).
  * @param widthPx Region width, in px.
@@ -153,12 +160,14 @@ export function eraseInkKeepingLines(
   const kept = new Uint8Array(count);
   if (own) for (let p = 0; p < count; p++) kept[p] = text[p] && !mine[p] ? 1 : 0;
   const keptWithEdge = own ? grow(kept, widthPx, heightPx, 1) : kept;
-  for (let p = 0; p < count; p++) {
-    if (!erase[p] || line[p] || keptWithEdge[p]) continue;
-    rgba[p * 4] = paper[0];
-    rgba[p * 4 + 1] = paper[1];
-    rgba[p * 4 + 2] = paper[2];
+  const hole = new Uint8Array(count);
+  for (let p = 0; p < count; p++) hole[p] = erase[p] && !line[p] && !keptWithEdge[p] ? 1 : 0;
+  for (const clearance of CLEAR_OF_INK_PX) {
+    const nearInk = grow(ink, widthPx, heightPx, clearance);
+    const background = nearInk.map((near, p) => (near || erase[p] ? 0 : 1));
+    if (fillFromBackground(rgba, widthPx, heightPx, hole, background)) return paper;
   }
+  for (let p = 0; p < count; p++) if (hole[p]) rgba.set(paper, p * 4);
   return paper;
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isUnreadableOcrLine, mergeOcrLines, mergeWordReadings } from "./mergeOcrLines";
+import { isEnglishPage, isSureHindiWord, isUnreadableOcrLine, mergeOcrLines, mergeWordReadings } from "./mergeOcrLines";
 
 const box = { x: 100, y: 100, width: 400, height: 20 };
 
@@ -77,6 +77,13 @@ it("keeps a Hindi code with digits when English reads only its number (scanned H
 });
 
 describe("isUnreadableOcrLine", () => {
+  it("keeps a short piece of a row that reads as text as a whole, but not marks", () => {
+    const piece = { text: "पटना, दिनांक", confidence: 48, sureWordShare: 0 };
+    expect(isUnreadableOcrLine(piece)).toBe(true);
+    expect(isUnreadableOcrLine({ ...piece, ofReadableRow: true })).toBe(false);
+    expect(isUnreadableOcrLine({ ...piece, text: "1, 2,", ofReadableRow: true })).toBe(true);
+  });
+
   it("drops lines read from photos and keeps real lines, even with a line confidence of 0", () => {
     // Readings from a recruitment notice's photo cover and a scanned school notice.
     const line = (text: string, confidence: number, sureWordShare?: number) => ({ text, confidence, sureWordShare });
@@ -91,4 +98,33 @@ describe("isUnreadableOcrLine", () => {
     expect(isUnreadableOcrLine(line("Ea CC", 70, 0.2))).toBe(false);
     expect(isUnreadableOcrLine(line("कस", 10))).toBe(false);
   });
+});
+
+describe("isEnglishPage", () => {
+  const english = Array.from({ length: 40 }, (_, i) => ({ ...word("Contractor", 100 + i * 70, 95) }));
+
+  it("is true when the Hindi model only found junk in English print", () => {
+    expect(isEnglishPage([word("चारो", 100, 40), word("ताप", 170, 90)], english)).toBe(true);
+  });
+
+  it("is false when sure Hindi words stand where English read nothing", () => {
+    expect(isEnglishPage([{ ...word("कार्यालय", 100, 92), y: 400 }], english)).toBe(false);
+  });
+
+  it("is false for a page with few English words", () => {
+    expect(isEnglishPage([], english.slice(0, 5))).toBe(false);
+  });
+});
+
+it("knows a whole Hindi word read well from noise", () => {
+  expect(isSureHindiWord({ text: "पटना,", confidence: 96 })).toBe(true);
+  expect(isSureHindiWord({ text: "ताप", confidence: 90 })).toBe(false);
+  expect(isSureHindiWord({ text: "दिनांक", confidence: 20 })).toBe(false);
+  expect(isSureHindiWord({ text: "fies", confidence: 90 })).toBe(false);
+});
+
+it("does not let an item number read on its own replace the Hindi line after it", () => {
+  const hindi = { x: 100, y: 100, width: 400, height: 20, text: "दन्त स्वास्थ्य सेवाएं, हिमाचल प्रदेश", confidence: 70 };
+  const number = { x: 100, y: 98, width: 18, height: 24, text: "4.", confidence: 80 };
+  expect(mergeOcrLines([hindi], [number]).map((line) => line.text)).toEqual([hindi.text]);
 });

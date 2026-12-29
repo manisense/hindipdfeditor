@@ -97,7 +97,8 @@ import {
   openFailureMessage,
   tooManyPagesMessage,
 } from "../lib/userMessages";
-import { detectTextImageLines, detectTextLines, detectTextLinesWithGemini, ocrPoolSize, onOcrUnavailable } from "@hindipdfeditor/pdf-engine/ocr";
+import { detectTextImageLines, detectTextLines, detectTextLinesWithGemini, ocrPoolSize, onOcrUnavailable, readFormFields } from "@hindipdfeditor/pdf-engine/ocr";
+import { withFieldsRead } from "@hindipdfeditor/pdf-engine/sparseLines";
 import { nextOcrPage } from "@hindipdfeditor/pdf-engine/ocrQueue";
 import { findTapTarget } from "@hindipdfeditor/pdf-engine/ocrHitTest";
 import {
@@ -628,8 +629,16 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
           return;
         setOcrLines(pageIndex, lines);
         setOcrStatusByPage((s) => ({ ...s, [pageIndex]: "done" }));
-        // Then, without holding the page back: headings and labels drawn as images (Word exports
-        // them so), added to the lines the page has by then.
+        // Then, without holding the page back: the separate labels and values of a scanned form.
+        const fields = await readFormFields(pageState, lines).catch((error) => {
+          console.warn(`Reading the fields of page ${pageIndex} failed; keeping its lines`, error);
+          return [];
+        });
+        const shown = useEditStore.getState().document;
+        if (shown?.id !== doc.id) return;
+        if (fields.length > 0) setOcrLines(pageIndex, withFieldsRead(lines, shown.pages[pageIndex]?.ocrLines ?? [], fields));
+        // And headings and labels drawn as images (Word exports them so), added to the lines the
+        // page has by then.
         const imageLines = await detectTextImageLines(pageState, lines).catch(() => []);
         const live = useEditStore.getState().document;
         if (imageLines.length === 0 || live?.id !== doc.id) return;

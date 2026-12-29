@@ -400,6 +400,13 @@ describe('isPureScanImageLayout', () => {
     expect(isPureScanImageLayout(withMargins.fn, withMargins.args, viewport, TEST_OPS)).toBe(true);
   });
 
+  it("accepts an office scanner's page picture with masks of its text over it, but not photos", () => {
+    const layers = paint([[595, 0, 0, 842, 0, 0], [460, 0, 0, 420, 60, 380]]);
+    const masks = layers.fn.map((fn, i) => (i === 6 ? TEST_OPS.paintImageMaskXObject : fn));
+    expect(isPureScanImageLayout(masks, layers.args, viewport, TEST_OPS)).toBe(true);
+    expect(isPureScanImageLayout(layers.fn, layers.args, viewport, TEST_OPS)).toBe(false);
+  });
+
   it('rejects a designed cover made of a background and several pictures (CEN 08/2024 p1)', () => {
     const cover = paint([
       [595, 0, 0, 547, 0, 295],

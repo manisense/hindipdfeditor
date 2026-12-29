@@ -1,5 +1,27 @@
 # Changelog
 
+## Editing scanned forms and certificates, 29 December 2026
+
+### Added
+- Edit PDF on scans: labels, values and large headings on forms and certificates are separate lines to click. Before, a label and its value were often one line, and some fields were missed (ADR 0040).
+- Text replacing a scanned line takes the closest bundled typeface, with its weight, italic, size and width. Before, it was always Noto Sans.
+
+### Fixed
+- Erasing scanned text keeps the watermark or tint behind it. Before, a flat patch was left.
+- Coloured scanned text keeps its colour. Before, thin red text came out dull.
+
+## Scanned pages to Word, 29 December 2026
+
+### Fixed
+- PDF to Word on scans: a page with a frame drawn around it flows as text. Before, the whole page landed in one table cell with its line breaks lost (ADR 0039).
+- Table cells of a scan keep their lines and no longer lose text that fills the cell. Blank cells stay blank.
+- Stamps and signatures no longer add stray Hindi words to an English page.
+- Lines that OCR passed over, such as page numbers, are read again on their own.
+- Pages from office scanners that store text and background as separate layers are read as scans. Before, some came out as one picture.
+
+### Added
+- PDF to Word on scans keeps logos, photos, drawings, stamps and signatures, cell shading, bold text and text colour.
+
 ## Word-final halant and Word page size, 29 December 2026
 
 ### Fixed

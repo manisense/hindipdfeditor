@@ -31,8 +31,9 @@ import {
   verificationSample,
   type PtBox,
 } from "./embeddedTextVerification";
-import { isUnreadableOcrLine, mergeOcrLines, mergeWordReadings, type RecognizedWord } from "./mergeOcrLines";
-import { bboxKey, fontSizeOfCellRowHeight, fontSizeOfRowHeight, hocrLines, textBandOfLine } from "./ocrLineGeometry";
+import { coversLine, isEnglishPage, isSureHindiWord, isUnreadableOcrLine, mergeOcrLines, mergeWordReadings, type RecognizedWord } from "./mergeOcrLines";
+import { bboxKey, fontSizeOfCellRowHeight, fontSizeOfRowHeight, hocrLines, linePieces, textBandOfLine } from "./ocrLineGeometry";
+import { looksLikeForm } from "./sparseLines";
 import {
   hasFailedFont,
   mustVerifyPage,
@@ -121,10 +122,11 @@ type PooledWorker = { worker: Promise<Worker>; busy: number };
 /**
  * How a worker segments what it reads: `page` finds a page's layout (Tesseract's default); `block`
  * reads one block of text, which is right for a table cell or one row cut from a page and misses
- * far fewer short items (a lone "14") than page layout analysis does. Each mode has its own
- * workers, so changing the mode never affects a page being read at the same time.
+ * far fewer short items (a lone "14") than page layout analysis does; `sparse` finds text anywhere
+ * on the page in no order, for forms. Each mode has its own workers, so changing the mode never
+ * affects a page being read at the same time.
  */
-type OcrMode = "page" | "block";
+type OcrMode = "page" | "block" | "sparse";
 const pools = new Map<string, PooledWorker[]>();
 
 /** How many OCR workers per language may run at once on this device (see `poolSizeFor`). */
@@ -156,7 +158,7 @@ async function loadWorker(language: OcrLanguage, mode: OcrMode): Promise<Worker>
       (worker) => {
         window.clearTimeout(timer);
         if (mode === "page") resolve(worker);
-        else worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK }).then(() => resolve(worker), reject);
+        else worker.setParameters({ tessedit_pageseg_mode: mode === "block" ? PSM.SINGLE_BLOCK : PSM.SPARSE_TEXT }).then(() => resolve(worker), reject);
       },
       (error: unknown) => {
         window.clearTimeout(timer);
@@ -226,16 +228,18 @@ function tesseractPageWords(page: TesseractPage): RecognizedWord[] {
   );
 }
 
-/**
- * @param latinWords English-model words of the same page; when given, English words inside
- *   Hindi lines take the English reading (see `mergeWordReadings`).
- */
 /** Word confidence (0–100) counted as sure in {@link RecognizedLine.sureWordShare}. */
 const SURE_WORD_CONFIDENCE = 60;
 
+/**
+ * @param latinWords English-model words of the same page; when given, English words inside
+ *   Hindi lines take the English reading (see `mergeWordReadings`).
+ * @param gapLines Narrowest gap between words that splits a line, in line heights (see `linePieces`).
+ */
 function tesseractPageToRecognized(
   page: TesseractPage,
   latinWords?: readonly RecognizedWord[],
+  gapLines?: number,
 ): RecognizedLine[] {
   const lines: RecognizedLine[] = [];
   const hocr = page.hocr ? hocrLines(page.hocr) : undefined;
@@ -247,6 +251,7 @@ function tesseractPageToRecognized(
     baseline?: number,
     sureWordShare?: number,
     rowHeight?: number,
+    ofReadableRow = false,
   ) => {
     const trimmed = trimOcrBorderNoise(text.trim());
     if (trimmed.length === 0) return;
@@ -260,12 +265,44 @@ function tesseractPageToRecognized(
       ...(baseline !== undefined ? { baseline } : {}),
       ...(sureWordShare !== undefined ? { sureWordShare } : {}),
       ...(rowHeight !== undefined && rowHeight > 0 ? { rowHeight } : {}),
+      ...(ofReadableRow ? { ofReadableRow } : {}),
     });
   };
 
   for (const block of page.blocks ?? []) {
     for (const paragraph of block.paragraphs) {
       for (const line of paragraph.lines) {
+        const pieces = linePieces(line.words, gapLines);
+        const sureShare = (words: readonly TesseractWord[]) =>
+          words.filter((word) => word.confidence >= SURE_WORD_CONFIDENCE).length / words.length;
+        if (pieces.length > 1) {
+          const readable =
+            line.words.some(isSureHindiWord) ||
+            !isUnreadableOcrLine({ text: line.text, confidence: line.confidence, sureWordShare: sureShare(line.words) });
+          const baseline = line.baseline?.has_baseline
+            ? (line.baseline.y0 + line.baseline.y1) / 2
+            : hocr?.get(bboxKey(line.bbox))?.baseline;
+          for (const words of pieces) {
+            const box = {
+              x0: Math.min(...words.map((word) => word.bbox.x0)),
+              y0: Math.min(...words.map((word) => word.bbox.y0)),
+              x1: Math.max(...words.map((word) => word.bbox.x1)),
+              y1: Math.max(...words.map((word) => word.bbox.y1)),
+            };
+            pushLine(
+              latinWords
+                ? mergeWordReadings(words.map(toRecognizedWord), latinWords)
+                : words.map((word) => word.text).join(" "),
+              textBandOfLine(box, words.map((word) => word.bbox)),
+              words.reduce((sum, word) => sum + word.confidence, 0) / words.length,
+              baseline,
+              sureShare(words),
+              hocr?.get(bboxKey(line.bbox))?.rowHeight,
+              readable,
+            );
+          }
+          continue;
+        }
         pushLine(
           latinWords
             ? mergeWordReadings(line.words.map(toRecognizedWord), latinWords)
@@ -278,9 +315,7 @@ function tesseractPageToRecognized(
           line.baseline?.has_baseline
             ? (line.baseline.y0 + line.baseline.y1) / 2
             : hocr?.get(bboxKey(line.bbox))?.baseline,
-          line.words.length > 0
-            ? line.words.filter((word) => word.confidence >= SURE_WORD_CONFIDENCE).length / line.words.length
-            : undefined,
+          line.words.length > 0 ? sureShare(line.words) : undefined,
           hocr?.get(bboxKey(line.bbox))?.rowHeight,
         );
       }
@@ -351,6 +386,7 @@ function toOcrLines(
         ...(line.rowHeight !== undefined
           ? { fontSizePt: fontSizeOfRowHeight(imagePxSizeToPt(0, line.rowHeight, page.imagePxWidth, page.widthPt).hPt) }
           : {}),
+        ...(line.confidence !== undefined ? { confidence: line.confidence } : {}),
         ...(rotation !== undefined ? { rotation } : {}),
       };
     });
@@ -674,6 +710,10 @@ export async function detectTextImageLines(page: PageState, lines: readonly OcrL
  *
  * @param areas Areas, in pt (top-left origin), already inside any borders.
  * @param sizes Filled with each area's font size, in pt, when OCR found its rows.
+ * @param options.english The page has no Hindi: only the English model reads.
+ * @param options.tight The areas fit closely around text inside any borders: there are none to erase
+ *   (a row of letters filling its area looks like one).
+ * @param options.minConfidence Lowest confidence (0–100) at which a Latin reading is kept.
  * @returns Each area's text, or null when nothing readable was found.
  */
 export function readAreas(
@@ -681,8 +721,11 @@ export function readAreas(
   areas: ImageBox[],
   rotation?: OcrRotation,
   sizes?: (number | undefined)[],
+  { english = false, tight = false, minConfidence }: { english?: boolean; tight?: boolean; minConfidence?: number } = {},
 ): Promise<(string | null)[]> {
-  return areas.length > 0 ? readImageRows(pageIndex, areas, { bothLanguages: true, rotation, sizes }) : Promise.resolve([]);
+  return areas.length > 0
+    ? readImageRows(pageIndex, areas, { bothLanguages: true, rotation, sizes, english, tight, minConfidence })
+    : Promise.resolve([]);
 }
 
 /** Whether text has Devanagari letters or signs (not just Devanagari digits or dandas). */
@@ -692,6 +735,8 @@ function hasDevanagariLetters(text: string): boolean {
 
 /** Render scale for text drawn as images, in px per pt (such images are often 600 ppi). */
 const TEXT_IMAGE_PX_PER_PT = 4;
+/** White added around a tight crop that read as nothing, in px: without it a lone digit is taken for noise. */
+const EXTRA_MARGIN_PX = 18;
 /** Lowest Tesseract confidence (0–100) at which an image row's reading is kept. */
 const MIN_TEXT_IMAGE_CONFIDENCE = 35;
 /** The same for readings with no Devanagari. */
@@ -702,6 +747,12 @@ type ImageRowReadOptions = {
   bothLanguages?: boolean;
   rotation?: OcrRotation;
   englishOnly?: boolean;
+  /** With `bothLanguages`: the page has no Hindi, so the Hindi model does not read. */
+  english?: boolean;
+  /** The areas hold no table borders to erase. */
+  tight?: boolean;
+  /** Lowest confidence (0–100) at which a reading with no Devanagari is kept. */
+  minConfidence?: number;
   /** Filled with each row's font size, in pt, when OCR found its rows. */
   sizes?: (number | undefined)[];
 };
@@ -722,7 +773,7 @@ type ImageRowReadOptions = {
 async function readImageRows(
   pageIndex: number,
   rows: ImageBox[],
-  { bothLanguages = false, rotation, englishOnly = false, sizes }: ImageRowReadOptions = {},
+  { bothLanguages = false, rotation, englishOnly = false, english: englishPage = false, tight = false, minConfidence = MIN_LATIN_TEXT_IMAGE_CONFIDENCE, sizes }: ImageRowReadOptions = {},
 ): Promise<(string | null)[]> {
   const renderedCanvas = await renderPageCanvas(pageIndex, TEXT_IMAGE_PX_PER_PT);
   const pageCanvas = rotation ? rotateCanvas(renderedCanvas, rotation) : renderedCanvas;
@@ -737,7 +788,7 @@ async function readImageRows(
     context.fillStyle = "#ffffff";
     context.fillRect(0, 0, crop.width, crop.height);
     context.drawImage(pageCanvas, strip.sx, strip.sy, strip.w, strip.h, margin, margin, strip.w, strip.h);
-    if (bothLanguages) {
+    if (bothLanguages && !tight) {
       // Table cells: borders at the crop's edges are read as letters (। | ० :) otherwise.
       const cell = context.getImageData(margin, margin, strip.w, strip.h);
       eraseCellBorders(cell.data, strip.w, strip.h, TEXT_IMAGE_PX_PER_PT);
@@ -775,56 +826,100 @@ async function readImageRows(
     // Image rows are small and their own context: full-page noise rules reject good readings of
     // them (a quoted word at 54 % confidence). Keep any reading with letters or digits.
     // Latin-only readings need more confidence: signatures and logos read as stray Latin letters.
-    const minimum = hasDevanagariLetters(text) ? MIN_TEXT_IMAGE_CONFIDENCE : MIN_LATIN_TEXT_IMAGE_CONFIDENCE;
+    const minimum = hasDevanagariLetters(text) ? MIN_TEXT_IMAGE_CONFIDENCE : minConfidence;
     const readable = /[\p{L}\p{N}]/u.test(text) && confidence >= minimum;
     const sizePt = rowHeightPx ? fontSizeOfCellRowHeight(rowHeightPx / TEXT_IMAGE_PX_PER_PT) : undefined;
     return { text: readable ? text : "", raw: text, confidence, words, sizePt };
   };
   const speller = bothLanguages ? await loadHindiSpeller().catch(() => null) : null;
+  const readCrop = async (crop: HTMLCanvasElement, index: number): Promise<string | null> => {
+    // Signs drawn as shapes ("Rs."): the caller decides what counts, so any reading is returned.
+    if (englishOnly) return (await read("eng", crop)).raw || null;
+    if (!bothLanguages) {
+      // Rows of a digital page are mostly Hindi: English only when Hindi found no letters.
+      const hindi = await read("hin", crop);
+      if (hasDevanagariLetters(hindi.text) || /^[\p{N}\s.,:;/()%+\-–—]+$/u.test(hindi.text)) return hindi.text || null;
+      const english = await read("eng", crop);
+      if (/[A-Za-z]/.test(english.text) && english.confidence >= hindi.confidence) return english.text;
+      return hindi.text || null;
+    }
+    if (englishPage) {
+      const first = await read("eng", crop);
+      // Print on a shaded cell can read too unsurely to keep: read it again on white.
+      const only = first.text ? first : await read("eng", onWhitePaper(crop));
+      if (sizes) sizes[index] = only.sizePt;
+      return only.text || null;
+    }
+    // Both models read each area: the Hindi model turns a Latin word into junk (often with a
+    // Devanagari digit), and the English one cannot read Hindi. Hindi wins when it found
+    // Devanagari letters and is about as sure; otherwise the surer reading wins.
+    const [hindi, english] = await Promise.all([read("hin", crop), read("eng", crop)]);
+    if (sizes) sizes[index] = hindi.sizePt ?? english.sizePt;
+    const winner =
+      (hasDevanagariLetters(hindi.raw) && hindi.confidence >= english.confidence - 10) ||
+      hindi.confidence > english.confidence
+        ? "hin"
+        : "eng";
+    // A date with its weekday needs both models: digits from English, the Hindi word from Hindi.
+    // Each is unsure of the whole cell, so the readings are merged before the confidence cut; a
+    // merge made only of numbers and dictionary words stands on its own.
+    const merged =
+      hasDevanagariLetters(hindi.raw) && english.raw
+        ? mergeCellReadings(hindi.raw, english.raw, winner, (word) => speller?.isKnown(word) ?? false)
+        : null;
+    if (merged?.sure) return merged.text;
+    const agreed = agreedCellNumber(hindi.raw, english.raw);
+    if (agreed) return agreed;
+    // A Hindi cell with English names, codes or numbers in it (भवन/BMSICL/BSEIDC): each word
+    // takes the English reading where that is surer (see `mergeWordReadings`).
+    if (winner === "hin" && hindi.text && hasDevanagariLetters(hindi.raw)) {
+      const byWord = mergeWordReadings(hindi.words, english.words);
+      if (byWord !== hindi.words.map((word) => word.text).join(" ")) return tidyCellDates(tidyReading(byWord));
+    }
+    if (!english.text) return hindi.text || null;
+    if (!hindi.text) return english.text;
+    if (merged) return merged.text;
+    return winner === "hin" ? hindi.text : english.text;
+  };
   return Promise.all(
-    crops.map(async (crop, index) => {
-      // Signs drawn as shapes ("Rs."): the caller decides what counts, so any reading is returned.
-      if (englishOnly) return (await read("eng", crop)).raw || null;
-      if (!bothLanguages) {
-        // Rows of a digital page are mostly Hindi: English only when Hindi found no letters.
-        const hindi = await read("hin", crop);
-        if (hasDevanagariLetters(hindi.text) || /^[\p{N}\s.,:;/()%+\-–—]+$/u.test(hindi.text)) return hindi.text || null;
-        const english = await read("eng", crop);
-        if (/[A-Za-z]/.test(english.text) && english.confidence >= hindi.confidence) return english.text;
-        return hindi.text || null;
-      }
-      // Both models read each area: the Hindi model turns a Latin word into junk (often with a
-      // Devanagari digit), and the English one cannot read Hindi. Hindi wins when it found
-      // Devanagari letters and is about as sure; otherwise the surer reading wins.
-      const [hindi, english] = await Promise.all([read("hin", crop), read("eng", crop)]);
-      if (sizes) sizes[index] = hindi.sizePt ?? english.sizePt;
-      const winner =
-        (hasDevanagariLetters(hindi.raw) && hindi.confidence >= english.confidence - 10) ||
-        hindi.confidence > english.confidence
-          ? "hin"
-          : "eng";
-      // A date with its weekday needs both models: digits from English, the Hindi word from Hindi.
-      // Each is unsure of the whole cell, so the readings are merged before the confidence cut; a
-      // merge made only of numbers and dictionary words stands on its own.
-      const merged =
-        hasDevanagariLetters(hindi.raw) && english.raw
-          ? mergeCellReadings(hindi.raw, english.raw, winner, (word) => speller?.isKnown(word) ?? false)
-          : null;
-      if (merged?.sure) return merged.text;
-      const agreed = agreedCellNumber(hindi.raw, english.raw);
-      if (agreed) return agreed;
-      // A Hindi cell with English names, codes or numbers in it (भवन/BMSICL/BSEIDC): each word
-      // takes the English reading where that is surer (see `mergeWordReadings`).
-      if (winner === "hin" && hindi.text && hasDevanagariLetters(hindi.raw)) {
-        const byWord = mergeWordReadings(hindi.words, english.words);
-        if (byWord !== hindi.words.map((word) => word.text).join(" ")) return tidyCellDates(tidyReading(byWord));
-      }
-      if (!english.text) return hindi.text || null;
-      if (!hindi.text) return english.text;
-      if (merged) return merged.text;
-      return winner === "hin" ? hindi.text : english.text;
-    }),
+    crops.map(async (crop, index) => (await readCrop(crop, index)) ?? (tight ? readCrop(withMoreMargin(crop), index) : null)),
   );
+}
+
+/** A copy of a crop with more white around it. */
+function withMoreMargin(crop: HTMLCanvasElement): HTMLCanvasElement {
+  const copy = document.createElement("canvas");
+  copy.width = crop.width + 2 * EXTRA_MARGIN_PX;
+  copy.height = crop.height + 2 * EXTRA_MARGIN_PX;
+  const context = copy.getContext("2d");
+  if (!context) throw new Error("Canvas 2D context unavailable");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, copy.width, copy.height);
+  context.drawImage(crop, EXTRA_MARGIN_PX, EXTRA_MARGIN_PX);
+  return copy;
+}
+
+/** A copy of an area with its lightest common tone made white and its ink black, for OCR. */
+function onWhitePaper(crop: HTMLCanvasElement): HTMLCanvasElement {
+  const copy = document.createElement("canvas");
+  copy.width = crop.width;
+  copy.height = crop.height;
+  const context = copy.getContext("2d");
+  if (!context) throw new Error("Canvas 2D context unavailable");
+  context.drawImage(crop, 0, 0);
+  const image = context.getImageData(0, 0, copy.width, copy.height);
+  const { data } = image;
+  const lumas = new Uint8Array(data.length / 4);
+  for (let p = 0; p < lumas.length; p++) lumas[p] = 0.299 * data[p * 4] + 0.587 * data[p * 4 + 1] + 0.114 * data[p * 4 + 2];
+  const sorted = [...lumas].sort((a, b) => a - b);
+  const ink = sorted[Math.floor(sorted.length * 0.02)];
+  const paper = Math.max(ink + 1, sorted[sorted.length >> 1]);
+  for (let p = 0; p < lumas.length; p++) {
+    const value = Math.max(0, Math.min(255, ((lumas[p] - ink) / (paper - ink)) * 255));
+    data[p * 4] = data[p * 4 + 1] = data[p * 4 + 2] = value;
+  }
+  context.putImageData(image, 0, 0);
+  return copy;
 }
 
 async function loadImageCanvas(imageUri: string): Promise<HTMLCanvasElement> {
@@ -846,23 +941,55 @@ async function loadImageCanvas(imageUri: string): Promise<HTMLCanvasElement> {
 }
 
 /**
- * Full-page scan OCR. Normal upright scans finish after the initial 0° Hindi + English pass with
- * zero extra work. Only when 0° returns no lines or almost no confident words on a non-blank page
- * do we retry at 90° and 270° clockwise, adopt the winning orientation if decisively stronger, and
- * map its boxes back to the page's own coordinates.
- */
-/**
  * Lines of a page image read by both models: Hindi-model lines carry the English model's reading of
  * their English words, numbers and dates (`mergeWordReadings`), then the two line lists merge
  * (`mergeOcrLines`). Boxes in image px.
  */
 function mergePageReadings(hindiPage: TesseractPage, latinPage: TesseractPage): RecognizedLine[] {
+  const latin = tesseractPageToRecognized(latinPage);
+  const latinWords = tesseractPageWords(latinPage);
+  if (isEnglishPage(tesseractPageWords(hindiPage), latinWords)) return latin;
+  const hindi = tesseractPageToRecognized(hindiPage, latinWords);
+  // Junk one model read must not claim a line the other read well (an English heading read as
+  // Hindi noise would win the line here and then be dropped as unreadable, losing it).
+  const readable = (line: RecognizedLine, others: readonly RecognizedLine[]) =>
+    !isUnreadableOcrLine(line) || !coversLine(line, others.filter((other) => !isUnreadableOcrLine(other)));
   return mergeOcrLines(
-    tesseractPageToRecognized(hindiPage, tesseractPageWords(latinPage)),
-    tesseractPageToRecognized(latinPage),
+    hindi.filter((line) => readable(line, latin)),
+    latin.filter((line) => readable(line, hindi)),
   );
 }
 
+/** Render scale of the scattered-text reading, in px per pt. Below this, full stops ending a label are lost. */
+const SPARSE_PX_PER_PT = 4;
+/** Gap that parts a label from its value on a form, in line heights; its text is never justified. */
+const FIELD_GAP_LINES = 1;
+
+/**
+ * The scattered pieces of text on a scanned page that looks like a form or certificate, for
+ * `withFieldsRead`; none for any other page. It takes about as long as reading the page did, so
+ * the editor asks for it once the page's own lines are on screen.
+ *
+ * @param page The page, upright.
+ * @param lines The page's lines from `detectTextLines`, in pt.
+ */
+export async function readFormFields(page: PageState, lines: readonly OcrLine[]): Promise<OcrLine[]> {
+  if (!looksLikeForm(lines)) return [];
+  const canvas = await renderPageCanvas(page.pageIndex, SPARSE_PX_PER_PT);
+  const { data } = await withWorker("eng", (worker) => worker.recognize(canvas, {}, { blocks: true, hocr: true }), "sparse");
+  return toOcrLines(tesseractPageToRecognized(data, undefined, FIELD_GAP_LINES), {
+    ...page,
+    imagePxWidth: canvas.width,
+    imagePxHeight: canvas.height,
+  });
+}
+
+/**
+ * Full-page scan OCR. Normal upright scans finish after the initial 0° Hindi + English pass with
+ * zero extra work. Only when 0° returns no lines or almost no confident words on a non-blank page
+ * do we retry at 90° and 270° clockwise, adopt the winning orientation if decisively stronger, and
+ * map its boxes back to the page's own coordinates.
+ */
 async function recognizeFullPage(imaged: PageState): Promise<OcrLine[]> {
   const [hindiPage, latinPage] = await Promise.all([
     recognizePage(imaged.backgroundImageUri, "hin"),
