@@ -78,6 +78,7 @@ import { shouldDismissFocusedEdit, tapIntent } from "../lib/editPointerIntent";
 import { findInDocument } from "@hindipdfeditor/pdf-engine/findReplace";
 import { flowIntoParagraph } from "@hindipdfeditor/pdf-engine/paragraphFlow";
 import { applyPagePlan, newIndexOf, pagePlan, remapDocument, type PageOp } from "@hindipdfeditor/pdf-engine/pageOps";
+import { PageJump } from "../components/PageJump";
 import { PagesPanel } from "../components/PagesPanel";
 import { FloatingEditPanel } from "../components/FloatingEditPanel";
 import type { TextBoxPlacement } from "../components/TextBoxFrame";
@@ -1916,9 +1917,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
                   >
                     <ChevronLeft size={16} aria-hidden="true" />
                   </button>
-                  <span>
-                    {currentPageIndex + 1} / {document.pages.length}
-                  </span>
+                  <PageJump current={currentPageIndex} count={document.pages.length} onGo={goToPage} />
                   <button
                     type="button"
                     className="app-button app-button--secondary app-button--small"

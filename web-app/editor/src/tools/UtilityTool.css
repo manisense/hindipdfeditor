@@ -155,14 +155,6 @@
   filter: saturate(1.2);
 }
 
-.utility-tool__range {
-  align-items: end;
-  display: grid;
-  gap: 12px;
-  grid-template-columns: 1fr auto 1fr;
-}
-
-.utility-tool__range label,
 .utility-tool__field {
   color: var(--ink);
   display: flex;
@@ -172,7 +164,6 @@
   gap: 7px;
 }
 
-.utility-tool__range input,
 .utility-tool__field input {
   background: var(--surface);
   border: 1px solid var(--line-strong);
@@ -185,18 +176,10 @@
   width: 100%;
 }
 
-.utility-tool__range input:focus,
 .utility-tool__field input:focus {
   border-color: var(--brand);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 10%, transparent);
   outline: 0;
-}
-
-.utility-tool__range-arrow {
-  color: var(--tool-accent, var(--brand));
-  font-family: var(--font-display);
-  font-size: 22px;
-  padding-bottom: 10px;
 }
 
 .utility-tool__slider {
@@ -284,11 +267,6 @@
   .utility-tool__setting-card {
     border-radius: 18px;
     padding: 16px;
-  }
-
-  .utility-tool__range {
-    grid-template-columns: 1fr 20px 1fr;
-    gap: 7px;
   }
 
   .utility-tool__actions {

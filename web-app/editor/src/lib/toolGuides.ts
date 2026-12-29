@@ -213,12 +213,12 @@ export const TOOL_GUIDES: Record<ToolId, ToolGuide> = {
       heading: "How to split a PDF",
       steps: [
         { title: "Open your PDF", body: "Select the file you want to take pages from." },
-        { title: "Choose the pages", body: "Set the first and last page of the range you want to keep." },
+        { title: "Choose the pages", body: "Type the pages to keep, such as 1-3, 5. They are saved in the order you type them." },
         { title: "Download the new PDF", body: "Those pages are saved as a separate file." },
       ],
       notes: [LOCAL_EN, "Pages are copied as they are, so text stays searchable.", ORIGINAL_EN],
       faqs: [
-        { q: "Can I take out just one page?", a: "Yes. Set the same page number as the first and last page." },
+        { q: "Can I take out just one page?", a: "Yes. Type just that page number." },
         { q: "Can I delete or rotate pages?", a: "Yes, in the Edit tool: open the Pages panel to turn, move, delete or add blank pages." },
       ],
     },
@@ -226,12 +226,12 @@ export const TOOL_GUIDES: Record<ToolId, ToolGuide> = {
       heading: "पीडीएफ के पेज अलग कैसे करें",
       steps: [
         { title: "पीडीएफ खोलें", body: "वह फाइल चुनें जिससे पेज निकालने हैं।" },
-        { title: "पेज चुनें", body: "रखने वाले पेजों का पहला और आखिरी पेज चुनें।" },
+        { title: "पेज चुनें", body: "रखने वाले पेज लिखें, जैसे 1-3, 5। वे उसी क्रम में सेव होते हैं जिसमें आप लिखते हैं।" },
         { title: "नई पीडीएफ डाउनलोड करें", body: "वे पेज एक अलग फाइल में सेव हो जाते हैं।" },
       ],
       notes: [LOCAL_HI, "पेज जैसे हैं वैसे कॉपी होते हैं, इसलिए टेक्स्ट खोजा जा सकता है।", ORIGINAL_HI],
       faqs: [
-        { q: "क्या सिर्फ एक पेज निकाल सकते हैं?", a: "हाँ। पहले और आखिरी पेज में एक ही पेज नंबर डालें।" },
+        { q: "क्या सिर्फ एक पेज निकाल सकते हैं?", a: "हाँ। बस उस पेज का नंबर लिखें।" },
         { q: "क्या पेज हटाए या घुमाए जा सकते हैं?", a: "हाँ, एडिट टूल में: पेज पैनल खोलकर पेज घुमाएं, खिसकाएं, हटाएं या खाली पेज जोड़ें।" },
       ],
     },
@@ -242,34 +242,34 @@ export const TOOL_GUIDES: Record<ToolId, ToolGuide> = {
       heading: "How to compress a PDF",
       steps: [
         { title: "Open your PDF", body: "Select the file you need to make smaller." },
-        { title: "Pick the quality", body: "Move the slider toward a smaller file or sharper pages." },
+        { title: "Pick a size or quality", body: "Choose a largest size, such as under 200 KB, or set the image quality yourself." },
         { title: "Download and check", body: "Open the smaller file and make sure the text is still clear before you upload it." },
       ],
       notes: [
         LOCAL_EN,
-        "Pages are re-encoded as images, so text in the compressed file is not searchable.",
+        "If repacking the file alone makes it small enough, the text stays searchable. Otherwise pages become images and the text is not searchable.",
         "Small Hindi text blurs first at low quality, so check it before uploading to a portal.",
       ],
       faqs: [
-        { q: "Can it make my PDF exactly 100 KB?", a: "There is no fixed-size setting. Lower the quality slider until the size fits the portal's limit, then check that the text is still clear." },
-        { q: "Why is the text no longer selectable?", a: "Compression turns each page into an image. Keep the original file if you need searchable text." },
+        { q: "Can it make my PDF under 100 KB?", a: "Choose Under 100 KB. The tool keeps the sharpest version that fits. Long or detailed PDFs may not get that small while staying readable; the tool then tells you the smallest size it reached and downloads nothing." },
+        { q: "Why is the text no longer selectable?", a: "When pages are turned into images, the text goes with them. Keep the original file if you need searchable text." },
       ],
     },
     hi: {
       heading: "पीडीएफ का साइज कैसे कम करें",
       steps: [
         { title: "पीडीएफ खोलें", body: "वह फाइल चुनें जिसे छोटा करना है।" },
-        { title: "क्वालिटी चुनें", body: "स्लाइडर को छोटी फाइल या साफ पेज की ओर खिसकाएं।" },
+        { title: "साइज या क्वालिटी चुनें", body: "सबसे बड़ा साइज चुनें, जैसे 200 KB से कम, या इमेज क्वालिटी खुद तय करें।" },
         { title: "डाउनलोड करें और जाँचें", body: "छोटी फाइल खोलें और अपलोड से पहले देख लें कि टेक्स्ट साफ है।" },
       ],
       notes: [
         LOCAL_HI,
-        "पेज इमेज के रूप में दोबारा बनते हैं, इसलिए छोटी फाइल का टेक्स्ट खोजा नहीं जा सकता।",
+        "अगर फाइल दोबारा पैक करने से ही काफी छोटी हो जाए, तो टेक्स्ट खोजने लायक रहता है। नहीं तो पेज इमेज बनते हैं और टेक्स्ट खोजा नहीं जा सकता।",
         "कम क्वालिटी पर छोटा हिंदी टेक्स्ट सबसे पहले धुंधला होता है, इसलिए पोर्टल पर अपलोड से पहले जाँचें।",
       ],
       faqs: [
-        { q: "क्या पीडीएफ ठीक 100 KB की बन सकती है?", a: "तय साइज की सेटिंग नहीं है। स्लाइडर से क्वालिटी कम करें जब तक साइज पोर्टल की सीमा में न आ जाए, फिर देखें कि टेक्स्ट साफ है।" },
-        { q: "टेक्स्ट अब चुना क्यों नहीं जाता?", a: "कंप्रेस करने पर हर पेज इमेज बन जाता है। खोजने लायक टेक्स्ट चाहिए तो मूल फाइल रखें।" },
+        { q: "क्या पीडीएफ 100 KB से कम हो सकती है?", a: "100 KB से कम चुनें। टूल इस साइज में आने वाली सबसे साफ कॉपी बनाता है। लंबी या बारीक पीडीएफ पढ़ने लायक रहते हुए इतनी छोटी नहीं भी हो सकती; तब टूल बताता है कि सबसे छोटा साइज कितना बना और कुछ डाउनलोड नहीं करता।" },
+        { q: "टेक्स्ट अब चुना क्यों नहीं जाता?", a: "पेज इमेज बनने पर टेक्स्ट भी इमेज बन जाता है। खोजने लायक टेक्स्ट चाहिए तो मूल फाइल रखें।" },
       ],
     },
   },

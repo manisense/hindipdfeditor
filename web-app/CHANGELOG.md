@@ -1,5 +1,17 @@
 # Changelog
 
+## Compress and Split do what people need, 29 December 2026
+
+### Fixed
+- Compress PDF no longer hands back a larger file and calls it smaller. Text-only PDFs often grew (a 201 KB letter became 335 KB). Now nothing is downloaded and the tool says why.
+- Split PDF says what is wrong with the pages typed. Before, a range such as 3 to 1 blamed the PDF file.
+
+### Added
+- Compress PDF can aim for a size: under 100 KB, 200 KB, 500 KB or 1 MB. It first repacks the file with its text kept, then tries images from sharpest to smallest. If no readable copy fits, it gives the smallest size it reached (ADR 0038).
+- Compress PDF shows which page it is on.
+- Split PDF takes any pages, such as 1-3, 5, in the order typed. Before, it took one continuous range.
+- The PDF editor has a page number box, as Sign PDF and Fill PDF form do.
+
 ## Fixes from the December review
 
 ### Fixed

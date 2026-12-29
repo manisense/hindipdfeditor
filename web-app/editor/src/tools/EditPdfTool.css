@@ -83,6 +83,21 @@
   padding: 6px 10px;
 }
 
+/* The arrows on each side already say these are pages. */
+.app__pager .page-jump > span:first-child {
+  display: none;
+}
+
+.app__pager .page-jump {
+  font-size: 12px;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.app__pager .page-jump input {
+  width: 44px;
+}
+
 .app__page-count {
   background: var(--surface-subtle);
   border-radius: 999px;

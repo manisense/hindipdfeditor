@@ -67,7 +67,7 @@
     "path": "/tools/compress-pdf/",
     "title": "Compress PDF",
     "shortTitle": "Compress",
-    "description": "Reduce PDF size by re-encoding pages as images. Review readability before downloading; text becomes image-based.",
+    "description": "Make a PDF smaller: choose a largest size such as 200 KB, or set the image quality. Pages may become images, so check that the text is clear. Processing stays on your device.",
     "accent": "#F0700F",
     "category": "optimize"
   },
