@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { eraseInkKeepingLines } from "./inkEraser";
+import { eraseInkKeepingLines, isLightOnDark, lettersOfLine } from "./inkEraser";
 
 function region(width: number, height: number) {
   const rgba = new Uint8ClampedArray(width * height * 4).fill(245);
@@ -21,7 +21,7 @@ it("removes glyph ink but keeps a table border and a cell divider", () => {
   for (let y = 10; y < 20; y++) for (let x = 40; x < 46; x++) paint(x, y, 30); // a letter
   paint(39, 15, 170); // anti-aliased edge of the letter
 
-  const paper = eraseInkKeepingLines(rgba, width, height);
+  const { paper } = eraseInkKeepingLines(rgba, width, height);
 
   expect(paper).toEqual([245, 245, 245]);
   expect(at(100, 2)).toBe(20);
@@ -31,7 +31,7 @@ it("removes glyph ink but keeps a table border and a cell divider", () => {
 });
 
 it("handles an empty region", () => {
-  expect(eraseInkKeepingLines(new Uint8ClampedArray(0), 0, 0)).toEqual([255, 255, 255]);
+  expect(eraseInkKeepingLines(new Uint8ClampedArray(0), 0, 0).paper).toEqual([255, 255, 255]);
 });
 
 it("erases a Devanagari headline with letters hanging from it", () => {
@@ -163,4 +163,53 @@ it("lets a watermark behind the text run on through the erased letters", () => {
 
   expect(Math.abs(at(142, 15) - 225)).toBeLessThanOrEqual(3);
   expect(at(20, 15)).toBe(245);
+});
+
+it("erases white letters from a dark band", () => {
+  const { rgba, paint, at } = region(120, 30);
+  for (let y = 0; y < 30; y++) for (let x = 0; x < 120; x++) paint(x, y, 60);
+  for (let y = 10; y < 20; y++) for (let x = 40; x < 46; x++) paint(x, y, 250);
+
+  const { paper } = eraseInkKeepingLines(rgba, 120, 30, { topPx: 9, bottomPx: 21, lineHeightPx: 12 });
+
+  expect(paper).toEqual([60, 60, 60]);
+  expect(at(42, 15)).toBe(60);
+});
+
+it("tells heavy white letters from their band, and dark letters on grey from white ones", () => {
+  const box = { x0: 0, x1: 100, y0: 10, y1: 20 };
+  const white = region(100, 30);
+  const dark = region(100, 30);
+  for (let y = 0; y < 30; y++) {
+    for (let x = 0; x < 100; x++) {
+      const letter = y >= 10 && y < 20 && x % 10 < 6; // more letter than band
+      white.paint(x, y, letter ? 250 : 80);
+      dark.paint(x, y, letter ? 20 : 160);
+    }
+  }
+  expect(isLightOnDark(white.rgba, 100, 30, box)).toBe(true);
+  expect(isLightOnDark(dark.rgba, 100, 30, box)).toBe(false);
+});
+
+it("counts a colon as the line's own, and an underline as none of its letters", () => {
+  const width = 120;
+  const { rgba, paint } = region(width, 40);
+  for (let y = 12; y < 24; y++) for (const x of [20, 21, 28, 29]) paint(x, y, 20);
+  for (const y of [15, 16, 22, 23]) for (const x of [34, 35]) paint(x, y, 20); // the colon
+  for (let x = 10; x < 110; x++) paint(x, 28, 20); // the underline
+  const letters = lettersOfLine(rgba, width, 40, { topPx: 11, bottomPx: 25, lineHeightPx: 14 });
+  expect(letters[22 * width + 34]).toBe(1);
+  expect(letters[15 * width + 20]).toBe(1);
+  expect(letters[28 * width + 60]).toBe(0);
+});
+
+it("erases a headline with only a few thin stems, and keeps an underline", () => {
+  const width = 120;
+  const { rgba, paint, at } = region(width, 40);
+  for (let x = 20; x < 90; x++) paint(x, 12, 20); // headline
+  for (const x of [30, 48, 66, 84]) for (let y = 13; y < 24; y++) paint(x, y, 20); // its stems
+  for (let x = 20; x < 90; x++) paint(x, 28, 20); // underline
+  eraseInkKeepingLines(rgba, width, 40, { topPx: 11, bottomPx: 25, lineHeightPx: 14 });
+  expect(at(40, 12)).toBe(245);
+  expect(at(40, 28)).toBe(20);
 });

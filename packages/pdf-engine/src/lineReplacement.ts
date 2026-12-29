@@ -11,7 +11,7 @@ import {
 import { replacementFontFor } from './fontMatch';
 import { readImageRegion } from './imageColor';
 import { sampleTextColor } from './pdfToImages';
-import { matchScanFace } from './scanFontMatch';
+import { scanLook, type ScanFace, type ScanLook } from './scanFontMatch';
 import { closestWeight, fauxBoldWeight, medianInkRunPx, type WeightSample } from './strokeWeight';
 import type { OcrLine, PageState } from './model';
 import { cssWeight, type FontWeight } from './fontWeight';
@@ -135,38 +135,79 @@ async function lineColor(page: PageState, line: OcrLine): Promise<string> {
 }
 
 /** Area a replacement clears, in pt: the line and room above it for matras. */
-function clearedRect(line: OcrLine): LineReplacement['rect'] {
+function clearedRect(line: OcrLine, look: ScanLook | null): LineReplacement['rect'] {
   const padTop = line.hPt * MASK_PAD_TOP_RATIO;
-  return { xPt: line.xPt, yPt: line.yPt - padTop, wPt: line.wPt, hPt: line.hPt + padTop };
+  return { xPt: look?.xPt ?? line.xPt, yPt: line.yPt - padTop, wPt: look?.wPt ?? line.wPt, hPt: line.hPt + padTop };
 }
 
-/** The replacement for a scanned line in the bundled face that looks like it, or null for none. */
-async function scannedLineReplacement(page: PageState, line: OcrLine): Promise<LineReplacement | null> {
+/** How a line of a scan looks (see `scanLook`); null for other lines and when it cannot be read. */
+async function lookOf(page: PageState, line: OcrLine): Promise<ScanLook | null> {
+  if (line.source !== 'ocr' || line.font || line.rotation !== undefined) return null;
   try {
-    const face = await matchScanFace(page, line);
-    if (!face) return null;
-    const { fontFamily, fontWeight, fontStyle, fontSizePt, scaleX, baselineYPt, color } = face;
-    const ratio = await baselineOffsetRatio(fontFamily, fontWeight, fontStyle, line.text);
-    if (ratio === undefined) return null;
-    const xPt = Math.max(0, face.xPt);
-    return {
-      rect: clearedRect(line),
-      text: {
-        xPt,
-        yPt: baselineYPt - ratio * fontSizePt,
-        fontSizePt,
-        widthPt: Math.min(page.widthPt - xPt, line.wPt * EDIT_TEXT_WIDTH_SLACK_RATIO),
-        color,
-        fontFamily,
-        fontWeight: fontWeight === 400 ? 'normal' : fontWeight === 700 ? 'bold' : (fontWeight as FontWeight),
-        ...(fontStyle ? { fontStyle } : {}),
-        ...(scaleX !== 1 ? { scaleX } : {}),
-      },
-    };
+    return await scanLook(page, line);
   } catch (error) {
-    console.warn('Matching the scan\u2019s typeface failed; using the default one', error);
+    console.warn('Reading the look of a scanned line failed; using the default typeface', error);
     return null;
   }
+}
+
+type Box = Pick<OcrLine, 'xPt' | 'yPt' | 'wPt' | 'hPt'>;
+
+/** Where a page's other texts are, in pt: its lines, and the lines already replaced by edits. */
+function otherTexts(page: PageState, line: OcrLine): Box[] {
+  return [
+    ...page.ocrLines.filter((other) => other.id !== line.id),
+    ...page.edits.flatMap((edit) =>
+      edit.type === 'text' && edit.original
+        ? [{ xPt: edit.original.xPt, wPt: edit.original.wPt, yPt: edit.yPt, hPt: edit.fontSizePt }]
+        : [],
+    ),
+  ];
+}
+
+/** Space kept between text typed into a scanned line and the next text on its row, in line heights. */
+const FIELD_GAP_LINES = 0.3;
+
+/**
+ * Width for text typed into a scanned line, in pt: up to the next text on its row or the page's
+ * column edge. A form's values are short, so a longer one would otherwise wrap over the row below.
+ *
+ * @param pageWidthPt Page width, in pt.
+ * @param others Boxes of the page's other texts, in pt.
+ * @param line The line replaced, in pt.
+ * @param xPt Where the text starts, in pt.
+ * @param wPt Width of the original's ink, in pt.
+ */
+export function fieldWidthPt(pageWidthPt: number, others: readonly Box[], line: Box, xPt: number, wPt: number): number {
+  const endPt = xPt + wPt;
+  const onRow = others.filter(
+    (other) => other.xPt >= endPt - line.hPt / 2 && other.yPt < line.yPt + line.hPt && other.yPt + other.hPt > line.yPt,
+  );
+  const columnEdge = Math.max(endPt, ...others.map((other) => other.xPt + other.wPt));
+  const right = Math.min(columnEdge, ...onRow.map((other) => other.xPt - FIELD_GAP_LINES * line.hPt));
+  return Math.min(pageWidthPt - xPt, Math.max(right - xPt, wPt * EDIT_TEXT_WIDTH_SLACK_RATIO));
+}
+
+/** The replacement for a scanned line in the bundled face that looks like it. */
+async function faceReplacement(page: PageState, line: OcrLine, look: ScanLook, face: ScanFace): Promise<LineReplacement | null> {
+  const { fontFamily, fontWeight, fontStyle, fontSizePt, scaleX, baselineYPt } = face;
+  const ratio = await baselineOffsetRatio(fontFamily, fontWeight, fontStyle, line.text);
+  if (ratio === undefined) return null;
+  const xPt = Math.max(0, face.xPt);
+  return {
+    rect: clearedRect(line, look),
+    text: {
+      xPt,
+      yPt: baselineYPt - ratio * fontSizePt,
+      fontSizePt,
+      widthPt: fieldWidthPt(page.widthPt, otherTexts(page, line), line, xPt, look.wPt),
+      color: look.color,
+      fontFamily,
+      fontWeight: fontWeight === 400 ? 'normal' : fontWeight === 700 ? 'bold' : (fontWeight as FontWeight),
+      ...(fontStyle ? { fontStyle } : {}),
+      ...(scaleX !== 1 ? { scaleX } : {}),
+    },
+  };
 }
 
 /**
@@ -178,7 +219,8 @@ async function scannedLineReplacement(page: PageState, line: OcrLine): Promise<L
  * @param line Detected line, in pt.
  */
 export async function lineReplacementFor(page: PageState, line: OcrLine): Promise<LineReplacement> {
-  const scanned = line.source === 'ocr' && !line.font && line.rotation === undefined ? await scannedLineReplacement(page, line) : null;
+  const look = await lookOf(page, line);
+  const scanned = look?.face ? await faceReplacement(page, line, look, look.face) : null;
   if (scanned) return scanned;
   const hinted = replacementFontFor(line.font);
   const hintedRatio = await baselineOffsetRatio(hinted.fontFamily, hinted.fontWeight, hinted.fontStyle, line.text);
@@ -215,13 +257,13 @@ export async function lineReplacementFor(page: PageState, line: OcrLine): Promis
       : detected;
 
   return {
-    rect: clearedRect(line),
+    rect: clearedRect(line, look),
     text: {
       xPt: geometry.xPt,
       yPt: geometry.yPt,
       fontSizePt: geometry.fontSizePt,
-      widthPt: geometry.widthPt,
-      color: await lineColor(page, line),
+      widthPt: look ? fieldWidthPt(page.widthPt, otherTexts(page, line), line, geometry.xPt, look.wPt) : geometry.widthPt,
+      color: look?.color ?? (await lineColor(page, line)),
       ...font,
       ...(strokeEm ? { strokeEm } : {}),
       ...(widthFit && widthFit.scaleX !== 1 ? { scaleX: widthFit.scaleX } : {}),

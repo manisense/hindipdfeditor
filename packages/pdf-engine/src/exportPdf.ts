@@ -115,7 +115,7 @@ async function cleanedPatches(
     context.fillStyle = '#ffffff';
     context.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: context, viewport, canvas }).promise;
-    return Promise.all(rects.map((rect) => cleanRegion(canvas, rect, PATCH_PX_PER_PT)));
+    return await cleanedCuts(canvas, rects, PATCH_PX_PER_PT);
   } finally {
     await doc.destroy();
   }
@@ -124,15 +124,48 @@ async function cleanedPatches(
 /** Region to clean, in pt, with the edited lines' place on a scan when known. */
 type PatchRect = EditorRect & Pick<MaskEdit, 'lineBand'>;
 
-async function cleanRegion(source: HTMLCanvasElement, rect: PatchRect, pxPerPt: number) {
+/** Top-left corner of a rect's patch on the page picture, in px, as `cleanedRegionCanvas` rounds it. */
+const patchOrigin = (rect: PatchRect, pxPerPt: number): [number, number] => [
+  Math.max(0, Math.round(rect.xPt * pxPerPt)),
+  Math.max(0, Math.round(rect.yPt * pxPerPt)),
+];
+
+/**
+ * The cleaned regions as PNGs, cut from a copy of the page picture with every one of them cleaned:
+ * regions that overlap then agree, and are opaque (PDF viewers can draw dark edges around
+ * transparent pixels).
+ */
+async function cleanedCuts(source: HTMLCanvasElement, rects: PatchRect[], pxPerPt: number): Promise<Uint8Array[]> {
+  const page = document.createElement('canvas');
+  page.width = source.width;
+  page.height = source.height;
+  const context = page.getContext('2d');
+  if (!context) throw new Error('Canvas 2D context unavailable');
+  context.drawImage(source, 0, 0);
+  const patches = rects.map((rect) => cleanRegion(source, rect, pxPerPt));
+  patches.forEach((patch, i) => context.drawImage(patch, ...patchOrigin(rects[i], pxPerPt)));
+  return Promise.all(
+    patches.map((patch, i) => {
+      const cut = document.createElement('canvas');
+      cut.width = patch.width;
+      cut.height = patch.height;
+      const cutContext = cut.getContext('2d');
+      if (!cutContext) throw new Error('Canvas 2D context unavailable');
+      const [x, y] = patchOrigin(rects[i], pxPerPt);
+      cutContext.drawImage(page, x, y, cut.width, cut.height, 0, 0, cut.width, cut.height);
+      return canvasPng(cut);
+    }),
+  );
+}
+
+function cleanRegion(source: HTMLCanvasElement, rect: PatchRect, pxPerPt: number): HTMLCanvasElement {
   const band = rect.lineBand;
-  const patch = cleanedRegionCanvas(
+  return cleanedRegionCanvas(
     source,
     { widthPx: source.width, heightPx: source.height },
     { x: rect.xPt * pxPerPt, y: rect.yPt * pxPerPt, w: rect.wPt * pxPerPt, h: rect.hPt * pxPerPt },
     band && { topPx: band.topPt * pxPerPt, bottomPx: band.bottomPt * pxPerPt, lineHeightPx: band.lineHeightPt * pxPerPt },
   );
-  return canvasPng(patch);
 }
 
 /** Editor rects (pt, top-left) of text that pdf.js still finds inside each rect after removal. */
@@ -253,7 +286,7 @@ function freeSpaceFinder(page: PageState, canvas: HTMLCanvasElement) {
 async function backgroundPatches(page: PageState, rects: PatchRect[]): Promise<Uint8Array[]> {
   const canvas = await backgroundCanvas(page);
   const pxPerPt = page.imagePxWidth / page.widthPt;
-  return Promise.all(rects.map((rect) => cleanRegion(canvas, rect, pxPerPt)));
+  return cleanedCuts(canvas, rects, pxPerPt);
 }
 
 export type ExportPdfOptions = {
