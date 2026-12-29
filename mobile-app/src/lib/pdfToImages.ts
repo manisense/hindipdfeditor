@@ -46,9 +46,16 @@ export async function getPageCount(uri: string): Promise<number> {
  * @param page Zero-based page index.
  * @param scale Output px per PDF point. Per AGENTS.md's performance constraint, callers
  *   should pass 2-3 here (a deliberate memory/quality tradeoff), not an arbitrarily higher number.
+ * @param quality JPEG quality, 1 to 100 (unitless). Leave it out for the near-lossless default
+ *   the editor needs; Compress passes a lower one.
  */
-export async function renderPage(uri: string, page: number, scale: number): Promise<PageImage> {
-  const result = await PdfPageImage.renderPage(uri, page, scale);
+export async function renderPage(
+  uri: string,
+  page: number,
+  scale: number,
+  quality?: number,
+): Promise<PageImage> {
+  const result = await PdfPageImage.renderPage(uri, page, scale, quality);
   return {
     uri: result.uri,
     pxWidth: result.width,
@@ -56,6 +63,11 @@ export async function renderPage(uri: string, page: number, scale: number): Prom
     widthPt: result.widthPt,
     heightPt: result.heightPt,
   };
+}
+
+/** File name another app gives a shared `content://` URI; null when it gives none. */
+export async function getDisplayName(uri: string): Promise<string | null> {
+  return PdfPageImage.getDisplayName(uri);
 }
 
 /**

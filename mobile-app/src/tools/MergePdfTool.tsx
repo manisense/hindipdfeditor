@@ -190,12 +190,16 @@ export function MergePdfTool({ initialFileUri, initialFileName, onClose, onOpenF
       primary={
         n === 0
           ? { title: tx('Choose PDFs', 'PDF चुनें'), onPress: () => void pickMoreFiles() }
-          : {
-              title: tx(`Merge ${n} PDFs`, `${n} PDF जोड़ें`),
-              onPress: () => void runMerge(),
-              disabled: n < 2,
-              loading: merging,
-            }
+          : n === 1
+            ? {
+                title: tx('Add another PDF', 'एक और PDF चुनें'),
+                onPress: () => void pickMoreFiles(),
+              }
+            : {
+                title: tx(`Merge ${n} PDFs`, `${n} PDF जोड़ें`),
+                onPress: () => void runMerge(),
+                loading: merging,
+              }
       }
     >
       {n === 0 ? (
@@ -215,10 +219,12 @@ export function MergePdfTool({ initialFileUri, initialFileName, onClose, onOpenF
             color={ui.inkSecondary}
             style={{ paddingHorizontal: 16, paddingVertical: 8 }}
           >
-            {tx(
-              `${n} files · ${totalPages} pages · hold and drag to change the order`,
-              `${n} फ़ाइलें · ${totalPages} पृष्ठ · क्रम बदलने के लिए दबाकर खींचें`,
-            )}
+            {n === 1
+              ? tx('Add at least one more PDF to merge.', 'जोड़ने के लिए कम से कम एक और PDF चुनें।')
+              : tx(
+                  `${n} files · ${totalPages} pages · hold and drag to change the order`,
+                  `${n} फ़ाइलें · ${totalPages} पृष्ठ · क्रम बदलने के लिए दबाकर खींचें`,
+                )}
           </UiText>
           <SortableList
             items={files}
@@ -308,23 +314,16 @@ export function MergePdfTool({ initialFileUri, initialFileName, onClose, onOpenF
               );
             }}
           />
-          {n < 2 ? (
-            <UiText
-              variant="meta"
-              color={ui.inkSecondary}
-              style={{ paddingHorizontal: 16, paddingTop: 8 }}
-            >
-              {tx('Add at least 2 files', 'कम से कम 2 फ़ाइलें जोड़ें')}
-            </UiText>
+          {n > 1 ? (
+            <View style={{ marginTop: 8, marginHorizontal: 8, alignSelf: 'flex-start' }}>
+              <PillButton
+                kind="text"
+                icon="add"
+                title={tx('Add more files', 'और फ़ाइलें जोड़ें')}
+                onPress={() => void pickMoreFiles()}
+              />
+            </View>
           ) : null}
-          <View style={{ marginTop: 8, marginHorizontal: 8, alignSelf: 'flex-start' }}>
-            <PillButton
-              kind="text"
-              icon="add"
-              title={tx('Add more files', 'और फ़ाइलें जोड़ें')}
-              onPress={() => void pickMoreFiles()}
-            />
-          </View>
         </View>
       )}
       {errorDialog}

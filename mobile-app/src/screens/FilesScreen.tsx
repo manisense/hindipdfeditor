@@ -14,16 +14,20 @@ import {
   scanDevicePdfFiles,
 } from '../lib/pdfToImages';
 import { fileTimeMs, secondsToMs } from '../lib/fileTimes';
+import { isSavedOutput, deleteSavedOutput } from '../lib/persistOutput';
 import { groupByRecency, type RecencyKey } from '../lib/recencyGroups';
+import { foldForSearch } from '../lib/textSearch';
 import { useRecentFilesStore, type RecentFile } from '../state/recentFilesStore';
 import { BandIconButton } from '../ui/BandIconButton';
 import { BottomSheet } from '../ui/BottomSheet';
 import { AppMark } from '../ui/AppMark';
 import { BrandBand, useBandCollapse } from '../ui/BrandBand';
-import { Icon } from '../ui/Icon';
+import { Dialog } from '../ui/Dialog';
+import { Icon, type IconName } from '../ui/Icon';
 import { ListRow } from '../ui/ListRow';
 import { PillButton } from '../ui/PillButton';
 import { UiText } from '../ui/UiText';
+import { commonErrors, useErrorDialog } from '../ui/useErrorDialog';
 import { FileRow } from './files/FileRow';
 import { BandSearchField, SourceTabs, type SourceTab } from './files/FilesBandControls';
 import { NoAccessState } from './files/NoAccessState';
@@ -71,9 +75,21 @@ let isScanRunning = false;
 // URIs whose thumbnail could not be rendered (damaged, encrypted or half-downloaded PDFs).
 // Kept for the session so a failing file isn't re-rendered every time the list re-renders.
 const failedThumbnailUris = new Set<string>();
+// First-page thumbnails and page counts by file URI, kept for the session: opening a tool unmounts
+// this screen, and coming back must not render every row again.
+const sessionThumbnails: Record<string, string> = {};
+const sessionPageCounts: Record<string, number> = {};
 // Unopened device files above this size (bytes) get the placeholder icon instead of a
 // rendered thumbnail: parsing a very large PDF just to draw a 40dp preview isn't worth it.
 const MAX_THUMBNAIL_SOURCE_BYTES = 50 * 1024 * 1024;
+
+/** Tools offered for one file in its menu, after Open, Edit and Share. */
+const MENU_TOOLS: { id: ToolId; icon: IconName; en: string; hi: string }[] = [
+  { id: 'translate', icon: 'translate', en: 'Translate', hi: 'अनुवाद करें' },
+  { id: 'merge', icon: 'merge-type', en: 'Merge with another PDF', hi: 'दूसरी PDF से जोड़ें' },
+  { id: 'split', icon: 'call-split', en: 'Split', hi: 'पृष्ठ अलग करें' },
+  { id: 'compress', icon: 'compress', en: 'Compress', hi: 'छोटा करें' },
+];
 
 /** Files tab: brand band with search and source tabs, then device and recent PDFs by date. */
 export function FilesScreen({ onOpenFile, focusSearchToken = 0 }: Props) {
@@ -86,6 +102,9 @@ export function FilesScreen({ onOpenFile, focusSearchToken = 0 }: Props) {
   const [showSortSheet, setShowSortSheet] = useState(false);
   const [showMoreSheet, setShowMoreSheet] = useState(false);
   const [activeMenuFile, setActiveMenuFile] = useState<RecentFile | null>(null);
+  const [fileToDelete, setFileToDelete] = useState<RecentFile | null>(null);
+  const { errorDialog, showError } = useErrorDialog();
+  const errors = commonErrors(tx);
   // Reference time (epoch ms) for date groups and relative times; refreshed on resume and pull.
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -94,8 +113,10 @@ export function FilesScreen({ onOpenFile, focusSearchToken = 0 }: Props) {
   const [hasPermission, setHasPermission] = useState<boolean | null>(null);
 
   // In-memory thumbnail and pageCount cache
-  const [thumbnailCache, setThumbnailCache] = useState<Record<string, string>>({});
-  const [pageCountCache, setPageCountCache] = useState<Record<string, number>>({});
+  const [thumbnailCache, setThumbnailCache] = useState<Record<string, string>>(sessionThumbnails);
+  /** Stored thumbnail files Android has deleted from the cache; these rows render a new one. */
+  const [missingThumbs, setMissingThumbs] = useState<ReadonlySet<string>>(new Set());
+  const [pageCountCache, setPageCountCache] = useState<Record<string, number>>(sessionPageCounts);
   const renderingRefs = useRef<Set<string>>(new Set());
 
   const files = useRecentFilesStore((state) => state.files);
@@ -145,7 +166,7 @@ export function FilesScreen({ onOpenFile, focusSearchToken = 0 }: Props) {
           dateModified: modifiedMs,
           folder: folderName,
           path: item.path,
-          pageCount: item.pageCount ?? 1,
+          pageCount: item.pageCount ?? 0,
           category: 'all',
           starred: false,
           isRecent: false,
@@ -260,11 +281,10 @@ export function FilesScreen({ onOpenFile, focusSearchToken = 0 }: Props) {
 
       // 2. Search query filter
       if (searchQuery.trim().length > 0) {
-        const q = searchQuery.toLowerCase();
-        const matchName = file.name.toLowerCase().includes(q);
-        const matchHi = file.hindiName?.toLowerCase().includes(q);
-        const matchFolder = file.folder?.toLowerCase().includes(q);
-        return matchName || matchHi || matchFolder;
+        const q = foldForSearch(searchQuery.trim());
+        return [file.name, file.hindiName, file.folder].some(
+          (text) => text !== undefined && foldForSearch(text).includes(q),
+        );
       }
 
       return true;
@@ -326,11 +346,13 @@ export function FilesScreen({ onOpenFile, focusSearchToken = 0 }: Props) {
         ]);
 
         if (thumb?.uri) {
+          sessionThumbnails[file.uri] = thumb.uri;
           setThumbnailCache((prev) => ({ ...prev, [file.uri]: thumb.uri }));
         } else {
           failedThumbnailUris.add(file.uri);
         }
         if (count && count > 0) {
+          sessionPageCounts[file.uri] = count;
           setPageCountCache((prev) => ({ ...prev, [file.uri]: count }));
         }
       } catch {
@@ -350,7 +372,7 @@ export function FilesScreen({ onOpenFile, focusSearchToken = 0 }: Props) {
       });
       if (res.canceled || !res.assets || res.assets.length === 0) return;
       const asset = res.assets[0];
-      const count = await getPageCount(asset.uri).catch(() => 1);
+      const count = await getPageCount(asset.uri).catch(() => 0);
       let thumbUri: string | undefined;
       try {
         const thumb = await renderPage(asset.uri, 0, 0.4);
@@ -374,27 +396,45 @@ export function FilesScreen({ onOpenFile, focusSearchToken = 0 }: Props) {
       onOpenFile(
         {
           ...newFile,
-          id: `picked-${Date.now()}`,
+          id: asset.uri,
           date: 'Today',
         },
         'edit',
       );
-    } catch {
-      // User cancelled
+    } catch (error) {
+      console.warn('Files pick failed', error);
+      showError({ ...errors.open, onRetry: () => void handlePickFile() });
     }
   };
 
   const handleShareFile = async (file: RecentFile) => {
     if (!file.uri) return;
     try {
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(file.uri, {
-          mimeType: 'application/pdf',
-          dialogTitle: tx(`Share ${file.name}`, `${file.name} शेयर करें`),
-        });
-      }
-    } catch {
-      // Ignored
+      if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing is unavailable');
+      await Sharing.shareAsync(file.uri, {
+        mimeType: 'application/pdf',
+        dialogTitle: tx(`Share ${file.name}`, `${file.name} शेयर करें`),
+      });
+    } catch (error) {
+      console.warn('Share failed', error);
+      showError({ ...errors.share, onRetry: () => void handleShareFile(file) });
+    }
+  };
+
+  const handleDeleteFile = async (file: RecentFile) => {
+    try {
+      await deleteSavedOutput(file.uri);
+      await removeFile(file.id);
+    } catch (error) {
+      console.warn('Delete failed', error);
+      showError({
+        title: tx("Couldn't delete the PDF", 'PDF डिलीट नहीं हो सकी'),
+        body: tx(
+          'The file is still on your phone. Try again.',
+          'फ़ाइल अब भी आपके फ़ोन में है। फिर से करें।',
+        ),
+        onRetry: () => void handleDeleteFile(file),
+      });
     }
   };
 
@@ -418,15 +458,19 @@ export function FilesScreen({ onOpenFile, focusSearchToken = 0 }: Props) {
     }
   };
 
-  const sections = useMemo(
-    () =>
-      groupByRecency(sortedFiles, fileTimeMs, nowMs).map((group) => ({
-        key: group.key,
-        title: tx(GROUP_LABELS[group.key].en, GROUP_LABELS[group.key].hi),
-        data: group.items,
-      })),
-    [sortedFiles, tx, nowMs],
-  );
+  // Date headings only make sense in date order; name and size sorts are one plain list.
+  const sections = useMemo(() => {
+    if (sortedFiles.length === 0) return [];
+    if (sortBy !== 'date_desc' && sortBy !== 'date_asc') {
+      return [{ key: 'all', title: '', data: sortedFiles }];
+    }
+    const groups = groupByRecency(sortedFiles, fileTimeMs, nowMs).map((group) => ({
+      key: group.key,
+      title: tx(GROUP_LABELS[group.key].en, GROUP_LABELS[group.key].hi),
+      data: group.items,
+    }));
+    return sortBy === 'date_asc' ? groups.reverse() : groups;
+  }, [sortedFiles, sortBy, tx, nowMs]);
 
   const noAccessCard = (
     <NoAccessState
@@ -442,8 +486,10 @@ export function FilesScreen({ onOpenFile, focusSearchToken = 0 }: Props) {
   };
 
   const renderFileItem = ({ item: file }: { item: RecentFile }) => {
-    const thumbUri = thumbnailCache[file.uri] || file.thumbnailUri;
-    const pageCount = pageCountCache[file.uri] || file.pageCount || 1;
+    const storedThumb =
+      file.thumbnailUri && !missingThumbs.has(file.thumbnailUri) ? file.thumbnailUri : undefined;
+    const thumbUri = thumbnailCache[file.uri] || storedThumb;
+    const pageCount = pageCountCache[file.uri] || file.pageCount;
 
     // Trigger lazy thumbnail on display
     if (!thumbUri && file.uri) {
@@ -456,6 +502,9 @@ export function FilesScreen({ onOpenFile, focusSearchToken = 0 }: Props) {
         thumbUri={thumbUri}
         pageCount={pageCount}
         nowMs={nowMs}
+        onThumbError={() => {
+          if (thumbUri) setMissingThumbs((prev) => new Set(prev).add(thumbUri));
+        }}
         onOpen={() => onOpenFile(file, 'viewer')}
         onToggleStar={() => void handleToggleStar(file)}
         onMore={() => setActiveMenuFile(file)}
@@ -507,21 +556,23 @@ export function FilesScreen({ onOpenFile, focusSearchToken = 0 }: Props) {
             onMomentumScrollEnd={band.onMomentumScrollEnd}
             keyExtractor={(item) => item.id}
             renderItem={renderFileItem}
-            renderSectionHeader={({ section }) => (
-              <UiText
-                accessibilityRole="header"
-                color={ui.inkLabel}
-                style={{
-                  fontSize: 14,
-                  fontWeight: '600',
-                  paddingHorizontal: 16,
-                  paddingTop: 16,
-                  paddingBottom: 4,
-                }}
-              >
-                {section.title}
-              </UiText>
-            )}
+            renderSectionHeader={({ section }) =>
+              section.title === '' ? null : (
+                <UiText
+                  accessibilityRole="header"
+                  color={ui.inkLabel}
+                  style={{
+                    fontSize: 14,
+                    fontWeight: '600',
+                    paddingHorizontal: 16,
+                    paddingTop: 16,
+                    paddingBottom: 4,
+                  }}
+                >
+                  {section.title}
+                </UiText>
+              )
+            }
             ListHeaderComponent={noAccess ? noAccessCard : null}
             stickySectionHeadersEnabled={false}
             contentContainerStyle={{ paddingTop: 8, paddingBottom: 24, flexGrow: 1 }}
@@ -590,7 +641,21 @@ export function FilesScreen({ onOpenFile, focusSearchToken = 0 }: Props) {
             title={tx('Share', 'शेयर करें')}
             onPress={() => closeMenuThen((file) => void handleShareFile(file))}
           />
-          {activeMenuFile?.isRecent ? (
+          {MENU_TOOLS.map((tool) => (
+            <ListRow
+              key={tool.id}
+              icon={tool.icon}
+              title={tx(tool.en, tool.hi)}
+              onPress={() => closeMenuThen((file) => onOpenFile(file, tool.id))}
+            />
+          ))}
+          {activeMenuFile && isSavedOutput(activeMenuFile.uri) ? (
+            <ListRow
+              icon="delete-outline"
+              title={tx('Delete', 'डिलीट करें')}
+              onPress={() => closeMenuThen(setFileToDelete)}
+            />
+          ) : activeMenuFile?.isRecent ? (
             <ListRow
               icon="delete-outline"
               title={tx('Remove from list', 'सूची से हटाएँ')}
@@ -649,6 +714,26 @@ export function FilesScreen({ onOpenFile, focusSearchToken = 0 }: Props) {
           />
         )}
       </BottomSheet>
+
+      <Dialog
+        visible={fileToDelete !== null}
+        icon="delete-outline"
+        iconColor={ui.danger}
+        title={tx('Delete this PDF?', 'यह PDF डिलीट करें?')}
+        body={tx(
+          `${fileToDelete?.name ?? ''} will be deleted from your phone. This can't be undone.`,
+          `${fileToDelete?.name ?? ''} आपके फ़ोन से हट जाएगी। इसे वापस नहीं लाया जा सकता।`,
+        )}
+        confirmLabel={tx('Delete', 'डिलीट करें')}
+        cancelLabel={tx('Cancel', 'रद्द करें')}
+        onConfirm={() => {
+          const file = fileToDelete;
+          setFileToDelete(null);
+          if (file) void handleDeleteFile(file);
+        }}
+        onCancel={() => setFileToDelete(null)}
+      />
+      {errorDialog}
     </>
   );
 }

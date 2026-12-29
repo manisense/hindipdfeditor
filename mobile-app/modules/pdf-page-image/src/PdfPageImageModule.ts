@@ -13,8 +13,14 @@ declare class PdfPageImageModule extends NativeModule<Record<never, never>> {
    * @param page Zero-based page index.
    * @param scale Output px per PDF point (unitless). Spec Section 4.1/AGENTS.md's performance
    *   constraint calls for 2-3x here, not an arbitrarily higher number.
+   * @param quality JPEG quality, 1 to 100 (unitless); 97 when left out.
    */
-  renderPage(uri: string, page: number, scale: number): Promise<PageImageResult>;
+  renderPage(
+    uri: string,
+    page: number,
+    scale: number,
+    quality?: number,
+  ): Promise<PageImageResult>;
 
   /**
    * Averages the pixel colors in a band around (but excluding) the given rectangle, to pick a
@@ -42,6 +48,9 @@ declare class PdfPageImageModule extends NativeModule<Record<never, never>> {
    * background. Returns a `#rrggbb` hex string.
    */
   sampleTextColor(uri: string, xPx: number, yPx: number, wPx: number, hPx: number): Promise<string>;
+
+  /** File name another app gives a `content://` URI; null when it gives none. */
+  getDisplayName(uri: string): Promise<string | null>;
 
   /**
    * Checks if the app currently has broad device storage permission.

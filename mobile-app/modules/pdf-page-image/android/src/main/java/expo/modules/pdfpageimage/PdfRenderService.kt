@@ -49,9 +49,10 @@ class PdfRenderService : Service() {
           val pfd = data.readFileDescriptor()
           val pageIndex = data.readInt()
           val scale = data.readDouble()
+          val quality = data.readInt()
           val maxPixels = data.readLong()
           val outputPath = data.readString() ?: ""
-          reply?.let { render(pfd, pageIndex, scale, maxPixels, File(outputPath), it) }
+          reply?.let { render(pfd, pageIndex, scale, quality, maxPixels, File(outputPath), it) }
           true
         }
         else -> super.onTransact(code, data, reply, flags)
@@ -77,6 +78,7 @@ class PdfRenderService : Service() {
    * Rasterizes one page to a JPEG at [outputFile].
    *
    * @param scale Requested output px per PDF point (unitless).
+   * @param quality JPEG quality, 1 to 100 (unitless).
    * @param maxPixels Upper bound on the bitmap's width * height, in px. A page whose requested
    *   size exceeds it is rendered at a lower scale instead, so a poster-sized page can't ask for
    *   hundreds of MB. The reply carries the page's real size in pt so callers never have to
@@ -86,6 +88,7 @@ class PdfRenderService : Service() {
     pfd: ParcelFileDescriptor?,
     pageIndex: Int,
     scale: Double,
+    quality: Int,
     maxPixels: Long,
     outputFile: File,
     reply: Parcel
@@ -129,10 +132,10 @@ class PdfRenderService : Service() {
             // base64-inlined as a PNG `background-image` data URI *and* the overlay text needs
             // real Devanagari shaping through the same embedded variable font (see CHANGELOG).
             // This bitmap has no meaningful alpha (erased to opaque white above), so JPEG loses
-            // nothing. Quality 97 plus the caller's 3x render scale keeps fine source text close
-            // to the original, and per-page WebView export keeps the payload bounded.
+            // nothing. The default quality (97) plus the caller's 3x render scale keeps fine source
+            // text close to the original; Compress asks for a lower one.
             FileOutputStream(outputFile).use { out ->
-              check(pageBitmap.compress(Bitmap.CompressFormat.JPEG, 97, out)) {
+              check(pageBitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)) {
                 "Bitmap.compress returned false"
               }
             }

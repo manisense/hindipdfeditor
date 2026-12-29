@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { Image, Pressable, TextInput, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -6,9 +6,10 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { useUi } from '../hooks/useAppTheme';
 import { useTx } from '../i18n';
 import { formatFileSize } from '../lib/fileSize';
-import { extractPdfPages, splitPdfFile } from '../lib/pdfOps';
+import { extractPdfPages } from '../lib/pdfOps';
 import { getPageCount, renderPage } from '../lib/pdfToImages';
 import { persistOutput } from '../lib/persistOutput';
+import { usePageThumbs } from '../screens/reader/usePageThumbs';
 import { ToolDoneScreen } from '../screens/ToolDoneScreen';
 import { ToolFileRow } from '../screens/tools/ToolFileRow';
 import { ToolPickPrompt } from '../screens/tools/ToolPickPrompt';
@@ -28,7 +29,6 @@ type SelectedDocument = {
   pageCount: number;
   /** File size in bytes, when known. */
   size?: number;
-  pageImages: string[];
 };
 
 type SplitMode = 'all' | 'range' | 'custom';
@@ -36,19 +36,15 @@ type SplitMode = 'all' | 'range' | 'custom';
 const GRID_COLUMNS = 4;
 const GRID_GAP = 12;
 
-/** Loads page count, size and one thumbnail per page (scale 1 px per pt). */
+/** Loads page count and size. */
 async function loadDocument(uri: string, name: string, size?: number): Promise<SelectedDocument> {
   const pageCount = await getPageCount(uri);
-  const pageImages: string[] = [];
-  for (let i = 0; i < pageCount; i++) {
-    pageImages.push((await renderPage(uri, i, 1)).uri);
-  }
   let bytes = size;
   if (bytes === undefined) {
     const info = await FileSystem.getInfoAsync(uri).catch(() => null);
     if (info?.exists && typeof info.size === 'number') bytes = info.size;
   }
-  return { name, uri, pageCount, size: bytes, pageImages };
+  return { name, uri, pageCount, size: bytes };
 }
 
 /** Parses a 1-based page field; NaN when empty or not a number. */
@@ -72,20 +68,31 @@ export function SplitPdfTool({ initialFileUri, initialFileName, onClose, onOpenF
   const addRecentFile = useRecentFilesStore((s) => s.addFile);
   const [document, setDocument] = useState<SelectedDocument | null>(null);
   const [selectedPages, setSelectedPages] = useState<Set<number>>(new Set());
-  const [splitMode, setSplitMode] = useState<SplitMode>('all');
+  const [splitMode, setSplitMode] = useState<SplitMode>('custom');
   const [fromPage, setFromPage] = useState('1');
   const [toPage, setToPage] = useState('1');
   const [splitting, setSplitting] = useState(false);
   const [saved, setSaved] = useState<SavedFile | null>(null);
   const [gridWidth, setGridWidth] = useState(0);
 
+  const { thumbs, requestThumbs } = usePageThumbs(document?.uri ?? null);
+
+  // The file row shows page 1; the grid needs every page. They render one at a time, in order.
+  useEffect(() => {
+    if (!document) return;
+    const wanted = splitMode === 'custom' ? document.pageCount : 1;
+    requestThumbs(Array.from({ length: wanted }, (_, i) => i));
+  }, [document, splitMode, requestThumbs]);
+
   const applyDocument = (doc: SelectedDocument) => {
     setDocument(doc);
     setFromPage('1');
     setToPage(String(doc.pageCount));
-    setSelectedPages(new Set(Array.from({ length: doc.pageCount }, (_, i) => i)));
-    setSplitMode('all');
+    setSelectedPages(new Set());
+    setSplitMode('custom');
   };
+
+  const showInitialFileError = useEffectEvent(() => showError(errors.open));
 
   useEffect(() => {
     if (!initialFileUri) return;
@@ -94,7 +101,10 @@ export function SplitPdfTool({ initialFileUri, initialFileName, onClose, onOpenF
       .then((doc) => {
         if (isMounted) applyDocument(doc);
       })
-      .catch((err) => console.warn('Failed to load initial file in SplitPdfTool', err));
+      .catch((err) => {
+        console.warn('Failed to load initial file in SplitPdfTool', err);
+        if (isMounted) showInitialFileError();
+      });
     return () => {
       isMounted = false;
     };
@@ -124,9 +134,12 @@ export function SplitPdfTool({ initialFileUri, initialFileName, onClose, onOpenF
     });
   };
 
-  const selectAll = () => {
+  const allSelected = !!document && selectedPages.size === document.pageCount;
+  const toggleAll = () => {
     if (!document) return;
-    setSelectedPages(new Set(Array.from({ length: document.pageCount }, (_, i) => i)));
+    setSelectedPages(
+      new Set(allSelected ? [] : Array.from({ length: document.pageCount }, (_, i) => i)),
+    );
   };
 
   const from = parsePage(fromPage);
@@ -153,25 +166,26 @@ export function SplitPdfTool({ initialFileUri, initialFileName, onClose, onOpenF
     setSplitting(true);
     try {
       const base = document.name.replace(/\.pdf$/i, '');
-      let outUri: string;
-      let thumbnailUri: string | undefined;
+      let pages: number[];
       let name: string;
       if (splitMode === 'range') {
-        outUri = await splitPdfFile(document.uri, from, to);
-        thumbnailUri = document.pageImages[from - 1];
+        pages = Array.from({ length: to - from + 1 }, (_, i) => from - 1 + i);
         name = `${base}_p${from}-p${to}.pdf`;
       } else if (splitMode === 'custom') {
-        const sorted = Array.from(selectedPages).sort((a, b) => a - b);
-        outUri = await extractPdfPages(document.uri, sorted);
-        thumbnailUri = document.pageImages[sorted[0]];
-        name = `${base}_pages_${sorted.map((p) => p + 1).join('-')}.pdf`;
+        pages = Array.from(selectedPages).sort((a, b) => a - b);
+        name = `${base}_pages_${pages.map((p) => p + 1).join('-')}.pdf`;
       } else {
-        const allIndices = Array.from({ length: document.pageCount }, (_, i) => i);
-        outUri = await extractPdfPages(document.uri, allIndices);
-        thumbnailUri = document.pageImages[0];
+        pages = Array.from({ length: document.pageCount }, (_, i) => i);
         name = `${base}_extracted.pdf`;
       }
+      const outUri = await extractPdfPages(document.uri, pages);
       const output = await persistOutput(outUri, 'Split', name, chosenCount);
+      const thumbnailUri =
+        thumbs[pages[0]] ??
+        (await renderPage(output.uri, 0, 0.5).then(
+          (image) => image.uri,
+          () => undefined,
+        ));
       await addRecentFile({
         name: output.name,
         hindiName: `${base}_विभाजित.pdf`,
@@ -238,10 +252,13 @@ export function SplitPdfTool({ initialFileUri, initialFileName, onClose, onOpenF
       primary={
         document
           ? {
-              title: tx(
-                `Save ${chosenCount} pages as a new PDF`,
-                `${chosenCount} पृष्ठ नई PDF में सेव करें`,
-              ),
+              title:
+                chosenCount === 0
+                  ? tx('Choose pages to save', 'सेव करने वाले पृष्ठ चुनें')
+                  : tx(
+                      `Save ${chosenCount} ${chosenCount === 1 ? 'page' : 'pages'} as a new PDF`,
+                      `${chosenCount} पृष्ठ नई PDF में सेव करें`,
+                    ),
               onPress: () => void runSplit(),
               disabled: chosenCount === 0,
               loading: splitting,
@@ -269,7 +286,7 @@ export function SplitPdfTool({ initialFileUri, initialFileName, onClose, onOpenF
             ]
               .filter(Boolean)
               .join(' · ')}
-            thumbnailUri={document.pageImages[0]}
+            thumbnailUri={thumbs[0]}
             onChange={() => void pickPdf()}
           />
           <View style={{ marginTop: 8, marginHorizontal: 16 }}>
@@ -335,7 +352,11 @@ export function SplitPdfTool({ initialFileUri, initialFileName, onClose, onOpenF
                     `${document.pageCount} में से ${selectedPages.size} पृष्ठ चुने`,
                   )}
                 </UiText>
-                <PillButton kind="text" title={tx('Select all', 'सभी चुनें')} onPress={selectAll} />
+                <PillButton
+                  kind="text"
+                  title={allSelected ? tx('Clear', 'चुनाव हटाएँ') : tx('Select all', 'सभी चुनें')}
+                  onPress={toggleAll}
+                />
               </View>
               <View
                 onLayout={(e) => setGridWidth(e.nativeEvent.layout.width)}
@@ -349,7 +370,8 @@ export function SplitPdfTool({ initialFileUri, initialFileName, onClose, onOpenF
                 }}
               >
                 {cellWidth > 0
-                  ? document.pageImages.map((imageUri, idx) => {
+                  ? Array.from({ length: document.pageCount }, (_, idx) => {
+                      const imageUri = thumbs[idx];
                       const selected = selectedPages.has(idx);
                       return (
                         <Pressable
@@ -371,11 +393,13 @@ export function SplitPdfTool({ initialFileUri, initialFileName, onClose, onOpenF
                               overflow: 'hidden',
                             }}
                           >
-                            <Image
-                              source={{ uri: imageUri }}
-                              style={{ width: '100%', height: '100%' }}
-                              resizeMode="contain"
-                            />
+                            {imageUri ? (
+                              <Image
+                                source={{ uri: imageUri }}
+                                style={{ width: '100%', height: '100%' }}
+                                resizeMode="contain"
+                              />
+                            ) : null}
                             <View
                               style={{
                                 position: 'absolute',

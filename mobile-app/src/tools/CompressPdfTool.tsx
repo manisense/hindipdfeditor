@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -6,12 +6,13 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { useUi } from '../hooks/useAppTheme';
 import { useTx } from '../i18n';
 import { formatFileSize } from '../lib/fileSize';
-import { compressPdfFile } from '../lib/pdfOps';
+import { compressPdfFile, type CompressQuality } from '../lib/pdfOps';
 import { getPageCount, renderPage } from '../lib/pdfToImages';
-import { persistOutput } from '../lib/persistOutput';
+import { discardTemporaryOutput, persistOutput } from '../lib/persistOutput';
 import { ToolDoneScreen } from '../screens/ToolDoneScreen';
 import { ToolFileRow } from '../screens/tools/ToolFileRow';
 import { ToolPickPrompt } from '../screens/tools/ToolPickPrompt';
+import { ToolWorking } from '../screens/tools/ToolWorking';
 import { pagesLabel } from '../screens/tools/toolText';
 import { useSavedFileActions, type SavedFile } from '../screens/tools/useSavedFileActions';
 import { useRecentFilesStore, type RecentFile } from '../state/recentFilesStore';
@@ -32,12 +33,15 @@ type SelectedDocument = {
 
 type CompressionLevel = 'balanced' | 'strong' | 'high_quality';
 
-/** Render scale per level, in px per PDF point (unchanged from the previous tool). */
-const LEVEL_SCALE: Record<CompressionLevel, number> = {
-  strong: 1.3,
-  balanced: 1.8,
-  high_quality: 2.5,
+/** Page picture settings per level. Below Strong, body text stops being readable. */
+const LEVEL_QUALITY: Record<CompressionLevel, CompressQuality> = {
+  strong: { scale: 1.25, quality: 45 },
+  balanced: { scale: 1.5, quality: 70 },
+  high_quality: { scale: 2, quality: 80 },
 };
+
+/** Thrown between pages after the person taps Cancel; never shown as an error. */
+class CompressionCancelled extends Error {}
 
 /** Loads page count, size and a small first-page thumbnail (thumbnail and size optional). */
 async function loadDocument(uri: string, name: string, size?: number): Promise<SelectedDocument> {
@@ -60,7 +64,10 @@ type Props = {
   onOpenFile: (file: RecentFile) => void;
 };
 
-/** Compress tool: re-renders each page as a JPEG at the chosen level and saves a new PDF. */
+/**
+ * Compress tool: saves a smaller copy at the chosen level, or says so when the PDF can't get any
+ * smaller. Cancel stops between pages.
+ */
 export function CompressPdfTool({ initialFileUri, initialFileName, onClose, onOpenFile }: Props) {
   const tx = useTx();
   const ui = useUi();
@@ -70,10 +77,16 @@ export function CompressPdfTool({ initialFileUri, initialFileName, onClose, onOp
   const addRecentFile = useRecentFilesStore((s) => s.addFile);
   const [document, setDocument] = useState<SelectedDocument | null>(null);
   const [level, setLevel] = useState<CompressionLevel>('balanced');
-  const [compressing, setCompressing] = useState(false);
+  /** 1-based page being drawn while a run is going. */
+  const [progressPage, setProgressPage] = useState<number | null>(null);
+  /** Id of the run that may still update the screen; Cancel and unmount bump it. */
+  const runIdRef = useRef(0);
   const [saved, setSaved] = useState<SavedFile | null>(null);
   /** Source size in bytes, for the Saved screen's before → after line. */
   const [originalBytes, setOriginalBytes] = useState(0);
+  const [keepsText, setKeepsText] = useState(false);
+
+  const showInitialFileError = useEffectEvent(() => showError(errors.open));
 
   useEffect(() => {
     if (!initialFileUri) return;
@@ -82,11 +95,27 @@ export function CompressPdfTool({ initialFileUri, initialFileName, onClose, onOp
       .then((doc) => {
         if (isMounted) setDocument(doc);
       })
-      .catch((err) => console.warn('Failed to load initial file in CompressPdfTool', err));
+      .catch((err) => {
+        console.warn('Failed to load initial file in CompressPdfTool', err);
+        if (isMounted) showInitialFileError();
+      });
     return () => {
       isMounted = false;
     };
   }, [initialFileUri, initialFileName]);
+
+  // Stop a running compression if the tool goes away.
+  useEffect(
+    () => () => {
+      runIdRef.current += 1;
+    },
+    [],
+  );
+
+  const cancel = () => {
+    runIdRef.current += 1;
+    setProgressPage(null);
+  };
 
   const pickPdf = async () => {
     try {
@@ -105,9 +134,41 @@ export function CompressPdfTool({ initialFileUri, initialFileName, onClose, onOp
 
   const runCompress = async () => {
     if (!document) return;
-    setCompressing(true);
+    runIdRef.current += 1;
+    const runId = runIdRef.current;
+    setProgressPage(1);
     try {
-      const res = await compressPdfFile(document.uri, document.pageCount, LEVEL_SCALE[level]);
+      const res = await compressPdfFile(
+        document.uri,
+        document.pageCount,
+        LEVEL_QUALITY[level],
+        (page) => {
+          if (runIdRef.current !== runId) throw new CompressionCancelled();
+          setProgressPage(page);
+        },
+      );
+      if (runIdRef.current !== runId) {
+        await discardTemporaryOutput(res.uri);
+        return;
+      }
+      const sourceBytes = res.originalBytes || document.size || 0;
+      if (sourceBytes > 0 && res.compressedBytes >= sourceBytes) {
+        await discardTemporaryOutput(res.uri);
+        showError({
+          title: tx('No smaller copy was made', 'छोटी कॉपी नहीं बनी'),
+          body:
+            level === 'strong'
+              ? tx(
+                  'This PDF is already as small as this tool can make it.',
+                  'यह PDF पहले से इतनी छोटी है कि यह टूल इसे और छोटा नहीं कर सकता।',
+                )
+              : tx(
+                  'At this level the copy would be bigger than your file. Try Strong.',
+                  'इस लेवल पर कॉपी आपकी फ़ाइल से बड़ी बनती। "ज़्यादा" चुनकर देखें।',
+                ),
+        });
+        return;
+      }
       const base = document.name.replace(/\.pdf$/i, '');
       const output = await persistOutput(
         res.uri,
@@ -125,9 +186,11 @@ export function CompressPdfTool({ initialFileUri, initialFileName, onClose, onOp
         category: 'downloads',
         starred: false,
       });
-      setOriginalBytes(res.originalBytes || document.size || 0);
+      setOriginalBytes(sourceBytes);
+      setKeepsText(res.keepsText);
       setSaved({ ...output, previewUri: document.thumbnailUri });
     } catch (error) {
+      if (error instanceof CompressionCancelled || runIdRef.current !== runId) return;
       console.warn('Compression failed', error);
       showError({
         title: tx("Couldn't compress the PDF", 'PDF छोटी नहीं हो सकी'),
@@ -138,7 +201,7 @@ export function CompressPdfTool({ initialFileUri, initialFileName, onClose, onOp
         onRetry: () => void runCompress(),
       });
     } finally {
-      setCompressing(false);
+      if (runIdRef.current === runId) setProgressPage(null);
     }
   };
 
@@ -161,16 +224,36 @@ export function CompressPdfTool({ initialFileUri, initialFileName, onClose, onOp
             originalBytes > 0 ? { fromBytes: originalBytes, toBytes: saved.sizeBytes } : undefined
           }
           note={
-            originalBytes > 0 && saved.sizeBytes >= originalBytes
+            keepsText
               ? tx(
-                  'This setting made the file bigger. Try Strong or Balanced.',
-                  'इस सेटिंग से फ़ाइल बड़ी हो गई। ज़्यादा या संतुलित चुनकर देखें।',
+                  'Pages are exactly as before. Only the space the file takes changed.',
+                  'पृष्ठ बिल्कुल पहले जैसे हैं। सिर्फ़ फ़ाइल का साइज़ कम हुआ है।',
                 )
-              : undefined
+              : tx(
+                  "Pages were saved as pictures, so their text can't be selected.",
+                  'पृष्ठ तस्वीर के रूप में सेव हुए हैं, इसलिए उनका टेक्स्ट चुना नहीं जा सकता।',
+                )
           }
         />
         {errorDialog}
       </>
+    );
+  }
+
+  if (document && progressPage !== null) {
+    return (
+      <ToolWorking
+        title={title}
+        icon="compress"
+        iconColor={ui.category.size}
+        heading={tx('Making it smaller', 'फ़ाइल छोटी हो रही है')}
+        message={tx(
+          `Page ${progressPage} of ${document.pageCount}`,
+          `पृष्ठ ${progressPage} / ${document.pageCount}`,
+        )}
+        fraction={(progressPage - 1) / document.pageCount}
+        onCancel={cancel}
+      />
     );
   }
 
@@ -198,7 +281,7 @@ export function CompressPdfTool({ initialFileUri, initialFileName, onClose, onOp
       onLeading={onClose}
       primary={
         document
-          ? { title, onPress: () => void runCompress(), loading: compressing }
+          ? { title, onPress: () => void runCompress() }
           : { title: tx('Choose a PDF', 'PDF चुनें'), onPress: () => void pickPdf() }
       }
     >
@@ -266,8 +349,8 @@ export function CompressPdfTool({ initialFileUri, initialFileName, onClose, onOp
           >
             <UiText variant="meta" color={ui.inkLabel}>
               {tx(
-                "Pages are saved as pictures, so text in the new file can't be selected.",
-                'पृष्ठ तस्वीर के रूप में सेव होते हैं, इसलिए नई फ़ाइल का टेक्स्ट चुना नहीं जा सकेगा।',
+                "Pages are usually saved as pictures, so text in the new file can't be selected.",
+                'पृष्ठ आम तौर पर तस्वीर के रूप में सेव होते हैं, इसलिए नई फ़ाइल का टेक्स्ट चुना नहीं जा सकेगा।',
               )}
             </UiText>
           </View>

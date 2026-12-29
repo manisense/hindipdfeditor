@@ -1,13 +1,19 @@
 const mockWriteAsStringAsync = jest.fn();
 const mockReadAsStringAsync = jest.fn();
 const mockGetInfoAsync = jest.fn();
+const mockReadDirectoryAsync = jest.fn();
+const FILES = 'file:///data/user/0/com.hindipdfeditor.app/files/';
+const CACHE = 'file:///data/user/0/com.hindipdfeditor.app/cache/';
 
 jest.mock('expo-file-system/legacy', () => ({
   documentDirectory: 'file:///data/user/0/com.hindipdfeditor.app/files/',
   writeAsStringAsync: (...args: unknown[]) => mockWriteAsStringAsync(...args),
   readAsStringAsync: (...args: unknown[]) => mockReadAsStringAsync(...args),
   getInfoAsync: (...args: unknown[]) => mockGetInfoAsync(...args),
+  readDirectoryAsync: (...args: unknown[]) => mockReadDirectoryAsync(...args),
+  cacheDirectory: 'file:///data/user/0/com.hindipdfeditor.app/cache/',
 }));
+jest.mock('../lib/verifyPdf', () => ({ verifyPdfOutput: jest.fn() }));
 // Imported after native module mocks.
 // eslint-disable-next-line import/first
 import { useRecentFilesStore } from './recentFilesStore';
@@ -15,6 +21,7 @@ import { useRecentFilesStore } from './recentFilesStore';
 describe('recentFilesStore', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockReadDirectoryAsync.mockRejectedValue(new Error('no folder'));
     useRecentFilesStore.setState({ files: [], loaded: false });
   });
 
@@ -190,4 +197,64 @@ test('a different file with the same name does not replace a starred one', async
     ['file:///storage/office/bill.pdf', false],
     ['file:///storage/home/bill.pdf', true],
   ]);
+});
+
+test('saved outputs are never dropped by newer files or by another file with their name', async () => {
+  mockWriteAsStringAsync.mockResolvedValue(undefined);
+  const file = (uri: string, name: string) => ({
+    name,
+    uri,
+    sizeBytes: 1,
+    pageCount: 1,
+    category: 'all' as const,
+  });
+  useRecentFilesStore.setState({ files: [], loaded: true });
+  const { addFile } = useRecentFilesStore.getState();
+  await addFile(file(`${FILES}Edited/form.pdf`, 'form.pdf'));
+  await addFile(file(`${FILES}Split/form.pdf`, 'form.pdf'));
+  await addFile(file(`${CACHE}DocumentPicker/form.pdf`, 'form.pdf'));
+  for (let i = 0; i < 35; i++) await addFile(file(`${CACHE}n${i}.pdf`, `n${i}.pdf`));
+
+  const uris = useRecentFilesStore.getState().files.map((f) => f.uri);
+  expect(uris).toEqual(
+    expect.arrayContaining([`${FILES}Edited/form.pdf`, `${FILES}Split/form.pdf`]),
+  );
+  expect(uris.filter((uri) => uri.startsWith(CACHE))).toHaveLength(30);
+});
+
+test('initStore finds saved outputs the list lost and drops cache copies that are gone', async () => {
+  const stored = [`${CACHE}gone.pdf`, `${CACHE}here.pdf`, `${FILES}Edited/a.pdf`].map((uri) => ({
+    id: uri,
+    name: uri.split('/').pop(),
+    uri,
+    sizeBytes: 1,
+    pageCount: 1,
+    date: 'x',
+    category: 'all',
+  }));
+  mockReadAsStringAsync.mockResolvedValue(JSON.stringify(stored));
+  mockReadDirectoryAsync.mockImplementation((dir: string) =>
+    dir === `${FILES}Edited/`
+      ? Promise.resolve(['a.pdf', 'पत्र.pdf', 'notes.txt'])
+      : Promise.reject(new Error('no folder')),
+  );
+  mockGetInfoAsync.mockImplementation((uri: string) =>
+    Promise.resolve(
+      uri.endsWith('gone.pdf')
+        ? { exists: false }
+        : { exists: true, isDirectory: false, size: 9, modificationTime: 1_793_000_000 },
+    ),
+  );
+  useRecentFilesStore.setState({ files: [], loaded: false });
+
+  await useRecentFilesStore.getState().initStore();
+
+  const { files } = useRecentFilesStore.getState();
+  expect(files.map((f) => f.name)).toEqual(['here.pdf', 'a.pdf', 'पत्र.pdf']);
+  expect(files[2]).toMatchObject({
+    uri: `${FILES}Edited/${encodeURIComponent('पत्र.pdf')}`,
+    sizeBytes: 9,
+    openedAt: 1_793_000_000_000,
+    pageCount: 0,
+  });
 });

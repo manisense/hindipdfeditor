@@ -56,6 +56,7 @@ internal class PdfRenderClient(private val context: Context) {
    *
    * @param pageIndex Zero-based page index.
    * @param scale Requested output px per PDF point (unitless).
+   * @param quality JPEG quality, 1 to 100 (unitless).
    * @param maxPixels Cap on the bitmap's width * height, in px; see [PdfRenderService.render].
    */
   fun renderPage(
@@ -63,6 +64,7 @@ internal class PdfRenderClient(private val context: Context) {
     uri: String,
     pageIndex: Int,
     scale: Double,
+    quality: Int,
     maxPixels: Long,
     outputFile: File
   ): RenderedPage {
@@ -70,6 +72,7 @@ internal class PdfRenderClient(private val context: Context) {
       data.writeFileDescriptor(pfd.fileDescriptor)
       data.writeInt(pageIndex)
       data.writeDouble(scale)
+      data.writeInt(quality)
       data.writeLong(maxPixels)
       data.writeString(outputFile.absolutePath)
     }) { status, reply ->

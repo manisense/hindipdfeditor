@@ -9,7 +9,11 @@ export type TextMatch = {
   after: string;
 };
 
-const norm = (s: string) => s.normalize('NFC').toLocaleLowerCase('en');
+/**
+ * Text folded for matching: decomposed and precomposed nukta forms agree, and Latin case doesn't
+ * matter.
+ */
+export const foldForSearch = (s: string) => s.normalize('NFC').toLocaleLowerCase('en');
 
 /**
  * Finds every occurrence of `query` in OCR lines. Indices are 0-based page and line numbers.
@@ -20,13 +24,13 @@ export function findMatches(
   pages: { pageIndex: number; lines: string[] }[],
   query: string,
 ): TextMatch[] {
-  const q = norm(query.trim());
+  const q = foldForSearch(query.trim());
   if (!q) return [];
   const out: TextMatch[] = [];
   for (const page of pages) {
     page.lines.forEach((raw, lineIndex) => {
       const line = raw.normalize('NFC');
-      const hay = norm(line);
+      const hay = foldForSearch(line);
       let from = 0;
       for (let at = hay.indexOf(q, from); at !== -1; at = hay.indexOf(q, from)) {
         out.push({

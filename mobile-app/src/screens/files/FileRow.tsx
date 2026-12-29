@@ -7,6 +7,7 @@ import { fileTimeMs } from '../../lib/fileTimes';
 import type { RecentFile } from '../../state/recentFilesStore';
 import { Icon } from '../../ui/Icon';
 import { UiText } from '../../ui/UiText';
+import { pagesLabel } from '../tools/toolText';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -33,12 +34,14 @@ function formatRelativeTime(
   if (age < 2 * DAY_MS) return tx('Yesterday', 'कल');
   if (age < 7 * DAY_MS) {
     const d = Math.floor(age / DAY_MS);
-    return tx(`${d} days ago`, `${d} दिन पहले`);
+    return tx(`${d} d ago`, `${d} दिन पहले`);
   }
+  // The year only when it isn't this one, so the date fits beside the size and page count.
+  const thisYear = new Date(timeMs).getFullYear() === new Date(nowMs).getFullYear();
   return new Date(timeMs).toLocaleDateString(hindi ? 'hi-IN' : 'en-IN', {
     day: 'numeric',
     month: 'short',
-    year: 'numeric',
+    year: thisYear ? undefined : 'numeric',
   });
 }
 
@@ -48,14 +51,18 @@ export function FileRow({
   thumbUri,
   pageCount,
   nowMs,
+  onThumbError,
   onOpen,
   onToggleStar,
   onMore,
 }: {
   file: RecentFile;
   thumbUri?: string;
+  /** Pages in the file; 0 when unknown, and then not shown. */
   pageCount: number;
   nowMs: number;
+  /** Called when the thumbnail file is gone. */
+  onThumbError: () => void;
   onOpen: () => void;
   onToggleStar: () => void;
   onMore: () => void;
@@ -65,9 +72,8 @@ export function FileRow({
   const tx = useTx();
   const hindi = useIsHindi();
   const time = formatRelativeTime(fileTimeMs(file), nowMs, tx, hindi) ?? file.date;
-  const pages =
-    pageCount === 1 ? tx('1 page', '1 पृष्ठ') : tx(`${pageCount} pages`, `${pageCount} पृष्ठ`);
-  const meta = [formatFileSize(file.sizeBytes), pages, time].join(' · ');
+  const pages = pageCount > 0 ? pagesLabel(tx, pageCount) : null;
+  const meta = [formatFileSize(file.sizeBytes), pages, time].filter(Boolean).join(' · ');
   const thumbStyle = {
     width: 40,
     height: 56,
@@ -94,7 +100,12 @@ export function FileRow({
         }}
       >
         {thumbUri ? (
-          <Image source={{ uri: thumbUri }} style={thumbStyle} resizeMode="cover" />
+          <Image
+            source={{ uri: thumbUri }}
+            style={thumbStyle}
+            resizeMode="cover"
+            onError={onThumbError}
+          />
         ) : (
           <View style={[thumbStyle, { alignItems: 'center', justifyContent: 'center' }]}>
             <Icon name="picture-as-pdf" size={20} color={ui.inkTertiary} />

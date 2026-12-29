@@ -8,6 +8,7 @@ import { ThemeProvider } from '@shopify/restyle';
 
 import { ToolShell, type ToolId } from './src/components/ToolShell';
 import { useOrientationPolicy } from './src/hooks/useOrientationPolicy';
+import { IncomingPdfHandler } from './src/navigation/IncomingPdfHandler';
 import { NO_TOOL, toolSessionReducer } from './src/navigation/backStack';
 import { useRecentFilesStore, type RecentFile } from './src/state/recentFilesStore';
 import { useSettingsStore } from './src/state/settingsStore';
@@ -37,6 +38,7 @@ export default function App() {
   const theme = useSettingsStore((s) => s.theme);
 
   const initStore = useRecentFilesStore((s) => s.initStore);
+  const filesLoaded = useRecentFilesStore((s) => s.loaded);
   const [session, dispatch] = useReducer(toolSessionReducer, NO_TOOL);
   const { activeTool, file: openedFile } = session;
 
@@ -130,6 +132,12 @@ export default function App() {
                   />
                 )}
               </ToolShell>
+              {filesLoaded ? (
+                <IncomingPdfHandler
+                  busy={activeTool !== null && activeTool !== 'viewer'}
+                  onOpen={handleOpenFile}
+                />
+              ) : null}
             </View>
           </SnackbarProvider>
         </ThemeProvider>
