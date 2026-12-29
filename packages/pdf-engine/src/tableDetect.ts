@@ -17,6 +17,11 @@ export type DetectedTable = { xPt: number; yPt: number; wPt: number; hPt: number
 
 /** Positions closer than this (pt) are one line. */
 const SNAP_PT = 2;
+/**
+ * Grid lines closer than this (pt) are one edge: a frame drawn just outside a table, or a border
+ * scanned double, must not add a sliver of a column.
+ */
+const EDGE_SNAP_PT = 4;
 /** A border counts as drawn when segments cover this share of it. */
 const BORDER_COVERAGE = 0.7;
 
@@ -41,14 +46,14 @@ function crosses(h: Ruling, v: Ruling): boolean {
 function cluster(values: number[]): number[] {
   const out: number[] = [];
   for (const value of [...values].sort((a, b) => a - b)) {
-    if (out.length === 0 || value - out[out.length - 1] > SNAP_PT) out.push(value);
+    if (out.length === 0 || value - out[out.length - 1] > EDGE_SNAP_PT) out.push(value);
   }
   return out;
 }
 
 function covered(lines: readonly Ruling[], at: number, from: number, to: number): boolean {
   const spans = lines
-    .filter((l) => Math.abs(l.at - at) <= SNAP_PT && l.to > from && l.from < to)
+    .filter((l) => l.at >= at - SNAP_PT && l.at <= at + EDGE_SNAP_PT && l.to > from && l.from < to)
     .map((l) => [Math.max(from, l.from), Math.min(to, l.to)] as const)
     .sort((a, b) => a[0] - b[0]);
   let total = 0;
@@ -137,37 +142,92 @@ function grids(rulings: readonly Ruling[]): DetectedTable[] {
     }
     const groups = new Map<number, number[]>();
     for (let i = 0; i < nRows * nCols; i++) groups.set(find(i), [...(groups.get(find(i)) ?? []), i]);
-    const cells: TableCell[] = [];
-    for (const members of groups.values()) {
-      const rs = members.map((i) => Math.floor(i / nCols));
-      const cs = members.map((i) => i % nCols);
-      const [r0, r1, c0, c1] = [Math.min(...rs), Math.max(...rs), Math.min(...cs), Math.max(...cs)];
-      // Only rectangular merges are kept; an irregular one falls back to single cells.
-      const parts = members.length === (r1 - r0 + 1) * (c1 - c0 + 1) ? [[r0, r1, c0, c1]] : members.map((i) => [Math.floor(i / nCols), Math.floor(i / nCols), i % nCols, i % nCols]);
-      for (const [a, b, c, d] of parts) {
-        cells.push({
-          row: a,
-          col: c,
-          rowSpan: b - a + 1,
-          colSpan: d - c + 1,
-          xPt: columns[c],
-          yPt: rows[a],
-          wPt: columns[d + 1] - columns[c],
-          hPt: rows[b + 1] - rows[a],
-        });
-      }
-    }
-    cells.sort((a, b) => a.row - b.row || a.col - b.col);
-    tables.push({
-      xPt: columns[0],
-      yPt: rows[0],
-      wPt: columns[nCols] - columns[0],
-      hPt: rows[nRows] - rows[0],
-      columns,
-      rows,
-      cells,
-      ruled: true,
-    });
+    const spans = [...groups.values()].flatMap((members) => rectanglesOf(members, nCols));
+    tables.push(gridTable(columns, rows, spans));
   }
   return tables.sort((a, b) => a.yPt - b.yPt);
+}
+
+/**
+ * Some rows of a table, as a table of their own; undefined when they hold no cell.
+ *
+ * @param from First row.
+ * @param to Row after the last one.
+ */
+export function tableRows(table: DetectedTable, from: number, to: number): DetectedTable | undefined {
+  const spans = table.cells
+    .filter((cell) => cell.row >= from && cell.row + cell.rowSpan <= to)
+    .map((cell) => ({ r0: cell.row - from, r1: cell.row + cell.rowSpan - 1 - from, c0: cell.col, c1: cell.col + cell.colSpan - 1 }));
+  return spans.length > 0 ? { ...gridTable(table.columns, table.rows.slice(from, to + 1), spans), ruled: table.ruled } : undefined;
+}
+
+/** Rows `r0`–`r1` and columns `c0`–`c1` of a grid, both ends included. */
+type Span = { r0: number; r1: number; c0: number; c1: number };
+
+/**
+ * Splits joined grid squares into rectangles, since Word cells are rectangles: the squares side by
+ * side in a row are one, and rows that repeat the same stretch join downwards. An L-shaped blank
+ * area beside a small box becomes a few wide cells, not a cell per square.
+ *
+ * @param members Grid squares, numbered row by row.
+ * @param nCols Columns in the grid.
+ */
+function rectanglesOf(members: readonly number[], nCols: number): Span[] {
+  const spans: Span[] = [];
+  let previous: number | undefined;
+  for (const i of [...members].sort((a, b) => a - b)) {
+    const [r, c] = [Math.floor(i / nCols), i % nCols];
+    const last = spans[spans.length - 1];
+    if (last && previous === i - 1 && last.r0 === r) last.c1 = c;
+    else spans.push({ r0: r, r1: r, c0: c, c1: c });
+    previous = i;
+  }
+  const out: Span[] = [];
+  for (const span of spans) {
+    const above = out.find((o) => o.r1 === span.r0 - 1 && o.c0 === span.c0 && o.c1 === span.c1);
+    if (above) above.r1 = span.r1;
+    else out.push(span);
+  }
+  return out;
+}
+
+/**
+ * A table from its grid lines and cell spans. Grid lines no cell starts or ends at (a stroke of a
+ * logo or stamp that crosses a border) are left out.
+ *
+ * @param columns Column edges, in pt.
+ * @param rows Row edges, in pt.
+ */
+function gridTable(columns: readonly number[], rows: readonly number[], spans: readonly Span[]): DetectedTable {
+  const used = (edges: readonly number[], ends: (span: Span) => [number, number]) => {
+    const kept = new Set(spans.flatMap(ends));
+    return edges.map((_, i) => i).filter((i) => kept.has(i));
+  };
+  const cols = used(columns, (span) => [span.c0, span.c1 + 1]);
+  const lines = used(rows, (span) => [span.r0, span.r1 + 1]);
+  const cells = spans.map((span): TableCell => {
+    const [row, col] = [lines.indexOf(span.r0), cols.indexOf(span.c0)];
+    return {
+      row,
+      col,
+      rowSpan: lines.indexOf(span.r1 + 1) - row,
+      colSpan: cols.indexOf(span.c1 + 1) - col,
+      xPt: columns[span.c0],
+      yPt: rows[span.r0],
+      wPt: columns[span.c1 + 1] - columns[span.c0],
+      hPt: rows[span.r1 + 1] - rows[span.r0],
+    };
+  });
+  cells.sort((a, b) => a.row - b.row || a.col - b.col);
+  const [xPt, yPt] = [columns[0], rows[0]];
+  return {
+    xPt,
+    yPt,
+    wPt: columns[columns.length - 1] - xPt,
+    hPt: rows[rows.length - 1] - yPt,
+    columns: cols.map((i) => columns[i]),
+    rows: lines.map((i) => rows[i]),
+    cells,
+    ruled: true,
+  };
 }

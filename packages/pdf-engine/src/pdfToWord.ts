@@ -4,7 +4,9 @@ import {
   Footer,
   Header,
   HeightRule,
+  HorizontalPositionRelativeFrom,
   ImageRun,
+  LineRuleType,
   Packer,
   PageNumber,
   PageOrientation,
@@ -18,7 +20,9 @@ import {
   TableRow,
   TabStopType,
   TextRun,
+  TextWrappingType,
   VerticalAlign,
+  VerticalPositionRelativeFrom,
   WidthType,
 } from 'docx';
 
@@ -34,6 +38,8 @@ export type WordPage = {
   blocks: WordBlock[];
   /** Margins that put the content where the PDF has it (see `pageMargins`); half an inch when absent. */
   margins?: PageMargins;
+  /** Pictures laid at their place on the page, behind its text: stamps, signatures, a logo beside a letterhead. */
+  overlays?: WordPicture[];
 };
 
 /** Optional document-wide running headers and footers emitted once on the first Word section. */
@@ -124,11 +130,36 @@ function wordPicture(picture: WordPicture, indentPt: number, maxWidthPt: number)
     indent: indentPt > 0 ? { left: Math.round(indentPt * TWIPS_PER_PT) } : undefined,
     children: [
       new ImageRun({
-        type: 'jpg',
-        data: picture.jpeg,
+        ...imageData(picture),
         transformation: { width: Math.round(picture.wPt * scale * PX_PER_PT), height: Math.round(picture.hPt * scale * PX_PER_PT) },
       }),
     ],
+  });
+}
+
+const imageData = (picture: WordPicture) =>
+  'png' in picture ? { type: 'png' as const, data: picture.png } : { type: 'jpg' as const, data: picture.jpeg };
+
+/** Word's unit for the place of a floating picture (English Metric Units). */
+const EMU_PER_PT = 12700;
+
+/** Pictures at fixed places on the page, behind the text, held by a paragraph that takes no room. */
+function overlayParagraph(pictures: readonly WordPicture[]): Paragraph {
+  return new Paragraph({
+    spacing: { before: 0, after: 0, line: 20, lineRule: LineRuleType.EXACT },
+    children: pictures.map(
+      (picture) =>
+        new ImageRun({
+          ...imageData(picture),
+          transformation: { width: Math.round(picture.wPt * PX_PER_PT), height: Math.round(picture.hPt * PX_PER_PT) },
+          floating: {
+            horizontalPosition: { relative: HorizontalPositionRelativeFrom.PAGE, offset: Math.round(picture.xPt * EMU_PER_PT) },
+            verticalPosition: { relative: VerticalPositionRelativeFrom.PAGE, offset: Math.round(picture.yPt * EMU_PER_PT) },
+            wrap: { type: TextWrappingType.NONE },
+            behindDocument: true,
+          },
+        }),
+    ),
   });
 }
 
@@ -243,8 +274,9 @@ export async function buildWordDocument(
       },
       ...(index === 0 && defaultHeader ? { headers: defaultHeader } : {}),
       ...(index === 0 && defaultFooter ? { footers: defaultFooter } : {}),
-      children:
-        page.blocks.length > 0
+      children: [
+        ...(page.overlays?.length ? [overlayParagraph(page.overlays)] : []),
+        ...(page.blocks.length > 0
           ? page.blocks.map((block) =>
               block.kind === 'table'
                 ? wordTable(block.table, margins.leftPt)
@@ -252,7 +284,8 @@ export async function buildWordDocument(
                   ? wordPicture(block.picture, block.indentPt, page.widthPt - margins.leftPt - margins.rightPt - block.indentPt)
                   : wordParagraph(block.paragraph),
             )
-          : [new Paragraph({})],
+          : [new Paragraph({})]),
+      ],
       };
     }),
   });

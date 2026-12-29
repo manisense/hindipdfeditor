@@ -4,12 +4,13 @@ import { OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { isBlankCell, writableCells } from './fillableCells';
 import { isPureScanImageLayout } from './invisibleOcrLayer';
 import { pageContentOperators, type PtBox } from './pdfImageRects';
-import { rulingsFromOperators, rulingsInViewport } from './pdfRulings';
+import { rulingsFromOperators, rulingsInViewport, type Ruling } from './pdfRulings';
 import { renderPageCanvas } from './pdfToImages';
 import { rulingsFromImage } from './rasterRulings';
 import { rotateCanvas, type OcrRotation } from './rotatedScanOcr';
 import { sharedPdfDocument } from './sharedPdfDocument';
-import { detectTables, type DetectedTable } from './tableDetect';
+import type { PagePixels } from './scanGraphics';
+import { detectBoxes, detectTables, type DetectedTable } from './tableDetect';
 
 /** Render scale for finding a scan's table lines, in px per pt. */
 const SCAN_RULING_PX_PER_PT = 2;
@@ -18,16 +19,35 @@ const SCAN_RULING_PX_PER_PT = 2;
  * Ruled tables found in the page image (for scans, which have no drawn lines to read).
  *
  * @param pageIndex Zero-based page number.
- * @param rotation How the page is turned upright, for sideways scans.
- * @returns Tables in pt (top-left origin), in the upright page's space when turned.
+ * @returns Tables in pt (top-left origin).
  */
-export async function scannedTables(pageIndex: number, rotation?: OcrRotation): Promise<DetectedTable[]> {
+async function scannedTables(pageIndex: number): Promise<DetectedTable[]> {
+  return (await scannedPage(pageIndex))?.tables ?? [];
+}
+
+/** What a scan's image shows besides words: its pixels, ruled lines, tables and empty-sided boxes. */
+export type ScannedPage = { pixels: PagePixels; rulings: Ruling[]; tables: DetectedTable[]; boxes: DetectedTable[] };
+
+/**
+ * Reads a scan's image for its ruled lines and what they form; undefined when it cannot be drawn.
+ *
+ * @param pageIndex Zero-based page number.
+ * @param rotation How the page is turned upright, for sideways scans.
+ * @returns Boxes in pt (top-left origin), in the upright page's space when turned.
+ */
+export async function scannedPage(pageIndex: number, rotation?: OcrRotation): Promise<ScannedPage | undefined> {
   const rendered = await renderPageCanvas(pageIndex, SCAN_RULING_PX_PER_PT);
   const canvas = rotation ? rotateCanvas(rendered, rotation) : rendered;
   const context = canvas.getContext('2d');
-  if (!context) return [];
+  if (!context) return undefined;
   const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-  return detectTables(rulingsFromImage(data, canvas.width, canvas.height, SCAN_RULING_PX_PER_PT));
+  const rulings = rulingsFromImage(data, canvas.width, canvas.height, SCAN_RULING_PX_PER_PT);
+  return {
+    pixels: { data, widthPx: canvas.width, heightPx: canvas.height, pxPerPt: SCAN_RULING_PX_PER_PT },
+    rulings,
+    tables: detectTables(rulings),
+    boxes: detectBoxes(rulings),
+  };
 }
 
 /**

@@ -116,6 +116,21 @@ export function tableCellSizes(sizes: readonly (number | undefined)[], tableOf: 
 
 /** A line's other readings must both be this many times its row-height size to overrule it. */
 const UNDERSIZED = 1.2;
+/**
+ * A row-height size this many times the line's text band is wrong: Tesseract sometimes gives a line
+ * the row of a logo or stamp beside it (a letterhead of 6 pt words read as 10 pt).
+ */
+const OVERSIZED = 1.3;
+/**
+ * Lines whose text band or letter width is within this share of the body text's, and whose size is
+ * within the second share of it, are body text: Tesseract's row height wavers from line to line.
+ */
+const SAME_BAND = 0.12;
+/** Fewer body lines than this do not settle the page's body size. */
+const MIN_BODY_LINES = 5;
+const SIZE_JITTER = 0.25;
+/** Font size per text band height, for such a line: body text of 8 pt has bands of 7–7.5 pt. */
+const SIZE_PER_TEXT_BAND = 1.07;
 /** Lines with at least this many letters (grapheme clusters) set the page's letter width. */
 const BODY_LETTERS = 10;
 
@@ -125,7 +140,8 @@ const letterCount = (text: string) => [...new Intl.Segmenter('hi', { granularity
  * Scanned lines with font sizes that heading lines keep: Tesseract's row height undercounts a
  * short, large line among smaller ones (a 17 pt "सूचना" over 12 pt text read as 13 pt). Such a line
  * is taller than its size (its text band) and its letters are wider than the page's letters at
- * that size; when both say so, it takes the smaller of the two sizes they give.
+ * that size; when both say so, it takes the smaller of the two sizes they give. A line much larger
+ * than its text band is sized from the band instead, and lines as tall as the body text take its size.
  *
  * @param lines A page's lines; boxes in pt, `hPt` the line's text band (see `textBandOfLine`).
  * @returns The lines, with `fontSizePt` raised on undersized OCR lines.
@@ -133,6 +149,11 @@ const letterCount = (text: string) => [...new Intl.Segmenter('hi', { granularity
 export function withHeadingSizes<T extends { text: string; wPt: number; hPt: number; fontSizePt?: number; source?: string }>(
   lines: readonly T[],
 ): T[] {
+  lines = lines.map((line) =>
+    line.source === 'ocr' && line.fontSizePt !== undefined && line.fontSizePt > OVERSIZED * line.hPt && letterCount(line.text) >= BODY_LETTERS
+      ? { ...line, fontSizePt: line.hPt * SIZE_PER_TEXT_BAND }
+      : line,
+  );
   const sized = lines.filter((line) => line.source === 'ocr' && line.fontSizePt !== undefined && line.text.trim());
   const widths = sized
     .map((line) => ({ letters: letterCount(line.text), line }))
@@ -140,11 +161,41 @@ export function withHeadingSizes<T extends { text: string; wPt: number; hPt: num
     .map(({ letters, line }) => line.wPt / letters / (line.fontSizePt ?? 1));
   if (widths.length === 0) return [...lines];
   const letterWidth = median(widths);
+  const body = lines.filter((line) => line.source === 'ocr' && line.fontSizePt !== undefined && letterCount(line.text) >= BODY_LETTERS);
+  const bodySize = median(body.map((line) => line.fontSizePt ?? 0));
+  const bodyBand = median(body.map((line) => line.hPt));
   return lines.map((line) => {
     const size = line.fontSizePt;
     if (line.source !== 'ocr' || size === undefined || !line.text.trim()) return line;
     const byWidth = line.wPt / letterCount(line.text) / letterWidth;
-    if (line.hPt < UNDERSIZED * size || byWidth < UNDERSIZED * size) return line;
+    if (line.hPt < UNDERSIZED * size || byWidth < UNDERSIZED * size) {
+      const bodyLike =
+        Math.abs(line.hPt - bodyBand) <= SAME_BAND * bodyBand ||
+        (letterCount(line.text) >= BODY_LETTERS && Math.abs(byWidth - bodySize) <= SAME_BAND * bodySize);
+      const jitter = body.length >= MIN_BODY_LINES && bodyLike && Math.abs(size - bodySize) <= SIZE_JITTER * bodySize;
+      return jitter ? { ...line, fontSizePt: bodySize } : line;
+    }
     return { ...line, fontSizePt: Math.min(line.hPt, byWidth) };
   });
+}
+
+/**
+ * A gap between words this many line heights wide separates two pieces of a row (a form's label
+ * and its value, a letterhead's address and its logo), which are lines of their own. Spaces in
+ * justified text stay well below it.
+ */
+const PIECE_GAP_LINES = 2;
+
+/** A line's words (boxes in px) in pieces, split where a gap is too wide to be a space. */
+export function linePieces<W extends { bbox: { x0: number; y0: number; x1: number; y1: number } }>(words: readonly W[]): W[][] {
+  const heights = words.map((word) => word.bbox.y1 - word.bbox.y0).sort((a, b) => a - b);
+  const wide = PIECE_GAP_LINES * (heights[heights.length >> 1] ?? 0);
+  const pieces: W[][] = [];
+  let right = Infinity;
+  for (const word of [...words].sort((a, b) => a.bbox.x0 - b.bbox.x0)) {
+    if (pieces.length > 0 && word.bbox.x0 - right <= wide) pieces[pieces.length - 1].push(word);
+    else pieces.push([word]);
+    right = pieces[pieces.length - 1].length === 1 ? word.bbox.x1 : Math.max(right, word.bbox.x1);
+  }
+  return pieces;
 }

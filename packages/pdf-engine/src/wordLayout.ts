@@ -65,8 +65,12 @@ const SAME_PARAGRAPH_STEP = 1.7;
  * are tight and their baselines jitter (a short last line read 3 pt low on a scanned notice).
  */
 const OCR_STEP_SLACK = 0.3;
+/** The same for a line that carries on a sentence, on pages set with wide line spacing. */
+const OCR_WIDE_STEP_SLACK = 0.8;
 /** Text-layer pieces of a row this many line heights apart are separated by a tab. */
 const TAB_GAP = 2;
+/** The same for a scan, whose boxes are tight and whose pieces may be one phrase cut in two. */
+const OCR_TAB_GAP = 2.5;
 /**
  * Pieces closer than `TAB_GAP` but at least this many line heights apart get a tab when another
  * row nearby has a piece starting at the same place (aligned colons); wide justified word gaps
@@ -80,6 +84,10 @@ const ALIGNED_ROWS = 3;
 /** A line ending a clause, followed by one starting a new one: a deliberate break (addresses). */
 const ENDS_CLAUSE = /[.,;:]$/u;
 const STARTS_CAPITAL = /^[A-Z0-9]/u;
+/** A list item's bullet or number: • , 1. , a) , iv) , (ii) . */
+const LIST_MARKER = /^(?:[•●▪◦–-]|\(?(?:\d{1,2}|[a-z]|[ivxl]{1,6})[.)])\s/iu;
+/** Most line heights a scanned list item's wrapped lines may stand in from its number. */
+const OCR_HANGING = 4;
 /** Right edges of a paragraph's full lines this close together (pt) mean it is justified. */
 const JUSTIFIED_EDGE_PT = 1.5;
 
@@ -182,7 +190,7 @@ export function paragraphsFromLines(
   };
   const follows = (above: OcrLine, below: OcrLine) =>
     baseline(below) - baseline(above) <=
-    (below.source === 'ocr' ? (SAME_PARAGRAPH_STEP + OCR_STEP_SLACK) * fontSizePtOf(below) : SAME_PARAGRAPH_STEP * below.hPt);
+    (below.source === 'ocr' ? (SAME_PARAGRAPH_STEP + (/^\p{Ll}/u.test(below.text) ? OCR_WIDE_STEP_SLACK : OCR_STEP_SLACK)) * fontSizePtOf(below) : SAME_PARAGRAPH_STEP * below.hPt);
   const offCentre = (line: OcrLine) => Math.abs(line.xPt + line.wPt / 2 - middle);
   // Text wraps at its own right edge, which can sit inside the content's (a table runs wider):
   // the furthest line starting at the text's left edge, when that is most of the width from there.
@@ -212,7 +220,11 @@ export function paragraphsFromLines(
         (follows(other, line) || follows(line, other)),
     );
     const continuesItem = rows[i - 1]?.tabsAt.some((x) => Math.abs(x - line.xPt) < line.hPt / 3) ?? false;
-    return sharesLeft || continuesItem;
+    // Lines of a scan that start where several others do are set from there, not centred.
+    const sharedEdge =
+      line.source === 'ocr' &&
+      rows.filter(({ line: other }, k) => k !== i && Math.abs(other.xPt - line.xPt) <= ALIGNED_PT && Math.abs(other.wPt - line.wPt) >= line.hPt).length >= 2;
+    return sharesLeft || continuesItem || sharedEdge;
   };
   const aligns = rows.map(({ line }, i): WordParagraph['align'] => {
     // Stands in from the text's own left edge too: in a narrow block centred on the page, a full
@@ -238,8 +250,17 @@ export function paragraphsFromLines(
   const continuesAt = (paragraph: WordParagraph, above: OcrLine, line: OcrLine) => {
     const lines = linesOf.get(paragraph) ?? [];
     if (lines.length > 1) return Math.abs(line.xPt - above.xPt) < line.hPt;
+    if (line.source === 'ocr' && LIST_MARKER.test(above.text.trim())) {
+      const inset = line.xPt - above.xPt;
+      if (inset > 0 && inset <= OCR_HANGING * line.hPt) return true;
+    }
     const hanging = firstTabsOf.get(paragraph)?.[0];
     return Math.abs(line.xPt - above.xPt) < line.hPt || (hanging !== undefined && Math.abs(line.xPt - hanging) < line.hPt / 2);
+  };
+  /** Whether a scanned line starts anew under a row of separate pieces (a label, its value). */
+  const endsSpacedRow = (paragraph: WordParagraph, line: OcrLine) => {
+    const tab = firstTabsOf.get(paragraph)?.[0];
+    return line.source === 'ocr' && tab !== undefined && Math.abs(line.xPt - tab) >= line.hPt / 2;
   };
   rows.forEach(({ line, tabsAt, runs }, i) => {
     const align = aligns[i];
@@ -251,7 +272,8 @@ export function paragraphsFromLines(
       (align === 'center'
         ? above.wPt + firstWordWidthPt(line) + above.hPt > width
         : wrapRight - (above.xPt + above.wPt) <= firstWordWidthPt(line) + 1.5 * above.hPt) &&
-      !(ENDS_CLAUSE.test(above.text.trim()) && STARTS_CAPITAL.test(line.text.trim()));
+      !(ENDS_CLAUSE.test(above.text.trim()) && STARTS_CAPITAL.test(line.text.trim())) &&
+      !(line.source === 'ocr' && LIST_MARKER.test(line.text.trim()));
     // Lines continue a paragraph in the look it ended in (a bold label's text runs on plainly).
     const previousRuns = previous?.runs ?? (previous ? [{ text: previous.text, bold: previous.bold, italic: previous.italic, ...(previous.color ? { color: previous.color } : {}) }] : []);
     const lastRun = previousRuns[previousRuns.length - 1];
@@ -266,6 +288,7 @@ export function paragraphsFromLines(
       previous !== undefined &&
       above !== undefined &&
       tabsAt.length === 0 &&
+      !endsSpacedRow(previous, line) &&
       align !== 'right' &&
       (align === 'center' ? previous.align === 'center' : previous.align === 'left' && continuesAt(previous, above, line)) &&
       follows(above, line) &&
@@ -361,7 +384,7 @@ function joinRows(lines: readonly OcrLine[]): Row[] {
     for (let i = 1; i < row.length; i++) {
       const [before, piece] = [row[i - 1], row[i]];
       const gap = (piece.xPt - (before.xPt + before.wPt)) / Math.max(before.hPt, piece.hPt);
-      const apart = piece.source !== 'ocr' && (gap >= TAB_GAP || (gap >= ALIGNED_TAB_GAP && aligned(rowIndex, piece.xPt)));
+      const apart = piece.source === 'ocr' ? gap >= OCR_TAB_GAP : gap >= TAB_GAP || (gap >= ALIGNED_TAB_GAP && aligned(rowIndex, piece.xPt));
       if (apart) tabsAt.push(piece.xPt);
       const separator = apart ? '\t' : ' ';
       text += `${separator}${piece.text.trim()}`;
@@ -377,7 +400,7 @@ function joinRows(lines: readonly OcrLine[]): Row[] {
 }
 
 /** A picture cut from the page, with its place and size in PDF points (top-left origin). */
-export type WordPicture = { xPt: number; yPt: number; wPt: number; hPt: number; jpeg: Uint8Array };
+export type WordPicture = { xPt: number; yPt: number; wPt: number; hPt: number } & ({ jpeg: Uint8Array } | { png: Uint8Array });
 
 /** One cell of a Word table: where it starts, what it spans, its paragraphs and pictures. */
 export type WordTableCell = {

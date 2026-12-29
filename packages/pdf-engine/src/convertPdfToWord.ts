@@ -1,5 +1,6 @@
 import { detectAlignedTables } from './alignedTables';
 import { tidySerialHeading } from './cellReading';
+import { cellFills, cellPieces, missedRows } from './cellRows';
 import { buildWordDocument, type WordDocumentOptions, type WordPage } from './pdfToWord';
 import {
   isEnglishOcrJunk,
@@ -14,13 +15,15 @@ import { tableCellSizes, withHeadingSizes } from './ocrLineGeometry';
 import { mayShowText, type PtBox } from './pdfImageRects';
 import { getPageCount, getPageSize, renderPage, renderPageCanvas, setPdfBytes } from './pdfToImages';
 import type { ColorBox, Ruling } from './pdfRulings';
-import { scannedTables } from './pageTables';
+import { withoutPageFrames } from './pageFrames';
+import { scannedPage } from './pageTables';
 import {
   filterScanPictures,
   mapPageBoxToUpright,
   type OcrRotation,
 } from './rotatedScanOcr';
 import { detectRunningHeadersFooters } from './runningHeaders';
+import { isColouredInk, overlaps, scanGraphics, withScanLooks, type PagePixels, type ScanPicture } from './scanGraphics';
 import { withUnderlines } from './textUnderline';
 import { missingGlyphPagesOf, sharedPdfDocument } from './sharedPdfDocument';
 import { OPS, Util } from 'pdfjs-dist/legacy/build/pdf.mjs';
@@ -107,6 +110,8 @@ export async function convertPdfToWord(
     lines: OcrLine[];
     tables: DetectedTable[];
     pictures: WordPicture[];
+    /** Pictures laid at their place behind the text (stamps, signatures). */
+    overlays: WordPicture[];
     /** Coloured filled rectangles (cell shading, bands), in pt. */
     fills: ColorBox[];
   };
@@ -117,6 +122,7 @@ export async function convertPdfToWord(
     heightPt: raw.heightPt,
     margins: pageMargins(lines, raw.tables, raw.widthPt, raw.heightPt),
     blocks: pageBlocks(lines, raw.widthPt, raw.tables, raw.pictures, raw.fills),
+    ...(raw.overlays.length > 0 ? { overlays: raw.overlays } : {}),
   });
 
   // Pages are read side by side, one per OCR worker, and kept in page order.
@@ -160,7 +166,7 @@ export async function convertPdfToWord(
     const allow = allowPageOcr(pageIndex);
     // Text in a legacy font that cannot be converted must not be used; without OCR the page is unread.
     if (unconvertible && !allow()) {
-      return { widthPt: page.widthPt, heightPt: page.heightPt, lines: [], tables: [], pictures: [], fills: [] };
+      return { widthPt: page.widthPt, heightPt: page.heightPt, lines: [], tables: [], pictures: [], overlays: [], fills: [] };
     }
     const forceOcr = unconvertible || (options.ocr === 'all' && allow());
     const detected = await detectTextLines(page, {
@@ -185,14 +191,14 @@ export async function convertPdfToWord(
       pictureBoxes.length > 0 && (await isScannedPage(bytes, pageIndex))
         ? filterScanPictures(pictureBoxes, lines, page)
         : pictureBoxes;
-    const pictures = await cutPictures(pageIndex, keptPictureBoxes);
+    let pictures = await cutPictures(pageIndex, keptPictureBoxes);
+    let overlays: WordPicture[] = [];
     const rotation: OcrRotation | undefined =
       lines.length > 0 && lines.every((line) => line.rotation !== undefined && line.rotation === lines[0].rotation)
         ? lines[0].rotation
         : undefined;
     const layoutWidthPt = rotation ? page.heightPt : page.widthPt;
     const layoutHeightPt = rotation ? page.widthPt : page.heightPt;
-    let tables = detectTables(rulings);
     let pageLines = rotation
       ? lines.map((line) => ({
           ...line,
@@ -200,15 +206,42 @@ export async function convertPdfToWord(
           ...(line.uprightBaselineYPt !== undefined ? { baselineYPt: line.uprightBaselineYPt } : {}),
         }))
       : lines;
+    // A scan has no drawn lines to read: find its tables in the page image and read each cell.
+    const drawn = detectTables(rulings);
+    const scan =
+      drawn.length === 0 && pageLines.length > 0 && pageLines.every((line) => line.source === 'ocr')
+        ? await scannedPage(pageIndex, rotation)
+        : undefined;
+    let marks: PtBox[] = [];
+    let tables = withoutPageFrames(scan?.tables ?? drawn, pageLines, layoutWidthPt, layoutHeightPt);
+    if (scan) {
+      // Its logos, photos and stamps are part of the same image: they are found in its pixels.
+      if (!rotation) {
+        const graphics = scanGraphics(scan.pixels, pageLines, scan.rulings, scan.boxes, tables);
+        pageLines = graphics.lines;
+        marks = graphics.pictures.filter((picture) => picture.mark);
+        const floats = (picture: ScanPicture) => picture.mark || besideText(picture, pageLines, tables);
+        const covers = (picture: ScanPicture) => [...pageLines, ...tables].some((box) => overlaps(picture, box));
+        pictures = await cutPictures(pageIndex, graphics.pictures.filter((picture) => !floats(picture)));
+        overlays = await cutPictures(
+          pageIndex,
+          graphics.pictures.filter(floats).map((picture) => ({ ...picture, overlay: picture.mark && covers(picture) ? ('mark' as const) : ('whole' as const) })),
+        );
+        const missed = await missedLines(pageIndex, scan.pixels, pageLines, tables, graphics.pictures, scan.rulings);
+        pageLines = [...pageLines, ...missed].sort((a, b) => a.yPt - b.yPt);
+      }
+    }
     // Tesseract undersizes a short heading among smaller lines (see withHeadingSizes).
     pageLines = withHeadingSizes(pageLines);
-    // A scan has no drawn lines to read: find its tables in the page image and read each cell.
-    if (tables.length === 0 && pageLines.length > 0 && pageLines.every((line) => line.source === 'ocr')) {
-      const scanned = await scannedTables(pageIndex, rotation);
-      if (scanned.length > 0) {
-        tables = scanned;
-        pageLines = await withCellText(pageIndex, pageLines, scanned, rotation);
+    if (scan) {
+      pageLines = withoutStampSizes(pageLines, marks);
+      if (tables.length > 0) {
+        pageLines = await withCellText(pageIndex, scan.pixels, pageLines, tables, rotation);
+        // What is left of a page frame around a strip of paper is not a table.
+        tables = tables.filter((table) => table.rows.length > 2 || pageLines.some((line) => overlaps(table, line)));
       }
+      pageLines = withUnderlines(withScanLooks(scan.pixels, pageLines.map(withBullet)), scan.rulings);
+      if (!rotation) fills.push(...cellFills(scan.pixels, tables.flatMap((table) => table.cells)));
     }
     // Boxes drawn around text (a framed note) keep their frame as a one-cell table.
     if (!rotation) tables = [...tables, ...textBoxes(detectBoxes(rulings), pageLines, tables, page.widthPt, page.heightPt)];
@@ -220,6 +253,7 @@ export async function convertPdfToWord(
       lines: pageLines,
       tables,
       pictures: rotation ? [] : pictures,
+      overlays,
       fills: rotation ? [] : fills,
     };
   };
@@ -290,9 +324,12 @@ const PICTURE_QUALITY = 0.88;
  * Cuts pictures out of one render of the page, as JPEGs, so masked and transparent images look
  * exactly as they do on the page (over white).
  *
+ * Pictures laid behind the text (`overlay`) are PNGs with the paper clear; a stamp or signature
+ * over other content (`mark`) keeps only its coloured ink, so text it covers is not repeated.
+ *
  * @param boxes Picture boxes, in pt (top-left origin).
  */
-async function cutPictures(pageIndex: number, boxes: readonly PtBox[]): Promise<WordPicture[]> {
+async function cutPictures(pageIndex: number, boxes: readonly (PtBox & { overlay?: 'mark' | 'whole' })[]): Promise<WordPicture[]> {
   if (boxes.length === 0) return [];
   const canvas = await renderPageCanvas(pageIndex, PICTURE_PX_PER_PT);
   const pictures: WordPicture[] = [];
@@ -305,10 +342,68 @@ async function cutPictures(pageIndex: number, boxes: readonly PtBox[]): Promise<
     context.fillStyle = '#ffffff';
     context.fillRect(0, 0, crop.width, crop.height);
     context.drawImage(canvas, box.xPt * PICTURE_PX_PER_PT, box.yPt * PICTURE_PX_PER_PT, crop.width, crop.height, 0, 0, crop.width, crop.height);
-    const blob = await new Promise<Blob | null>((resolve) => crop.toBlob(resolve, 'image/jpeg', PICTURE_QUALITY));
-    if (blob) pictures.push({ ...box, jpeg: new Uint8Array(await blob.arrayBuffer()) });
+    if (box.overlay) {
+      const pixels = context.getImageData(0, 0, crop.width, crop.height);
+      clearPaper(pixels.data, box.overlay === 'mark');
+      context.putImageData(pixels, 0, 0);
+    }
+    const blob = await new Promise<Blob | null>((resolve) => crop.toBlob(resolve, box.overlay ? 'image/png' : 'image/jpeg', PICTURE_QUALITY));
+    if (!blob) continue;
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const { xPt, yPt, wPt, hPt } = box;
+    pictures.push({ xPt, yPt, wPt, hPt, ...(box.overlay ? { png: bytes } : { jpeg: bytes }) });
   }
   return pictures;
+}
+
+/** What OCR reads a round bullet as, at the start of an English line. */
+const BULLET_MISREAD = /^[«¢©®°+*]\s*(?=[A-Z(])/u;
+
+const withBullet = (line: OcrLine): OcrLine => ({ ...line, text: line.text.replace(BULLET_MISREAD, '• ') });
+
+/** A line under a stamp this many times the page's usual size was sized by the stamp. */
+const STAMPED_SIZE = 1.5;
+
+/** Lines a stamp or signature touches, with a size it stretched brought back to the page's usual. */
+function withoutStampSizes(lines: readonly OcrLine[], marks: readonly PtBox[]): OcrLine[] {
+  const sizes = lines.flatMap((line) => line.fontSizePt ?? []).sort((a, b) => a - b);
+  const usual = sizes[sizes.length >> 1];
+  return lines.map((line) =>
+    line.fontSizePt !== undefined && line.fontSizePt > STAMPED_SIZE * usual && marks.some((mark) => overlaps(mark, line))
+      ? { ...line, fontSizePt: usual }
+      : line,
+  );
+}
+
+/** Whether a picture outside tables has text level with it: in the flow it would push that text down. */
+function besideText(picture: PtBox, lines: readonly OcrLine[], tables: readonly DetectedTable[]): boolean {
+  const [x, y] = [picture.xPt + picture.wPt / 2, picture.yPt + picture.hPt / 2];
+  if (tables.some((t) => x >= t.xPt && x <= t.xPt + t.wPt && y >= t.yPt && y <= t.yPt + t.hPt)) return false;
+  return lines.some((line) => {
+    const middle = line.yPt + line.hPt / 2;
+    return middle > picture.yPt && middle < picture.yPt + picture.hPt;
+  });
+}
+
+/** Ink fainter than this (0–1) is the scan's off-white paper. */
+const PAPER_ALPHA = 0.08;
+
+/**
+ * Makes the paper of a picture clear, keeping its ink's look over white.
+ *
+ * @param rgba Pixels, changed in place.
+ * @param colouredOnly Clear black ink too.
+ */
+function clearPaper(rgba: Uint8ClampedArray, colouredOnly: boolean): void {
+  for (let k = 0; k < rgba.length; k += 4) {
+    const alpha = 1 - Math.min(rgba[k], rgba[k + 1], rgba[k + 2]) / 255;
+    if (alpha < PAPER_ALPHA || (colouredOnly && !isColouredInk(rgba, k))) {
+      rgba[k + 3] = 0;
+      continue;
+    }
+    for (let c = 0; c < 3; c++) rgba[k + c] = Math.round((rgba[k + c] - 255 * (1 - alpha)) / alpha);
+    rgba[k + 3] = Math.round(alpha * 255);
+  }
 }
 
 /** How far inside its borders a cell is read, in pt, so border pixels are not read as text. */
@@ -327,52 +422,100 @@ async function isScannedPage(bytes: Uint8Array, pageIndex: number): Promise<bool
  */
 async function withCellText(
   pageIndex: number,
+  pixels: PagePixels,
   lines: readonly OcrLine[],
   tables: readonly DetectedTable[],
   rotation?: OcrRotation,
 ): Promise<OcrLine[]> {
-  const cells = tables.flatMap((table) => table.cells);
-  const tableOf = tables.flatMap((table, t) => table.cells.map(() => t));
   const inside = (line: OcrLine) => {
     const x = line.xPt + line.wPt / 2;
     const y = line.yPt + line.hPt / 2;
     return tables.some((t) => x >= t.xPt && x <= t.xPt + t.wPt && y >= t.yPt && y <= t.yPt + t.hPt);
   };
-  const areas = cells.map((cell) => ({
-    xPt: cell.xPt + CELL_INSET_PT,
-    yPt: cell.yPt + CELL_INSET_PT,
-    wPt: Math.max(1, cell.wPt - 2 * CELL_INSET_PT),
-    hPt: Math.max(1, cell.hPt - 2 * CELL_INSET_PT),
-  }));
+  // Each row of a cell is read on its own; blank cells are not read at all.
+  const pieces = tables.flatMap((table, tableIndex) =>
+    table.cells.flatMap((cell) => {
+      const area = {
+        xPt: cell.xPt + CELL_INSET_PT,
+        yPt: cell.yPt + CELL_INSET_PT,
+        wPt: Math.max(1, cell.wPt - 2 * CELL_INSET_PT),
+        hPt: Math.max(1, cell.hPt - 2 * CELL_INSET_PT),
+      };
+      return cellPieces(pixels, area).map((ink) => ({ ink, tableIndex }));
+    }),
+  );
   const readSizes: (number | undefined)[] = [];
-  const texts = await readAreas(pageIndex, areas, rotation, readSizes);
-  // Font sizes from each cell's own OCR rows, as body text gets them (see tableCellSizes).
-  const sizes = tableCellSizes(areas.map((_, i) => readSizes[i]), tableOf);
-  const cellLines: OcrLine[] = [];
-  areas.forEach((area, i) => {
+  const texts = await readAreas(
+    pageIndex,
+    pieces.map(({ ink }) => ink),
+    rotation,
+    readSizes,
+    { english: readsEnglish(lines), tight: true, minConfidence: MIN_ROW_CONFIDENCE },
+  );
+  // Font sizes from each piece's own OCR rows, as body text gets them (see tableCellSizes).
+  const sizes = tableCellSizes(pieces.map((_, i) => readSizes[i]), pieces.map(({ tableIndex }) => tableIndex));
+  const cellLines = pieces.flatMap(({ ink }, i): OcrLine[] => {
     const read = texts[i]?.trim();
-    if (!read) return;
-    const text = tidySerialHeading(read);
+    if (!read) return [];
+    const { xPt, yPt, wPt, hPt } = ink;
     const fontSizePt = sizes[i];
-    // Without rows read, the size comes from the cell's lines in the page's OCR, else a typical row.
-    const own = lines.filter((line) => {
-      const x = line.xPt + line.wPt / 2;
-      const y = line.yPt + line.hPt / 2;
-      return x >= area.xPt && x <= area.xPt + area.wPt && y >= area.yPt && y <= area.yPt + area.hPt;
-    });
-    const hPt = fontSizePt ?? (own.length > 0 ? Math.min(...own.map((line) => line.hPt)) : Math.min(area.hPt, 14));
-    cellLines.push({
-      id: crypto.randomUUID(),
-      text,
-      xPt: area.xPt,
-      yPt: area.yPt,
-      wPt: area.wPt,
-      hPt,
-      ...(fontSizePt !== undefined ? { fontSizePt } : {}),
-      source: 'ocr',
-    });
+    return [
+      {
+        id: crypto.randomUUID(),
+        text: tidySerialHeading(read),
+        xPt,
+        yPt,
+        wPt,
+        hPt,
+        ...(fontSizePt !== undefined ? { fontSizePt } : {}),
+        source: 'ocr',
+      },
+    ];
   });
   return [...lines.filter((line) => !inside(line)), ...cellLines];
+}
+
+/** A page with this many lines read and no Hindi among them is English. */
+const ENGLISH_PAGE_LINES = 8;
+
+const readsEnglish = (lines: readonly OcrLine[]) =>
+  lines.length >= ENGLISH_PAGE_LINES && !lines.some((line) => /[\u0904-\u0939]/u.test(line.text));
+
+/**
+ * Rows found by their ink are kept when read this surely (0–100): the ink is known to be a row of
+ * text's height, so an unsure reading beats losing the row.
+ */
+const MIN_ROW_CONFIDENCE = 40;
+/** How far around a ruled line its ink reaches, in pt. */
+const RULING_COVER_PT = 2;
+/** A row read where the page's OCR saw none has at least this many letters or digits. */
+const MIN_MISSED_LETTERS = 4;
+
+/** Lines of a scanned page that OCR of the whole page passed over, each read on its own. */
+async function missedLines(
+  pageIndex: number,
+  pixels: PagePixels,
+  lines: readonly OcrLine[],
+  tables: readonly DetectedTable[],
+  pictures: readonly ScanPicture[],
+  rulings: readonly Ruling[],
+): Promise<OcrLine[]> {
+  const borders = rulings.map((r) => {
+    const [along, across] = [r.to - r.from, 2 * RULING_COVER_PT];
+    return r.horizontal
+      ? { xPt: r.from, yPt: r.at - RULING_COVER_PT, wPt: along, hPt: across }
+      : { xPt: r.at - RULING_COVER_PT, yPt: r.from, wPt: across, hPt: along };
+  });
+  const [marks, drawings] = [pictures.filter((picture) => picture.mark), pictures.filter((picture) => !picture.mark)];
+  const rows = missedRows(pixels, lines, [...tables, ...drawings], [...borders, ...marks]);
+  const sizes: (number | undefined)[] = [];
+  const texts = await readAreas(pageIndex, rows, undefined, sizes, { english: readsEnglish(lines), tight: true, minConfidence: MIN_ROW_CONFIDENCE });
+  return rows.flatMap((row, i): OcrLine[] => {
+    const text = texts[i]?.trim() ?? '';
+    if ((text.match(/[\p{L}\p{N}]/gu) ?? []).length < MIN_MISSED_LETTERS) return [];
+    const fontSizePt = sizes[i];
+    return [{ id: crypto.randomUUID(), text, ...row, ...(fontSizePt !== undefined ? { fontSizePt } : {}), source: 'ocr' }];
+  });
 }
 
 /** What a quick look at a PDF's text layer found (see {@link sampleTextLayer}). */

@@ -13,6 +13,8 @@ export type RecognizedLine = {
   confidence?: number;
   /** Share (0–1) of the line's words read with confidence of at least 60, when known. */
   sureWordShare?: number;
+  /** A piece of a row that, read as a whole, is text (see `isUnreadableOcrLine`). */
+  ofReadableRow?: boolean;
   /** Baseline, in background-image px from the top, when the engine reports one. */
   baseline?: number;
   /**

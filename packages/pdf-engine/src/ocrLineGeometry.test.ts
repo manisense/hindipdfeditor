@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bboxKey, fontSizeOfRowHeight, hocrLines, tableCellSizes, textBandOfLine, withHeadingSizes } from "./ocrLineGeometry";
+import { bboxKey, fontSizeOfRowHeight, hocrLines, linePieces, tableCellSizes, textBandOfLine, withHeadingSizes } from "./ocrLineGeometry";
 
 it("ignores a tall row number when finding a line's text band", () => {
   // Bank of Baroda row 1: an 18 pt line box (36 px at 2×) around 7.5 pt words.
@@ -68,5 +68,27 @@ describe('withHeadingSizes', () => {
     // Tall band from a mark below, but letters of body width; a short line with a low band.
     const lines = [ocr('होगा।', 23, 16, 12.3), ocr('समय पर पहुँचें।', 65.5, 8.5, 13.6), ...body];
     expect(withHeadingSizes(lines).map((line) => line.fontSizePt)).toEqual(lines.map((line) => line.fontSizePt));
+  });
+});
+
+describe('withHeadingSizes on a page of body text', () => {
+  const ocr = (wPt: number, hPt: number, fontSizePt: number) => ({ text: 'The Contractor shall arrange', wPt, hPt, fontSizePt, source: 'ocr' });
+  const body = Array.from({ length: 6 }, () => ocr(120, 8, 8));
+
+  it('evens out sizes that waver on lines as tall as the body text', () => {
+    expect(withHeadingSizes([...body, ocr(120, 8, 9.8)]).at(-1)?.fontSizePt).toBe(8);
+  });
+
+  it("sizes a line from its text band when Tesseract gave it a logo's row", () => {
+    expect(withHeadingSizes([...body, ocr(90, 6, 10.3)]).at(-1)?.fontSizePt).toBeCloseTo(6.4, 1);
+  });
+});
+
+describe('linePieces', () => {
+  const word = (x0: number, x1: number) => ({ bbox: { x0, y0: 0, x1, y1: 20 } });
+  it('splits a label from a value far to its right, but not words of a sentence', () => {
+    expect(linePieces([word(0, 50), word(60, 110), word(170, 220)]).map((piece) => piece.length)).toEqual([2, 1]);
+    expect(linePieces([word(0, 50), word(85, 130)])).toHaveLength(1);
+    expect(linePieces([])).toEqual([]);
   });
 });

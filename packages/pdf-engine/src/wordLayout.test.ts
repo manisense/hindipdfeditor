@@ -558,3 +558,22 @@ describe('textBoxes', () => {
     expect(textBoxes([box(54, 70, 120, 13)], [across], [], 595, 842)).toEqual([]);
   });
 });
+
+describe('paragraphsFromLines on a scan', () => {
+  const ocr = (text: string, xPt: number, yPt: number, wPt: number): OcrLine => ({ ...line(text, xPt, yPt, wPt, 8), fontSizePt: 8, source: 'ocr' });
+
+  it("joins a list item's wrapped lines and starts the next item anew", () => {
+    const paragraphs = paragraphsFromLines(
+      [
+        ocr('a) Loading at store, unloading at site and transportation of all', 50, 100, 450),
+        ocr('necessary materials for the job shall be in the scope of vendor.', 70, 112, 300),
+        ocr('b) Gang evaluation, screening and medical test of all workers in', 50, 124, 450),
+        ocr('scope of vendor.', 70, 136, 80),
+      ],
+      595,
+      50,
+      500,
+    );
+    expect(paragraphs.map((paragraph) => paragraph.text.slice(0, 2))).toEqual(['a)', 'b)']);
+  });
+});

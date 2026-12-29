@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Ruling } from './pdfRulings';
-import { detectBoxes, detectTables } from './tableDetect';
+import { detectBoxes, detectTables, tableRows } from './tableDetect';
 
 const h = (at: number, from: number, to: number): Ruling => ({ horizontal: true, at, from, to });
 const v = (at: number, from: number, to: number): Ruling => ({ horizontal: false, at, from, to });
@@ -67,5 +67,20 @@ describe('detectBoxes', () => {
   it('leaves out an open frame and a grid of several cells', () => {
     expect(detectBoxes([h(70, 50, 300), h(90, 50, 300), v(50, 70, 90), v(300, 70, 75)])).toEqual([]);
     expect(detectBoxes([h(70, 50, 300), h(90, 50, 300), v(50, 70, 90), v(150, 70, 90), v(300, 70, 90)])).toEqual([]);
+  });
+});
+
+describe('scanned borders', () => {
+  it('takes a frame drawn just outside a table as the same edge', () => {
+    const [table] = detectTables([...grid([50, 150, 300], [100, 120, 140]), v(47, 97, 143), v(303, 97, 143), h(97, 47, 303), h(143, 47, 303)]);
+    expect(table.columns).toHaveLength(3);
+    expect(table.rows).toHaveLength(3);
+  });
+
+  it('cuts a table to some of its rows', () => {
+    const [table] = detectTables(grid([50, 150, 300], [100, 120, 140, 160]));
+    const part = tableRows(table, 1, 3);
+    expect(part).toMatchObject({ yPt: 120, hPt: 40, rows: [120, 140, 160] });
+    expect(part?.cells.map((cell) => cell.row)).toEqual([0, 0, 1, 1]);
   });
 });
