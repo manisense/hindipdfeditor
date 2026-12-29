@@ -10,6 +10,7 @@ import {
   type MatchedFontFamily,
 } from './fontAsset';
 import { readImageRegion } from './imageColor';
+import { invertColors, isLightOnDark, lettersOfLine } from './inkEraser';
 import type { OcrLine, PageState } from './model';
 
 type Family = DevanagariFontFamily | MatchedFontFamily;
@@ -26,8 +27,16 @@ export type ScanFace = {
   /** Where the text starts and its baseline, in pt. */
   xPt: number;
   baselineYPt: number;
+};
+
+export type ScanLook = {
+  /** Left edge and width of the line's ink, in pt, with letters its detected box cut off. */
+  xPt: number;
+  wPt: number;
   /** The letters' colour, `#rrggbb`. */
   color: string;
+  /** The bundled face that redraws the line best; null when the line is too short or none is close. */
+  face: ScanFace | null;
 };
 
 const LATIN_FAMILIES: Family[] = ['Arimo', 'Carlito', 'Tinos', 'Caladea', 'NotoSansDevanagari', 'Hind'];
@@ -47,10 +56,13 @@ const COMPARE_HEIGHT_PX = 28;
 const MIN_LIKENESS = 0.5;
 /** Fewest letters that show a typeface. */
 const MIN_LETTERS = 2;
-/** A dark run this many line heights long is a ruled line under the text, not a letter. */
-const RULE_LENGTH_LINES = 2.5;
-/** Room around the detected box in which its letters are looked for, in line heights. */
-const PAD_LINES = 0.12;
+/** How far around the detected box the picture is read, in line heights: enough to see neighbouring lines and rules whole. */
+const AROUND_LINES = 2;
+const BESIDE_LINES = 3.5;
+/** Widest gap between letters of one word, in line heights… */
+const LETTER_GAP_LINES = 0.15;
+/** …and the most of a word looked for outside the box. */
+const CUT_LETTERS_LINES = 1.5;
 /** Pixels this covered (0–1) are inside a stroke, not at its blurred edge. */
 const CORE_INK = 0.75;
 /** Difference between channels (0–255) from which ink is coloured rather than black or grey. */
@@ -61,30 +73,53 @@ const MEASURE_PX = 200;
 export type InkMap = { data: Float32Array; width: number; height: number };
 
 /**
- * How much ink covers each pixel (0 paper – 1 ink), without ruled lines.
+ * How much ink covers each pixel (0 paper – 1 ink) of the letters given, and nothing elsewhere.
  *
- * @param rgba Pixels, row by row.
+ * @param rgba Pixels, row by row; the letters darker than their paper.
  * @param widthPx Width, in px.
  * @param heightPx Height, in px.
+ * @param letters The letters' pixels (1).
  */
-export function inkMap(rgba: Uint8ClampedArray, widthPx: number, heightPx: number): InkMap {
-  const luma = new Float32Array(widthPx * heightPx);
-  for (let p = 0; p < luma.length; p++) luma[p] = 0.299 * rgba[p * 4] + 0.587 * rgba[p * 4 + 1] + 0.114 * rgba[p * 4 + 2];
-  const sorted = Float32Array.from(luma).sort();
-  const paper = sorted[Math.floor(sorted.length * 0.75)] ?? 255;
-  const ink = sorted[Math.floor(sorted.length * 0.02)] ?? 0;
-  const data = luma.map((value) => Math.min(1, Math.max(0, (paper - value) / Math.max(1, paper - ink))));
-  // Compression noise and a pale watermark are not ink.
-  for (let p = 0; p < data.length; p++) if (data[p] < 0.25) data[p] = 0;
-  for (let y = 0; y < heightPx; y++) {
-    let start = 0;
-    for (let x = 0; x <= widthPx; x++) {
-      if (x < widthPx && data[y * widthPx + x] > 0) continue;
-      if (x - start >= RULE_LENGTH_LINES * heightPx) data.fill(0, y * widthPx + start, y * widthPx + x);
-      start = x + 1;
-    }
-  }
+export function inkMap(rgba: Uint8ClampedArray, widthPx: number, heightPx: number, letters: Uint8Array): InkMap {
+  const lumaOf = (p: number) => 0.299 * rgba[p * 4] + 0.587 * rgba[p * 4 + 1] + 0.114 * rgba[p * 4 + 2];
+  // Paper is what lies between the letters: further out may be another band or the page itself.
+  let [x0, y0, x1, y1] = [widthPx, heightPx, -1, -1];
+  letters.forEach((letter, p) => {
+    if (!letter) return;
+    const [x, y] = [p % widthPx, Math.floor(p / widthPx)];
+    [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+  });
+  const [on, off]: [number[], number[]] = [[], []];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) (letters[y * widthPx + x] ? on : off).push(lumaOf(y * widthPx + x));
+  const paper = off.sort((a, b) => a - b)[off.length >> 1] ?? 255;
+  const ink = on.sort((a, b) => a - b)[Math.floor(on.length * 0.1)] ?? 0;
+  const data = Float32Array.from(letters, (letter, p) => (letter ? Math.min(1, Math.max(0, (paper - lumaOf(p)) / Math.max(1, paper - ink))) : 0));
   return { data, width: widthPx, height: heightPx };
+}
+
+/**
+ * First and past-the-last column of a line's ink, carried on past its detected box to the end of
+ * the word: OCR sometimes boxes a line without its first or last letter.
+ *
+ * @param map The line's ink.
+ * @param from Left edge of its box, in px.
+ * @param to Right edge of its box, in px.
+ * @param lineHeightPx Height of the box, in px.
+ */
+export function inkColumns(map: InkMap, from: number, to: number, lineHeightPx: number): [number, number] {
+  const inked = (x: number) => {
+    for (let y = 0; y < map.height; y++) if (map.data[y * map.width + x] >= 0.5) return true;
+    return false;
+  };
+  const carriedOn = (start: number, step: 1 | -1) => {
+    let end = start;
+    const furthest = start + step * CUT_LETTERS_LINES * lineHeightPx;
+    for (let x = start; x >= 0 && x < map.width && Math.abs(x - end) - 1 <= LETTER_GAP_LINES * lineHeightPx && (furthest - x) * step >= 0; x += step) {
+      if (inked(x)) end = x;
+    }
+    return end;
+  };
+  return [carriedOn(Math.max(0, Math.round(from)), -1), carriedOn(Math.min(map.width - 1, Math.round(to)), 1) + 1];
 }
 
 /** The part of an ink map that holds ink, with its offset, or null when it is blank. */
@@ -186,7 +221,7 @@ export function wordSpans(map: InkMap, count: number): [number, number][] | null
   return starts.map((from, i) => [from, ends[i]]);
 }
 
-type Fit = { face: Face; score: number; sizePx: number; scaleX: number; ascentPx: number; leftPx: number };
+type Fit = { face: Face; score: number; inkGap: number; sizePx: number; scaleX: number; ascentPx: number; leftPx: number };
 
 /** Draws the text in one face, sized to fill the original's ink box, and scores the likeness. */
 async function fitFace(text: string, face: Face, original: InkMap, spans: readonly [number, number][] | null): Promise<Fit | null> {
@@ -224,11 +259,9 @@ async function fitFace(text: string, face: Face, original: InkMap, spans: readon
   const data = new Float32Array(original.data.length);
   for (let p = 0; p < data.length; p++) data[p] = 1 - rgba[p * 4] / 255;
   const drawn = { data, width: original.width, height: original.height };
-  const score =
-    likeness(original, drawn) -
-    SCALE_PENALTY * Math.abs(Math.log(scaleX)) -
-    INK_PENALTY * Math.abs(Math.log(Math.max(1, inkOf(drawn)) / Math.max(1, inkOf(original))));
-  return { face, score, sizePx, scaleX, ascentPx, leftPx };
+  const inkGap = Math.abs(Math.log(Math.max(1, inkOf(drawn)) / Math.max(1, inkOf(original))));
+  const score = likeness(original, drawn) - SCALE_PENALTY * Math.abs(Math.log(scaleX)) - INK_PENALTY * inkGap;
+  return { face, score, inkGap, sizePx, scaleX, ascentPx, leftPx };
 }
 
 /**
@@ -245,36 +278,64 @@ export function inkColor(rgba: Uint8ClampedArray, { data }: InkMap): string {
 }
 
 /**
- * The face, size, width and place that best redraw a scanned line, or null when the line is too
- * short or nothing bundled looks like it.
+ * How a scanned line looks: where its ink is, its colour and the face that best redraws it. Null
+ * when its box holds no letters.
  *
  * @param page Page holding the line; its picture is read at its own px per pt.
  * @param line OCR line, in pt.
  */
-export async function matchScanFace(page: PageState, line: OcrLine): Promise<ScanFace | null> {
-  const text = line.text.trim();
-  if ((text.match(/[\p{L}\p{N}]/gu) ?? []).length < MIN_LETTERS) return null;
+export async function scanLook(page: PageState, line: OcrLine): Promise<ScanLook | null> {
   const pxPerPt = page.imagePxWidth / page.widthPt;
-  const pad = line.hPt * PAD_LINES;
-  // Read wide enough to see that a ruled line running on from a label is not one of its letters.
-  const beside = (RULE_LENGTH_LINES + 1) * line.hPt;
+  const [beside, around] = [BESIDE_LINES * line.hPt, AROUND_LINES * line.hPt];
   const x = Math.max(0, Math.round((line.xPt - beside) * pxPerPt));
-  const y = Math.max(0, Math.round((line.yPt - pad) * pxPerPt));
+  const y = Math.max(0, Math.round((line.yPt - around) * pxPerPt));
   const region = await readImageRegion(
     page.backgroundImageUri,
     x,
     y,
     Math.min(page.imagePxWidth, Math.round((line.xPt + line.wPt + beside) * pxPerPt)) - x,
-    Math.round((line.hPt + 2 * pad) * pxPerPt),
+    Math.min(page.imagePxHeight, Math.round((line.yPt + line.hPt + around) * pxPerPt)) - y,
   );
-  const ink = inkMap(region.data, region.width, region.height);
-  const [from, to] = [(line.xPt - pad) * pxPerPt - x, (line.xPt + line.wPt + pad) * pxPerPt - x];
-  for (let p = 0; p < ink.data.length; p++) if (p % ink.width < from || p % ink.width > to) ink.data[p] = 0;
+  const { width, height } = region;
+  const box = {
+    x0: line.xPt * pxPerPt - x,
+    x1: (line.xPt + line.wPt) * pxPerPt - x,
+    y0: line.yPt * pxPerPt - y,
+    y1: (line.yPt + line.hPt) * pxPerPt - y,
+  };
+  // Light letters on a dark band are measured in the negative.
+  const pixels = region.data.slice();
+  if (isLightOnDark(pixels, width, height, box)) invertColors(pixels);
+  const lineHeightPx = line.hPt * pxPerPt;
+  const ink = inkMap(pixels, width, height, lettersOfLine(pixels, width, height, { topPx: box.y0, bottomPx: box.y1, lineHeightPx }));
+  const [from, to] = inkColumns(ink, box.x0, box.x1, lineHeightPx);
+  for (let p = 0; p < ink.data.length; p++) if (p % width < from || p % width >= to) ink.data[p] = 0;
   const letters = trimmedInk(ink);
-  if (!letters || letters.width < 8 || letters.height < 6) return null;
+  if (!letters) return null;
+  const left = Math.min(line.xPt, (x + letters.x) / pxPerPt);
+  return {
+    xPt: left,
+    wPt: Math.max(line.xPt + line.wPt, (x + letters.x + letters.width) / pxPerPt) - left,
+    color: inkColor(region.data, ink),
+    face: await matchedScanFace(line.text.trim(), letters, { xPx: x, yPx: y, pxPerPt }),
+  };
+}
+
+/**
+ * The bundled face, size, width and place that best redraw a line's ink, or null.
+ *
+ * @param text The line's text.
+ * @param letters Its ink, with its offset in the region read.
+ * @param region Where the region starts on the page picture, in px, and the picture's px per pt.
+ */
+async function matchedScanFace(
+  text: string,
+  letters: InkMap & { x: number; y: number },
+  region: { xPx: number; yPx: number; pxPerPt: number },
+): Promise<ScanFace | null> {
+  if ((text.match(/[\p{L}\p{N}]/gu) ?? []).length < MIN_LETTERS || letters.width < 8 || letters.height < 6) return null;
   const factor = Math.max(1, Math.round(letters.height / COMPARE_HEIGHT_PX));
   const original = shrunk(letters, factor);
-
   const hindi = /[\u0900-\u097f]/u.test(text);
   const families = hindi ? HINDI_FAMILIES : LATIN_FAMILIES;
   const faces = families.flatMap((family): Face[] => {
@@ -286,23 +347,27 @@ export async function matchScanFace(page: PageState, line: OcrLine): Promise<Sca
     ]);
   });
   const spans = wordSpans(letters, text.split(/\s+/u).length)?.map(([from, to]): [number, number] => [from / factor, to / factor]) ?? null;
-  const best = async (candidates: Face[]) => {
-    const fits = await Promise.all(candidates.map((face) => fitFace(text, face, original, spans)));
-    return fits.reduce<Fit | null>((top, fit) => (fit && (!top || fit.score > top.score) ? fit : top), null);
-  };
-  const first = await best(faces);
+  const fitsOf = async (candidates: Face[], words = spans) =>
+    (await Promise.all(candidates.map((face) => fitFace(text, face, original, words)))).filter((fit): fit is Fit => fit !== null);
+  const bestOf = (fits: Fit[]) => fits.sort((a, b) => b.score - a.score)[0];
+  let [first, wordsAt] = [bestOf(await fitsOf(faces)), spans];
+  if (spans && first && first.score < MIN_LIKENESS) {
+    // The widest gaps were not the spaces (wide-set letters, "3."): the line is compared whole.
+    [first, wordsAt] = [bestOf(await fitsOf(faces, null)), null];
+  }
   if (!first || first.score < MIN_LIKENESS) return null;
-  // The family settled, the weights between regular and bold are tried too.
+  // The family settled, its weight is the one with as much ink as the original: letters of a font
+  // that is not bundled can line up better with a bold face than with the regular one they are.
   const { family, italic } = first.face;
-  const fit = italic ? first : ((await best(availableWeights(family).map((weight) => ({ family, weight, italic })))) ?? first);
+  const weights = italic ? [first] : await fitsOf(availableWeights(family).map((weight) => ({ family, weight, italic })), wordsAt);
+  const [fit = first] = weights.sort((a, b) => a.inkGap - b.inkGap);
   return {
     fontFamily: fit.face.family,
     fontWeight: fit.face.weight,
     ...(fit.face.italic ? { fontStyle: 'italic' as const } : {}),
-    fontSizePt: (fit.sizePx * factor) / pxPerPt,
+    fontSizePt: (fit.sizePx * factor) / region.pxPerPt,
     scaleX: Math.round(fit.scaleX * 1000) / 1000,
-    xPt: (x + letters.x + fit.leftPx * factor) / pxPerPt,
-    baselineYPt: (y + letters.y + fit.ascentPx * factor) / pxPerPt,
-    color: inkColor(region.data, ink),
+    xPt: (region.xPx + letters.x + fit.leftPx * factor) / region.pxPerPt,
+    baselineYPt: (region.yPx + letters.y + fit.ascentPx * factor) / region.pxPerPt,
   };
 }

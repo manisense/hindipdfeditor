@@ -14,8 +14,9 @@ export type PxLineBand = { topPx: number; bottomPx: number; lineHeightPx: number
 const CONTEXT_LINES = 1.2;
 
 /**
- * The region `rect` of `source` with its text ink erased and ruled lines kept, as a canvas of the
- * region's size. With `band`, only the edited lines' ink is erased: the picture is read a little
+ * What erasing the text ink in the region `rect` of `source` repaints, ruled lines kept, as a canvas
+ * of the region's size. Pixels left as they were are transparent: opaque, the patch of one line
+ * would paint back what the patch of the line above had erased. With `band`, only the edited lines' ink is erased: the picture is read a little
  * beyond the region so ink of the lines above and below is recognised and kept.
  *
  * @param source Page picture.
@@ -44,12 +45,15 @@ export function cleanedRegionCanvas(
   if (!context) throw new Error('Canvas 2D context unavailable');
   context.drawImage(source, x, top, width, work.height, 0, 0, width, work.height);
   const pixels = context.getImageData(0, 0, width, work.height);
-  eraseInkKeepingLines(
+  const { repainted } = eraseInkKeepingLines(
     pixels.data,
     width,
     work.height,
     band && { topPx: band.topPx - top, bottomPx: band.bottomPx - top, lineHeightPx: band.lineHeightPx },
   );
+  repainted.forEach((on, p) => {
+    if (!on) pixels.data[p * 4 + 3] = 0;
+  });
   context.putImageData(pixels, 0, 0);
 
   const out = document.createElement('canvas');

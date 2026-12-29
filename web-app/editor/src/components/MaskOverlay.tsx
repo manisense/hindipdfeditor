@@ -133,10 +133,10 @@ export function MaskOverlay({
                 top: yDp,
                 width: wDp,
                 height: hDp,
-                backgroundColor: mask.color,
+                // A preview is transparent where the page shows unchanged (rules, neighbouring lines).
                 ...(mask.previewUri
                   ? { backgroundImage: `url(${mask.previewUri})`, backgroundSize: '100% 100%' }
-                  : {}),
+                  : { backgroundColor: mask.color }),
               }}
             />
             {active && onRemove && removableKind === kind && (

@@ -33,6 +33,13 @@ const OWN_HALO_LINES = 0.3;
 const MAX_LINE_THICKNESS_PX = 4;
 /** A run with ink attached above or below along more than this share of its length is text. */
 const MAX_ATTACHED_SHARE = 0.25;
+/**
+ * A long run is the headline of thin Hindi letters (पहचान) when this many separate stems hang from
+ * it and it lies from this far above the edited lines to this far above their bottom, in lines.
+ */
+const MIN_STEMS = 2;
+const HEADLINE_ABOVE = 0.15;
+const HEADLINE_CLEAR_BELOW = 0.45;
 
 /**
  * The edited lines' place in a region, for scans whose lines nearly touch. Without it all text
@@ -63,8 +70,15 @@ function median(values: number[]): number {
   return sorted[sorted.length >> 1] ?? 255;
 }
 
+export type ErasedInk = {
+  /** The region's paper colour. */
+  paper: [number, number, number];
+  /** The pixels painted over (1): the erased ink and the halo around it. */
+  repainted: Uint8Array;
+};
+
 /**
- * Erases text ink in place and returns the region's paper colour.
+ * Erases text ink in place.
  *
  * @param rgba Region pixels, RGBA, row-major (as in `ImageData.data`).
  * @param widthPx Region width, in px.
@@ -78,10 +92,73 @@ export function eraseInkKeepingLines(
   widthPx: number,
   heightPx: number,
   own?: OwnLineBand,
-): [number, number, number] {
-  const count = widthPx * heightPx;
-  if (count === 0) return [255, 255, 255];
+): ErasedInk {
+  if (widthPx * heightPx === 0) return { paper: [255, 255, 255], repainted: new Uint8Array(0) };
+  const band = { x0: 0, x1: widthPx, y0: own ? own.topPx : 0, y1: own ? own.bottomPx : heightPx };
+  if (!isLightOnDark(rgba, widthPx, heightPx, band)) return eraseDarkInk(rgba, widthPx, heightPx, own);
+  // White letters on a dark band are dark letters on white in the negative.
+  invertColors(rgba);
+  const { paper, repainted } = eraseDarkInk(rgba, widthPx, heightPx, own);
+  invertColors(rgba);
+  return { paper: [255 - paper[0], 255 - paper[1], 255 - paper[2]], repainted };
+}
 
+/** Text is light on dark where the background is darker than this (0–255 luma)… */
+const DARK_BACKGROUND = 175;
+/** …and the lightest pixels stand out from it by this much, and this many times more than the darkest. */
+const LIGHT_CONTRAST = 60;
+const LIGHT_OVER_DARK = 1.5;
+/** Rows above and below a line that show its background, in px. */
+const RIM_PX = 3;
+
+/**
+ * Whether the text in a box is lighter than its background (a white heading on a coloured band).
+ *
+ * @param rgba Region pixels, row-major.
+ * @param widthPx Region width, in px.
+ * @param heightPx Region height, in px.
+ * @param box Where the text is, in region px.
+ */
+export function isLightOnDark(
+  rgba: Uint8ClampedArray,
+  widthPx: number,
+  heightPx: number,
+  box: { x0: number; x1: number; y0: number; y1: number },
+): boolean {
+  const lumasOfRows = (from: number, to: number) => {
+    const lumas: number[] = [];
+    for (let y = Math.max(0, Math.floor(from)); y < Math.min(heightPx, to); y++) {
+      for (let x = Math.max(0, Math.floor(box.x0)); x < Math.min(widthPx, box.x1); x++) lumas.push(luma(rgba, (y * widthPx + x) * 4));
+    }
+    return lumas;
+  };
+  const lumas = lumasOfRows(box.y0, box.y1).sort((a, b) => a - b);
+  if (lumas.length === 0) return false;
+  const at = (share: number) => lumas[Math.floor((lumas.length - 1) * share)];
+  // Heavy letters fill half their box, so the background is taken from just above and below it.
+  const rim = [...lumasOfRows(box.y0 - RIM_PX, box.y0), ...lumasOfRows(box.y1, box.y1 + RIM_PX)];
+  const background = rim.length > 0 ? median(rim) : at(0.5);
+  const [light, dark] = [at(0.97) - background, background - at(0.03)];
+  return background < DARK_BACKGROUND && light >= LIGHT_CONTRAST && light >= LIGHT_OVER_DARK * dark;
+}
+
+/** Turns pixels into their negative, in place. */
+export function invertColors(rgba: Uint8ClampedArray): void {
+  for (let k = 0; k < rgba.length; k += 4) for (let c = 0; c < 3; c++) rgba[k + c] = 255 - rgba[k + c];
+}
+
+type RegionInk = {
+  /** The region's paper colour. */
+  paper: [number, number, number];
+  /** Everything darker than the paper (1). */
+  ink: Uint8Array;
+  /** Of that, ruled lines. */
+  line: Uint8Array;
+};
+
+/** Tells a region's ink from its paper, and ruled lines from letters. */
+function regionInk(rgba: Uint8ClampedArray, widthPx: number, heightPx: number, own?: OwnLineBand): RegionInk {
+  const count = widthPx * heightPx;
   const byBrightness = Array.from({ length: count }, (_, p) => p).sort(
     (a, b) => luma(rgba, b * 4) - luma(rgba, a * 4),
   );
@@ -125,13 +202,25 @@ export function eraseInkKeepingLines(
     return best;
   };
 
+  /** Whether a run in the upper part of the edited lines has thin stems hanging from it, too few to count as attached. */
+  const isHeadline = (y: number, start: number, end: number): boolean => {
+    if (!own || y < own.topPx - own.lineHeightPx * HEADLINE_ABOVE || y > own.bottomPx - own.lineHeightPx * HEADLINE_CLEAR_BELOW) return false;
+    let row = y;
+    const inkIn = (r: number) => ink.subarray(r * widthPx + start, r * widthPx + end).reduce((sum, on) => sum + on, 0);
+    for (let k = 0; k < MAX_LINE_THICKNESS_PX && row + 1 < heightPx && inkIn(row + 1) > (end - start) * 0.5; k++) row++;
+    const probe = row + 2;
+    if (probe >= heightPx) return false;
+    let stems = 0;
+    for (let x = start; x < end; x++) if (ink[probe * widthPx + x] && (x === start || !ink[probe * widthPx + x - 1])) stems++;
+    return stems >= MIN_STEMS;
+  };
   for (let y = 0; y < heightPx; y++) {
     let start = -1;
     for (let x = 0; x <= widthPx; x++) {
       const on = x < widthPx && ink[y * widthPx + x] === 1;
       if (on && start < 0) start = x;
       if (!on && start >= 0) {
-        if (x - start >= minHorizontalRun && attachedShare(y, start, x) <= MAX_ATTACHED_SHARE) {
+        if (x - start >= minHorizontalRun && attachedShare(y, start, x) <= MAX_ATTACHED_SHARE && !isHeadline(y, start, x)) {
           line.fill(1, y * widthPx + start, y * widthPx + x);
         }
         start = -1;
@@ -152,6 +241,26 @@ export function eraseInkKeepingLines(
     }
   }
 
+  return { paper, ink, line };
+}
+
+/**
+ * The dark ink of the edited lines' letters (1), without ruled lines and neighbouring lines.
+ *
+ * @param rgba Region pixels, row-major: the lines and about a line's height around them.
+ * @param widthPx Region width, in px.
+ * @param heightPx Region height, in px.
+ * @param own Where the lines are, in region px.
+ */
+export function lettersOfLine(rgba: Uint8ClampedArray, widthPx: number, heightPx: number, own: OwnLineBand): Uint8Array {
+  const { ink, line } = regionInk(rgba, widthPx, heightPx, own);
+  return ownLineInk(ink.map((on, p) => (on && !line[p] ? 1 : 0)), widthPx, heightPx, own);
+}
+
+/** {@link eraseInkKeepingLines} for ink darker than its paper. */
+function eraseDarkInk(rgba: Uint8ClampedArray, widthPx: number, heightPx: number, own?: OwnLineBand): ErasedInk {
+  const count = widthPx * heightPx;
+  const { paper, ink, line } = regionInk(rgba, widthPx, heightPx, own);
   const text = new Uint8Array(count);
   for (let p = 0; p < count; p++) text[p] = ink[p] && !line[p] ? 1 : 0;
   const mine = own ? ownLineInk(text, widthPx, heightPx, own) : text;
@@ -165,10 +274,10 @@ export function eraseInkKeepingLines(
   for (const clearance of CLEAR_OF_INK_PX) {
     const nearInk = grow(ink, widthPx, heightPx, clearance);
     const background = nearInk.map((near, p) => (near || erase[p] ? 0 : 1));
-    if (fillFromBackground(rgba, widthPx, heightPx, hole, background)) return paper;
+    if (fillFromBackground(rgba, widthPx, heightPx, hole, background)) return { paper, repainted: hole };
   }
   for (let p = 0; p < count; p++) if (hole[p]) rgba.set(paper, p * 4);
-  return paper;
+  return { paper, repainted: hole };
 }
 
 /** `mask` grown by `radiusPx` in every direction (a square neighbourhood). */
@@ -316,8 +425,11 @@ export function ownLineInk(text: Uint8Array, widthPx: number, heightPx: number, 
   shapes.forEach((shape, i) => {
     if (kind[i] !== 0) return;
     const { own: ownDistance, other } = nearestCores(shape);
+    // A mark level with the line and near no other line's letters is its own (a colon, a lone "a").
+    const centre = (shape.minY + shape.maxY) / 2;
+    const level = other === Infinity && centre >= own.topPx && centre <= own.bottomPx;
     // Ties and marks with no letters near them are kept: erasing a neighbour's mark loses text.
-    if (ownDistance < other) for (const p of shape.pixels) mine[p] = 1;
+    if (level || ownDistance < other) for (const p of shape.pixels) mine[p] = 1;
   });
   return mine;
 }

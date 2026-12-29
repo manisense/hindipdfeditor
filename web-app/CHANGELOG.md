@@ -1,5 +1,17 @@
 # Changelog
 
+## Scanned pages, second round of fixes, 29 December 2026
+
+### Fixed
+- Edit PDF on scans: white or light text on a coloured band can be replaced. Before, the old letters stayed under the new ones.
+- Replacing two scanned lines that touch no longer brings back pieces of the first.
+- When text detection cuts off a line's first letter, replacing that word clears the letter too.
+- Hindi lines get the right typeface, weight and size more often. Before, neighbouring lines and the headline (शिरोरेखा) disturbed the match.
+- A longer value typed into a scanned form stays on its row when there is room, as in the download.
+- A line clicked while the page was still being read could leave its old text on offer above the edit.
+- Scans with several pages: every page can be clicked sooner. The extra reading of form fields waits until all pages are read, except for the page on screen.
+- PDF to Word on scans: a table cell that cannot be read on its own keeps the page's reading of it. A single line starting with © or * keeps its sign. Before, it became a bullet.
+
 ## Editing scanned forms and certificates, 29 December 2026
 
 ### Added

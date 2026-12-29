@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { OcrLine } from './model';
-import { looksLikeForm, withFieldsRead, withSparseLines } from './sparseLines';
+import { looksLikeForm, withFieldsRead, withoutEditedLine, withSparseLines } from './sparseLines';
 
 const line = (text: string, xPt: number, yPt: number, wPt: number, confidence = 95, hPt = 12): OcrLine => ({
   id: `${text}@${xPt}`,
@@ -59,4 +59,16 @@ it('does not offer a line being edited a second time', () => {
   const before = [line('Company: Asha', 20, 10, 200, 90), line('City', 20, 40, 40, 50)];
   const pieces = [line('Company:', 20, 10, 80), line('Asha', 140, 10, 80), line('City', 20, 40, 40)];
   expect(texts(withFieldsRead(before, before.slice(1), pieces))).toEqual(['City']);
+});
+
+describe('withoutEditedLine', () => {
+  const row = line('Name Asha', 20, 10, 200);
+  const below = line('City', 20, 40, 60);
+  it('takes out the line being edited', () => {
+    const touching = line('Asha', 100, 12, 60);
+    expect(texts(withoutEditedLine([row, touching, below], row))).toEqual(['Asha', 'City']);
+  });
+  it('takes out pieces that replaced it while the edit was made', () => {
+    expect(texts(withoutEditedLine([line('Name', 20, 10, 40), line('Asha', 100, 10, 50), below], row))).toEqual(['City']);
+  });
 });

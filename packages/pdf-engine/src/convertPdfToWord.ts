@@ -240,7 +240,7 @@ export async function convertPdfToWord(
         // What is left of a page frame around a strip of paper is not a table.
         tables = tables.filter((table) => table.rows.length > 2 || pageLines.some((line) => overlaps(table, line)));
       }
-      pageLines = withUnderlines(withScanLooks(scan.pixels, pageLines.map(withBullet)), scan.rulings);
+      pageLines = withUnderlines(withScanLooks(scan.pixels, withBullets(pageLines)), scan.rulings);
       if (!rotation) fills.push(...cellFills(scan.pixels, tables.flatMap((table) => table.cells)));
     }
     // Boxes drawn around text (a framed note) keep their frame as a one-cell table.
@@ -359,7 +359,14 @@ async function cutPictures(pageIndex: number, boxes: readonly (PtBox & { overlay
 /** What OCR reads a round bullet as, at the start of an English line. */
 const BULLET_MISREAD = /^[«¢©®°+*]\s*(?=[A-Z(])/u;
 
-const withBullet = (line: OcrLine): OcrLine => ({ ...line, text: line.text.replace(BULLET_MISREAD, '• ') });
+/**
+ * A page's lines with misread bullets put right. Bullets come in lists: one such line alone is a
+ * copyright notice or a footnote ("* Conditions apply") and keeps its sign.
+ */
+export function withBullets(lines: readonly OcrLine[]): OcrLine[] {
+  if (lines.filter((line) => BULLET_MISREAD.test(line.text)).length < 2) return [...lines];
+  return lines.map((line) => ({ ...line, text: line.text.replace(BULLET_MISREAD, '• ') }));
+}
 
 /** A line under a stamp this many times the page's usual size was sized by the stamp. */
 const STAMPED_SIZE = 1.5;
@@ -418,7 +425,8 @@ async function isScannedPage(bytes: Uint8Array, pageIndex: number): Promise<bool
 
 /**
  * The page's lines with every line inside a table replaced by its cell's own reading: full-page
- * OCR runs a table row across its cells, while each cell read alone keeps its text in place.
+ * OCR runs a table row across its cells, while each cell read alone keeps its text in place. A
+ * piece of a cell that reads as nothing on its own keeps the page's reading of it.
  */
 async function withCellText(
   pageIndex: number,
@@ -472,7 +480,26 @@ async function withCellText(
       },
     ];
   });
-  return [...lines.filter((line) => !inside(line)), ...cellLines];
+  const unread = pieces.flatMap(({ ink }, i) => (texts[i]?.trim() ? [] : [ink]));
+  return [...lines.filter((line) => !inside(line) || unread.some((ink) => readsPiece(line, ink))), ...cellLines];
+}
+
+/** Lowest confidence (0–100) at which the page's reading stands in for a cell that read as nothing. */
+const MIN_STAND_IN_CONFIDENCE = 60;
+/** Such a line is at most this many times the width of the cell's ink: wider ones ran across cells. */
+const STAND_IN_WIDTH = 1.25;
+
+/** Whether a line of the page's OCR is a sure reading of one piece of a cell, and of nothing else. */
+export function readsPiece(line: OcrLine, ink: PtBox): boolean {
+  const middle = { x: line.xPt + line.wPt / 2, y: line.yPt + line.hPt / 2 };
+  return (
+    (line.confidence ?? 0) >= MIN_STAND_IN_CONFIDENCE &&
+    line.wPt <= STAND_IN_WIDTH * ink.wPt &&
+    middle.x > ink.xPt &&
+    middle.x < ink.xPt + ink.wPt &&
+    middle.y > ink.yPt &&
+    middle.y < ink.yPt + ink.hPt
+  );
 }
 
 /** A page with this many lines read and no Hindi among them is English. */

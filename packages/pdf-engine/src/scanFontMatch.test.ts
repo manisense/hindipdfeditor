@@ -1,20 +1,28 @@
-import { describe, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 
-import { inkColor, inkMap, likeness, shrunk, trimmedInk, wordSpans } from './scanFontMatch';
+import { inkColor, inkColumns, inkMap, likeness, shrunk, trimmedInk, wordSpans } from './scanFontMatch';
 
 /** Pixels from a picture of `#` (ink) and `.` (paper). */
 function pixels(rows: string[]) {
   const rgba = new Uint8ClampedArray(rows.length * rows[0].length * 4).fill(255);
   [...rows.join('')].forEach((mark, p) => rgba.fill(mark === '#' ? 20 : 235, p * 4, p * 4 + 3));
-  return inkMap(rgba, rows[0].length, rows.length);
+  const letters = Uint8Array.from(rows.join(''), (mark) => (mark === '#' ? 1 : 0));
+  return inkMap(rgba, rows[0].length, rows.length, letters);
 }
 
-describe('inkMap', () => {
-  it('leaves out a ruled line under the letters', () => {
-    const map = pixels(['....................', '..#..#..............', '..#..#..............', '....................', '.###################', '....................']);
-    expect(map.data[1 * 20 + 2]).toBe(1);
-    expect(map.data[4 * 20 + 10]).toBe(0);
-  });
+it('takes paper from between the letters, not from the page around their band', () => {
+  // Two letters (30) on a mid-grey band (130) that ends inside a wide black page (0).
+  const luma = [0, 0, 0, 0, 0, 0, 130, 30, 130, 80, 130, 0];
+  const rgba = new Uint8ClampedArray(luma.flatMap((value) => [value, value, value, 255]));
+  const map = inkMap(rgba, 12, 1, Uint8Array.from([0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0]));
+  expect(map.data[7]).toBe(1);
+  expect(map.data[9]).toBeCloseTo(0.5, 5);
+  expect(map.data[0]).toBe(0);
+});
+
+it('carries a line on to the end of a word its box cut, not into the next one', () => {
+  const map = pixels(['##.##.##......###', '##.##.##......###']);
+  expect(inkColumns(map, 3, 7, 10)).toEqual([0, 8]);
 });
 
 it('trims to the ink and says where it was', () => {

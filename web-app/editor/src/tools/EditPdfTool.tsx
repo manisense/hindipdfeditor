@@ -98,7 +98,7 @@ import {
   tooManyPagesMessage,
 } from "../lib/userMessages";
 import { detectTextImageLines, detectTextLines, detectTextLinesWithGemini, ocrPoolSize, onOcrUnavailable, readFormFields } from "@hindipdfeditor/pdf-engine/ocr";
-import { withFieldsRead } from "@hindipdfeditor/pdf-engine/sparseLines";
+import { withFieldsRead, withoutEditedLine } from "@hindipdfeditor/pdf-engine/sparseLines";
 import { nextOcrPage } from "@hindipdfeditor/pdf-engine/ocrQueue";
 import { findTapTarget } from "@hindipdfeditor/pdf-engine/ocrHitTest";
 import {
@@ -156,6 +156,8 @@ type PageOpRestore = {
   document: DocumentState;
   history: DocumentState[];
   ocrStatus: Record<number, "running" | "done" | "failed">;
+  /** Pages whose second read was still to come (see readPageAgain). */
+  secondReads: Map<number, OcrLine[]>;
   currentPageIndex: number;
   pagesChanged: boolean;
 };
@@ -302,6 +304,8 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
   const pageImageRequestsRef = useRef(new Map<string, Promise<PageState | undefined>>());
   const ocrPriorityPageRef = useRef(0);
   const ocrRunnerDocRef = useRef<string | null>(null);
+  /** Pages still to be read a second time (see readPageAgain), with their lines from the first. */
+  const secondReadsRef = useRef(new Map<number, OcrLine[]>());
   const editPairingsRef = useRef(new Map<string, EditPairing>());
   const dismissOnlyGestureRef = useRef(false);
   const pendingEditRequestRef = useRef(0);
@@ -491,6 +495,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
       setFocusedEditId(null);
       setSelectAllEditId(null);
       ocrAttemptedPagesRef.current.clear();
+      secondReadsRef.current.clear();
       pageImageRequestsRef.current.clear();
       aiJobIdRef.current = `document-${crypto.randomUUID()}`;
       editPairingsRef.current = new Map(restore?.pairings ?? []);
@@ -629,20 +634,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
           return;
         setOcrLines(pageIndex, lines);
         setOcrStatusByPage((s) => ({ ...s, [pageIndex]: "done" }));
-        // Then, without holding the page back: the separate labels and values of a scanned form.
-        const fields = await readFormFields(pageState, lines).catch((error) => {
-          console.warn(`Reading the fields of page ${pageIndex} failed; keeping its lines`, error);
-          return [];
-        });
-        const shown = useEditStore.getState().document;
-        if (shown?.id !== doc.id) return;
-        if (fields.length > 0) setOcrLines(pageIndex, withFieldsRead(lines, shown.pages[pageIndex]?.ocrLines ?? [], fields));
-        // And headings and labels drawn as images (Word exports them so), added to the lines the
-        // page has by then.
-        const imageLines = await detectTextImageLines(pageState, lines).catch(() => []);
-        const live = useEditStore.getState().document;
-        if (imageLines.length === 0 || live?.id !== doc.id) return;
-        setOcrLines(pageIndex, [...(live.pages[pageIndex]?.ocrLines ?? []), ...imageLines]);
+        secondReadsRef.current.set(pageIndex, lines);
       })
       .catch((error) => {
         console.warn(`OCR failed on page ${pageIndex}`, error);
@@ -652,10 +644,34 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
       });
   };
 
+  /**
+   * Reads a page whose lines are shown once more, for what page OCR passes over: the separate
+   * labels and values of a scanned form, and headings and labels drawn as images (Word exports
+   * them so).
+   */
+  const readPageAgain = async (doc: DocumentState, pageIndex: number): Promise<void> => {
+    const lines = secondReadsRef.current.get(pageIndex);
+    secondReadsRef.current.delete(pageIndex);
+    const pageState = doc.pages[pageIndex];
+    if (!lines || !pageState) return;
+    const fields = await readFormFields(pageState, lines).catch((error) => {
+      console.warn(`Reading the fields of page ${pageIndex} failed; keeping its lines`, error);
+      return [];
+    });
+    const shown = useEditStore.getState().document;
+    if (shown?.id !== doc.id) return;
+    if (fields.length > 0) setOcrLines(pageIndex, withFieldsRead(lines, shown.pages[pageIndex]?.ocrLines ?? [], fields));
+    const imageLines = await detectTextImageLines(pageState, lines).catch(() => []);
+    const live = useEditStore.getState().document;
+    if (imageLines.length === 0 || live?.id !== doc.id) return;
+    setOcrLines(pageIndex, [...(live.pages[pageIndex]?.ocrLines ?? []), ...imageLines]);
+  };
+
   // Pages are read in the background in the order of nextOcrPage (the page on screen first, then
   // the ones after it): queuing pages as they were passed made the page on screen wait behind all
   // of them. Several lanes run side by side, one per OCR worker (see ocrPoolSize), so later pages
-  // are ready sooner; a lane that frees up always takes the page on screen next.
+  // are ready sooner; a lane that frees up always takes the page on screen next. The second read
+  // of the page on screen comes straight after its first; the other pages' wait until all are read.
   const runOcrQueue = async (doc: DocumentState) => {
     if (ocrRunnerDocRef.current === doc.id) return;
     ocrRunnerDocRef.current = doc.id;
@@ -663,13 +679,25 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
       doc.legacyFontWarnings.some((w) => w.page === pageIndex && !isConvertibleLegacyFont(w.fontName));
     const lane = async () => {
       while (useEditStore.getState().document?.id === doc.id) {
+        const again = (among: (pageIndex: number) => boolean) =>
+          nextOcrPage(doc.pages.length, ocrPriorityPageRef.current, (pageIndex) => secondReadsRef.current.has(pageIndex) && among(pageIndex));
+        const onScreen = again((pageIndex) => pageIndex === ocrPriorityPageRef.current);
+        if (onScreen !== null) {
+          await readPageAgain(doc, onScreen);
+          continue;
+        }
         const next = nextOcrPage(
           doc.pages.length,
           ocrPriorityPageRef.current,
           (pageIndex) => !ocrAttemptedPagesRef.current.has(pageIndex) && !blocked(pageIndex),
         );
-        if (next === null) return;
-        await ensureOcrForPage(doc, next);
+        if (next !== null) {
+          await ensureOcrForPage(doc, next);
+          continue;
+        }
+        const waiting = again(() => true);
+        if (waiting === null) return;
+        await readPageAgain(doc, waiting);
       }
     };
     try {
@@ -748,6 +776,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
       Object.entries(restore.ocrStatus).filter(([, status]) => status !== "running"),
     ) as OcrStatusByPage;
     ocrAttemptedPagesRef.current = new Set(Object.keys(ocrStatus).map(Number));
+    secondReadsRef.current = new Map(restore.secondReads);
     setOcrStatusByPage(ocrStatus);
     useEditStore.setState({ document: restore.document, history: restore.history, future: [] });
     setPagesChanged(restore.pagesChanged);
@@ -831,6 +860,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
         document: doc,
         history: state.history,
         ocrStatus: ocrStatusByPage,
+        secondReads: new Map(secondReadsRef.current),
         currentPageIndex,
         pagesChanged,
       });
@@ -845,6 +875,13 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
         if (status === "done" || status === "failed") ocrStatus[index] = status;
       });
       ocrAttemptedPagesRef.current = new Set(Object.keys(ocrStatus).map(Number));
+      const secondReads = secondReadsRef.current;
+      secondReadsRef.current = new Map(
+        plan.flatMap((entry, index) => {
+          const lines = entry.from === null || ocrStatus[index] !== "done" ? undefined : secondReads.get(entry.from);
+          return lines ? [[index, lines] as const] : [];
+        }),
+      );
       setOcrStatusByPage(ocrStatus);
       useEditStore.setState({ document: next, history: [], future: [] });
       setPagesChanged(true);
@@ -1289,7 +1326,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     if (consumedOcrLine) {
       setOcrLines(
         targetPageIndex,
-        currentPage.ocrLines.filter((line) => line.id !== consumedOcrLine.id),
+        withoutEditedLine(currentPage.ocrLines, consumedOcrLine),
       );
     }
 
@@ -1322,8 +1359,9 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
         ? {
             original: {
               text: consumedOcrLine.text,
-              xPt: consumedOcrLine.xPt,
-              wPt: consumedOcrLine.wPt,
+              // The cleared area, not the detected box: OCR can leave a line's first letter out of it.
+              xPt: rect.xPt,
+              wPt: rect.wPt,
               editXPt: text.xPt,
               fontSizePt: text.fontSizePt,
             },
@@ -1777,6 +1815,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     setFocusedEditId(null);
     setSelectAllEditId(null);
     ocrAttemptedPagesRef.current.clear();
+    secondReadsRef.current.clear();
     editPairingsRef.current.clear();
     setOcrStatusByPage({});
     setStatus({ state: "idle" });

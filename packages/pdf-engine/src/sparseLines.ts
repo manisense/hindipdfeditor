@@ -74,6 +74,18 @@ export function withSparseLines(lines: readonly OcrLine[], pieces: readonly OcrL
 }
 
 /**
+ * The page's lines without one being edited, nor scanned pieces read since at the same place:
+ * they would sit on top of the edit and offer its old text again.
+ *
+ * @param lines The page's lines, in pt.
+ * @param edited The line being edited, in pt.
+ */
+export function withoutEditedLine(lines: readonly OcrLine[], edited: OcrLine): OcrLine[] {
+  const replaced = !lines.some((line) => line.id === edited.id);
+  return lines.filter((line) => line.id !== edited.id && !(replaced && line.source === 'ocr' && samePlace(line, edited)));
+}
+
+/**
  * The page's lines now with the scattered reading worked in, when it arrives after the page was
  * shown: text the user has taken to edit since is not offered a second time.
  *
