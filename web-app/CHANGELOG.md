@@ -1,5 +1,11 @@
 # Changelog
 
+## Word-final halant and Word page size, 29 December 2026
+
+### Fixed
+- KrutiDev to Unicode keeps a halant at the end of a word: श्रीमान्, अर्थात्, विद्वान्. Before, it was dropped when a space followed. This also applies to KrutiDev PDFs opened in the editor and to Word files.
+- Word to PDF gives a page of A4 with 1-inch margins when the Word file names no page size, as files made outside Word can. Before, the page took the width of the preview box and had no margins.
+
 ## Compress and Split do what people need, 29 December 2026
 
 ### Fixed
