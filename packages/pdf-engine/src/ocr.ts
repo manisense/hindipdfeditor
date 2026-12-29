@@ -735,6 +735,8 @@ function hasDevanagariLetters(text: string): boolean {
 
 /** Render scale for text drawn as images, in px per pt (such images are often 600 ppi). */
 const TEXT_IMAGE_PX_PER_PT = 4;
+/** White added around a tight crop that read as nothing, in px: without it a lone digit is taken for noise. */
+const EXTRA_MARGIN_PX = 18;
 /** Lowest Tesseract confidence (0–100) at which an image row's reading is kept. */
 const MIN_TEXT_IMAGE_CONFIDENCE = 35;
 /** The same for readings with no Devanagari. */
@@ -830,57 +832,71 @@ async function readImageRows(
     return { text: readable ? text : "", raw: text, confidence, words, sizePt };
   };
   const speller = bothLanguages ? await loadHindiSpeller().catch(() => null) : null;
+  const readCrop = async (crop: HTMLCanvasElement, index: number): Promise<string | null> => {
+    // Signs drawn as shapes ("Rs."): the caller decides what counts, so any reading is returned.
+    if (englishOnly) return (await read("eng", crop)).raw || null;
+    if (!bothLanguages) {
+      // Rows of a digital page are mostly Hindi: English only when Hindi found no letters.
+      const hindi = await read("hin", crop);
+      if (hasDevanagariLetters(hindi.text) || /^[\p{N}\s.,:;/()%+\-–—]+$/u.test(hindi.text)) return hindi.text || null;
+      const english = await read("eng", crop);
+      if (/[A-Za-z]/.test(english.text) && english.confidence >= hindi.confidence) return english.text;
+      return hindi.text || null;
+    }
+    if (englishPage) {
+      const first = await read("eng", crop);
+      // Print on a shaded cell can read too unsurely to keep: read it again on white.
+      const only = first.text ? first : await read("eng", onWhitePaper(crop));
+      if (sizes) sizes[index] = only.sizePt;
+      return only.text || null;
+    }
+    // Both models read each area: the Hindi model turns a Latin word into junk (often with a
+    // Devanagari digit), and the English one cannot read Hindi. Hindi wins when it found
+    // Devanagari letters and is about as sure; otherwise the surer reading wins.
+    const [hindi, english] = await Promise.all([read("hin", crop), read("eng", crop)]);
+    if (sizes) sizes[index] = hindi.sizePt ?? english.sizePt;
+    const winner =
+      (hasDevanagariLetters(hindi.raw) && hindi.confidence >= english.confidence - 10) ||
+      hindi.confidence > english.confidence
+        ? "hin"
+        : "eng";
+    // A date with its weekday needs both models: digits from English, the Hindi word from Hindi.
+    // Each is unsure of the whole cell, so the readings are merged before the confidence cut; a
+    // merge made only of numbers and dictionary words stands on its own.
+    const merged =
+      hasDevanagariLetters(hindi.raw) && english.raw
+        ? mergeCellReadings(hindi.raw, english.raw, winner, (word) => speller?.isKnown(word) ?? false)
+        : null;
+    if (merged?.sure) return merged.text;
+    const agreed = agreedCellNumber(hindi.raw, english.raw);
+    if (agreed) return agreed;
+    // A Hindi cell with English names, codes or numbers in it (भवन/BMSICL/BSEIDC): each word
+    // takes the English reading where that is surer (see `mergeWordReadings`).
+    if (winner === "hin" && hindi.text && hasDevanagariLetters(hindi.raw)) {
+      const byWord = mergeWordReadings(hindi.words, english.words);
+      if (byWord !== hindi.words.map((word) => word.text).join(" ")) return tidyCellDates(tidyReading(byWord));
+    }
+    if (!english.text) return hindi.text || null;
+    if (!hindi.text) return english.text;
+    if (merged) return merged.text;
+    return winner === "hin" ? hindi.text : english.text;
+  };
   return Promise.all(
-    crops.map(async (crop, index) => {
-      // Signs drawn as shapes ("Rs."): the caller decides what counts, so any reading is returned.
-      if (englishOnly) return (await read("eng", crop)).raw || null;
-      if (!bothLanguages) {
-        // Rows of a digital page are mostly Hindi: English only when Hindi found no letters.
-        const hindi = await read("hin", crop);
-        if (hasDevanagariLetters(hindi.text) || /^[\p{N}\s.,:;/()%+\-–—]+$/u.test(hindi.text)) return hindi.text || null;
-        const english = await read("eng", crop);
-        if (/[A-Za-z]/.test(english.text) && english.confidence >= hindi.confidence) return english.text;
-        return hindi.text || null;
-      }
-      if (englishPage) {
-        const first = await read("eng", crop);
-        // Print on a shaded cell can read too unsurely to keep: read it again on white.
-        const only = first.text ? first : await read("eng", onWhitePaper(crop));
-        if (sizes) sizes[index] = only.sizePt;
-        return only.text || null;
-      }
-      // Both models read each area: the Hindi model turns a Latin word into junk (often with a
-      // Devanagari digit), and the English one cannot read Hindi. Hindi wins when it found
-      // Devanagari letters and is about as sure; otherwise the surer reading wins.
-      const [hindi, english] = await Promise.all([read("hin", crop), read("eng", crop)]);
-      if (sizes) sizes[index] = hindi.sizePt ?? english.sizePt;
-      const winner =
-        (hasDevanagariLetters(hindi.raw) && hindi.confidence >= english.confidence - 10) ||
-        hindi.confidence > english.confidence
-          ? "hin"
-          : "eng";
-      // A date with its weekday needs both models: digits from English, the Hindi word from Hindi.
-      // Each is unsure of the whole cell, so the readings are merged before the confidence cut; a
-      // merge made only of numbers and dictionary words stands on its own.
-      const merged =
-        hasDevanagariLetters(hindi.raw) && english.raw
-          ? mergeCellReadings(hindi.raw, english.raw, winner, (word) => speller?.isKnown(word) ?? false)
-          : null;
-      if (merged?.sure) return merged.text;
-      const agreed = agreedCellNumber(hindi.raw, english.raw);
-      if (agreed) return agreed;
-      // A Hindi cell with English names, codes or numbers in it (भवन/BMSICL/BSEIDC): each word
-      // takes the English reading where that is surer (see `mergeWordReadings`).
-      if (winner === "hin" && hindi.text && hasDevanagariLetters(hindi.raw)) {
-        const byWord = mergeWordReadings(hindi.words, english.words);
-        if (byWord !== hindi.words.map((word) => word.text).join(" ")) return tidyCellDates(tidyReading(byWord));
-      }
-      if (!english.text) return hindi.text || null;
-      if (!hindi.text) return english.text;
-      if (merged) return merged.text;
-      return winner === "hin" ? hindi.text : english.text;
-    }),
+    crops.map(async (crop, index) => (await readCrop(crop, index)) ?? (tight ? readCrop(withMoreMargin(crop), index) : null)),
   );
+}
+
+/** A copy of a crop with more white around it. */
+function withMoreMargin(crop: HTMLCanvasElement): HTMLCanvasElement {
+  const copy = document.createElement("canvas");
+  copy.width = crop.width + 2 * EXTRA_MARGIN_PX;
+  copy.height = crop.height + 2 * EXTRA_MARGIN_PX;
+  const context = copy.getContext("2d");
+  if (!context) throw new Error("Canvas 2D context unavailable");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, copy.width, copy.height);
+  context.drawImage(crop, EXTRA_MARGIN_PX, EXTRA_MARGIN_PX);
+  return copy;
 }
 
 /** A copy of an area with its lightest common tone made white and its ink black, for OCR. */
