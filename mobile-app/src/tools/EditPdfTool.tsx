@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -32,9 +32,14 @@ import {
 } from '../lib/fontAsset';
 import { detectLegacyFonts } from '../lib/legacyFontDetector';
 import { legacyEditingPolicy, UNKNOWN_ENCODING_FONT_NAME } from '../lib/legacyEditingPolicy';
-import { detectTextLines } from '../lib/ocr';
 import { findOcrTargetAt, findTextEditAt } from '../lib/ocrHitTest';
-import { getPageCount, renderPage, sampleAverageColor, sampleTextColor } from '../lib/pdfToImages';
+import {
+  getPageCount,
+  PAGE_RASTER_SCALE,
+  renderPage,
+  sampleAverageColor,
+  sampleTextColor,
+} from '../lib/pdfToImages';
 import { createSingleFlight } from '../lib/singleFlight';
 import {
   fontSizeForOcrLine,
@@ -45,11 +50,13 @@ import {
 import { discardTemporaryOutput, persistOutput } from '../lib/persistOutput';
 import {
   deletableRenderUris,
+  isPageRendered,
   pageImageUris,
+  pageKey as pageKeyOf,
+  unrenderedPage,
   useEditStore,
   type DocumentState,
   type MaskEdit,
-  type PageState,
   type TextEdit,
 } from '../state/editStore';
 import { useRecentFilesStore, type RecentFile } from '../state/recentFilesStore';
@@ -60,15 +67,21 @@ import { EditToolbarBar } from '../screens/editor/EditToolbarBar';
 import { LineEditSheet, MAX_FONT_SIZE_PT, MIN_FONT_SIZE_PT } from '../screens/editor/LineEditSheet';
 import {
   changeCounts,
+  changedSummary,
   createEditSession,
   defaultEditedName,
   editsSnapshot,
   hasUnsavedEdits,
   isUntouchedReplacement,
+  movedOnPage,
+  pageAfterHistoryStep,
   type EditMode,
   type EditsSnapshot,
 } from '../screens/editor/editorDocument';
 import { SaveSheet } from '../screens/editor/SaveSheet';
+import { usePagePreparation } from '../screens/editor/usePagePreparation';
+import { PageGrid } from '../screens/reader/PageGrid';
+import { usePageThumbs } from '../screens/reader/usePageThumbs';
 import { ToolDoneScreen } from '../screens/ToolDoneScreen';
 import { ToolPickPrompt } from '../screens/tools/ToolPickPrompt';
 import { useSavedFileActions, type SavedFile } from '../screens/tools/useSavedFileActions';
@@ -84,13 +97,10 @@ import { UiText } from '../ui/UiText';
 import { commonErrors, useErrorDialog } from '../ui/useErrorDialog';
 
 const DEFAULT_FONT_SIZE_PT = 14;
-const RASTER_SCALE = 3;
 /** Scale, in px per PDF point, of the recents thumbnail (the same as the other tools'). */
 const THUMBNAIL_SCALE = 0.5;
 const MASK_SAMPLE_MARGIN_PX = 16;
 const EDIT_TEXT_WIDTH_SLACK_RATIO = 1.25;
-
-type OcrStatusByPage = Record<number, 'running' | 'done' | 'failed'>;
 
 async function detectLegacyFontWarnings(
   sourceUri: string,
@@ -180,9 +190,9 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
   const [fontPickerVisible, setFontPickerVisible] = useState(false);
   const [downloadingFont, setDownloadingFont] = useState<DevanagariFontFamily | null>(null);
-  const [, setOcrStatusByPage] = useState<OcrStatusByPage>({});
+  const [gridVisible, setGridVisible] = useState(false);
+  const { textStatus, failedRenders, retry } = usePagePreparation(currentPageIndex);
 
-  const ocrAttemptedPagesRef = useRef(new Set<number>());
   /** Font size, in PDF points, of the line being resized when a two-finger pinch began. */
   const pinchStartSizeRef = useRef(0);
   /** The open line as this tap created it; null when an existing line was reopened. */
@@ -198,7 +208,6 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
   const updateTextEdit = useEditStore((s) => s.updateTextEdit);
   const removeEdit = useEditStore((s) => s.removeEdit);
   const revertToCheckpoint = useEditStore((s) => s.revertToCheckpoint);
-  const setOcrLines = useEditStore((s) => s.setOcrLines);
   const checkpoint = useEditStore((s) => s.checkpoint);
   const undo = useEditStore((s) => s.undo);
   const canUndo = useEditStore((s) => s.history.length > 0);
@@ -227,6 +236,7 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
   const unsaved = document !== null && hasUnsavedEdits(savedEdits, document);
 
   const page = document?.pages[currentPageIndex];
+  const rendered = page !== undefined && isPageRendered(page);
   const focusedEdit =
     page?.edits.find((e): e is TextEdit => e.type === 'text' && e.id === focusedEditId) ?? null;
 
@@ -241,13 +251,20 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
     [document?.legacyFontWarnings, currentPageIndex],
   );
 
-  const pageKey = page?.backgroundImageUri ?? '';
+  const pageKey = page ? pageKeyOf(page) : '';
   const [legacyBypassPages, setLegacyBypassPages] = useState<Set<string>>(new Set());
   const policy = useMemo(
     () => legacyEditingPolicy(currentPageLegacyFontNames, legacyBypassPages.has(pageKey)),
     [currentPageLegacyFontNames, legacyBypassPages, pageKey],
   );
   const editingBlocked = policy.editingBlocked;
+  const pageTextStatus = textStatus.get(pageKey);
+  /** Lines can still turn up on this page, so a tap that hits none may only be early. */
+  const findingText =
+    rendered &&
+    !page.isBlank &&
+    currentPageLegacyFontNames.length === 0 &&
+    (pageTextStatus === undefined || pageTextStatus === 'running');
   const [legacySheetDismissedPages, setLegacySheetDismissedPages] = useState<Set<string>>(
     new Set(),
   );
@@ -265,75 +282,38 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
       return next;
     });
 
-  const ensureOcrForPage = async (doc: DocumentState, pageIndex: number): Promise<void> => {
-    const pageState = doc.pages[pageIndex];
-    if (!pageState || doc.legacyFontWarnings.some((w) => w.page === pageIndex)) return;
-    if (ocrAttemptedPagesRef.current.has(pageIndex)) return;
-    ocrAttemptedPagesRef.current.add(pageIndex);
-
-    setOcrStatusByPage((s) => ({ ...s, [pageIndex]: 'running' }));
-    await detectTextLines(pageState)
-      .then((lines) => {
-        const live = useEditStore.getState().document;
-        if (live?.sourceUri !== doc.sourceUri) return;
-        // A blank page inserted meanwhile shifts indexes; the render file still names the page.
-        const index = live.pages.findIndex(
-          (p) => p.backgroundImageUri === pageState.backgroundImageUri,
-        );
-        if (index < 0) return;
-        setOcrLines(index, lines);
-        setOcrStatusByPage((s) => ({ ...s, [pageIndex]: 'done' }));
-      })
-      .catch((err) => {
-        console.warn(`OCR failed on page ${pageIndex}`, err);
-        setOcrStatusByPage((s) => ({ ...s, [pageIndex]: 'failed' }));
-      });
-  };
-
-  // One page at a time: each page runs two ML Kit passes that each decode the full 3x page
-  // image (~18 MB for A4), so starting every page at once could need hundreds of MB.
-  const ensureOcrForAllPages = async (doc: DocumentState) => {
-    for (let i = 0; i < doc.pages.length; i++) {
-      if (useEditStore.getState().document?.sourceUri !== doc.sourceUri) return;
-      await ensureOcrForPage(doc, i);
-    }
-  };
-
   const loadPdfFromUri = async (uri: string, name: string) => {
     const run = ++loadRunRef.current;
-    const pages: PageState[] = [];
-    let thumbnailUri: string | undefined;
+    const renders: string[] = [];
     /** True, after releasing this load's renders, when the editor closed or another load began. */
     const superseded = () => {
       if (loadRunRef.current === run) return false;
-      deleteRenders([...pages.map((p) => p.backgroundImageUri), thumbnailUri ?? ''], uri);
+      deleteRenders(renders, uri);
       return true;
     };
     setOpening(true);
     try {
       const pageCount = await getPageCount(uri);
-
-      for (let i = 0; i < pageCount; i++) {
-        if (superseded()) return;
-        const image = await renderPage(uri, i, RASTER_SCALE);
-        pages.push({
-          pageIndex: i,
-          widthPt: image.widthPt,
-          heightPt: image.heightPt,
-          backgroundImageUri: image.uri,
-          imagePxWidth: image.pxWidth,
-          imagePxHeight: image.pxHeight,
-          edits: [],
-          ocrLines: [],
-        });
-      }
-
+      // Only page 1 is rendered here; usePagePreparation renders the others when they are near.
+      const firstPage = await renderPage(uri, 0, PAGE_RASTER_SCALE);
+      renders.push(firstPage.uri);
+      if (superseded()) return;
       const legacyFontWarnings = await detectLegacyFontWarnings(uri, pageCount);
       // Recents get their own small render: the editor deletes its page renders when it closes.
-      thumbnailUri = await renderPage(uri, 0, THUMBNAIL_SCALE)
+      const thumbnailUri = await renderPage(uri, 0, THUMBNAIL_SCALE)
         .then((image) => image.uri)
         .catch(() => undefined);
+      if (thumbnailUri) renders.push(thumbnailUri);
       if (superseded()) return;
+      const pages = Array.from({ length: pageCount }, (_, index) => unrenderedPage(index));
+      pages[0] = {
+        ...pages[0],
+        widthPt: firstPage.widthPt,
+        heightPt: firstPage.heightPt,
+        backgroundImageUri: firstPage.uri,
+        imagePxWidth: firstPage.pxWidth,
+        imagePxHeight: firstPage.pxHeight,
+      };
       const newDoc: DocumentState = {
         sourceUri: uri,
         displayName: name,
@@ -347,10 +327,7 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
       setFirstEditMade(false);
       setCurrentPageIndex(0);
       setFocusedEditId(null);
-      ocrAttemptedPagesRef.current.clear();
-      setOcrStatusByPage({});
       setLegacySheetDismissedPages(new Set());
-      void ensureOcrForAllPages(newDoc);
 
       const info = await FileSystem.getInfoAsync(uri).catch(() => null);
       const fileData: Omit<RecentFile, 'id' | 'date'> = {
@@ -416,8 +393,10 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
   };
 
   /** True when the page this handler started on closed or moved while it waited. */
-  const pageChanged = () =>
-    useEditStore.getState().document?.pages[currentPageIndex]?.backgroundImageUri !== pageKey;
+  const pageChanged = () => {
+    const live = useEditStore.getState().document?.pages[currentPageIndex];
+    return !live || pageKeyOf(live) !== pageKey;
+  };
 
   const placeAtTap = async (xPt: number, yPt: number) => {
     if (!page) return;
@@ -496,6 +475,9 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
       }
     }
 
+    // The line under this tap may not be found yet; a new box would land on top of its text.
+    if (editMode === 'edit' && findingText) return;
+
     // Default tap: place new text overlay
     checkpoint();
     const textEdit = addTextEdit(currentPageIndex, {
@@ -567,7 +549,7 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
     savingRef.current = true;
     setSaveSheetVisible(false);
     let exportedUri: string | null = null;
-    setExportProgress({ completedPages: 0, totalPages: document.pages.length });
+    setExportProgress({ completedPages: 0, totalPages: 0 });
     try {
       const usedFamilies = new Set<DevanagariFontFamily>(['NotoSansDevanagari']);
       for (const p of document.pages) {
@@ -634,9 +616,11 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
 
   const insertBlankPage = async () => {
     if (!document) return;
-    const widthPt = page?.widthPt ?? 595;
-    const heightPt = page?.heightPt ?? 842;
-    const blank = await createBlankPage(widthPt, heightPt, RASTER_SCALE);
+    const blank = await createBlankPage(
+      page?.widthPt || 595,
+      page?.heightPt || 842,
+      PAGE_RASTER_SCALE,
+    );
     if (pageChanged()) return;
     setFirstEditMade(true);
     checkpoint();
@@ -684,8 +668,8 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
     Keyboard.dismiss();
   };
 
-  /** Puts the open line back as it is in the source: drops its text box and cover (undoable). */
-  const restoreOriginal = () => {
+  /** Drops the open line's text box and its cover, if any, so the source shows again (undoable). */
+  const dropLine = () => {
     if (focusedEdit) {
       lineSession.beforeChange();
       removeLine(focusedEdit);
@@ -723,6 +707,21 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
     }
   };
 
+  /** Undoes or redoes one step and shows the page it changed. */
+  const stepHistory = (step: () => void) => {
+    const before = useEditStore.getState().document;
+    step();
+    const after = useEditStore.getState().document;
+    if (before && after) {
+      setCurrentPageIndex(pageAfterHistoryStep(before, after, currentPageIndex));
+    }
+  };
+
+  const goToPage = (index: number) => {
+    finishEditing();
+    setCurrentPageIndex(index);
+  };
+
   const requestClose = () => {
     if (unsaved) setDiscardVisible(true);
     else onClose();
@@ -743,6 +742,24 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
     requestClose();
     return true;
   });
+
+  /** One line above the toolbar about what a tap in Change text will do; null when not needed. */
+  const pageHint = (): string | null => {
+    if (!rendered || editMode !== 'edit' || editingBlocked || focusedEdit || showingOriginal) {
+      return null;
+    }
+    if (findingText) return tx('Finding text on this page…', 'इस पृष्ठ का टेक्स्ट ढूँढ रहे हैं…');
+    if (pageTextStatus === 'failed') {
+      return tx("Couldn't find text here. Tap to try again", 'टेक्स्ट नहीं मिल सका। फिर से करें');
+    }
+    if (pageTextStatus === 'done' && page.ocrLines.length === 0 && page.edits.length === 0) {
+      return tx(
+        'No text found. Tap to add your own',
+        'टेक्स्ट नहीं मिला। नया लिखने के लिए टैप करें',
+      );
+    }
+    return firstEditMade ? null : tx('Tap a line to change it', 'बदलने के लिए पंक्ति टैप करें');
+  };
 
   if (saved) {
     return (
@@ -766,8 +783,7 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
   const title = document?.displayName ?? tx('Edit PDF', 'PDF बदलें');
   const changes = document ? changeCounts(document) : { lines: 0, pages: 0 };
   const saving = exportProgress !== null;
-  const showHint =
-    !firstEditMade && editMode === 'edit' && !editingBlocked && !focusedEdit && !showingOriginal;
+  const hint = pageHint();
   const toolbarBottom = insets.bottom + TOOLBAR_BOTTOM_GAP;
 
   return (
@@ -824,9 +840,44 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
           behavior={Platform.OS === 'android' ? 'height' : 'padding'}
           style={{ flex: 1 }}
         >
+          {/* Its own strip, so it never covers text; gone while typing, when room is short. */}
+          {!focusedEdit && (replacementModeOn || document.pages.length > 1) && (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                paddingHorizontal: 12,
+                paddingVertical: 4,
+              }}
+            >
+              {replacementModeOn ? (
+                <OldFontChip onPress={() => setLegacySheetReopened(true)} />
+              ) : (
+                <View />
+              )}
+              {document.pages.length > 1 && (
+                <PagePill
+                  pageIndex={currentPageIndex}
+                  pageCount={document.pages.length}
+                  onPage={goToPage}
+                  onOpenGrid={() => setGridVisible(true)}
+                />
+              )}
+            </View>
+          )}
           <View style={{ flex: 1 }}>
-            {page && (
+            {page && !rendered && (
+              <PageWait
+                failed={failedRenders.has(pageKey)}
+                pageNumber={currentPageIndex + 1}
+                onRetry={() => retry(pageKey)}
+              />
+            )}
+            {rendered && (
               <PdfPageViewer
+                key={pageKey}
                 page={page}
                 onTap={handleTap}
                 focusedEditId={focusedEditId}
@@ -875,39 +926,9 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
               />
             )}
 
-            <View
-              pointerEvents="box-none"
-              style={{
-                position: 'absolute',
-                top: 12,
-                left: 12,
-                right: 12,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-              }}
-            >
-              {replacementModeOn ? (
-                <OldFontChip onPress={() => setLegacySheetReopened(true)} />
-              ) : (
-                <View />
-              )}
-              {document.pages.length > 1 && (
-                <PagePill
-                  pageIndex={currentPageIndex}
-                  pageCount={document.pages.length}
-                  onPage={(index) => {
-                    finishEditing();
-                    setCurrentPageIndex(index);
-                  }}
-                />
-              )}
-            </View>
-
-            {showHint && (
+            {hint && (
               <View
-                pointerEvents="none"
+                pointerEvents="box-none"
                 style={{
                   position: 'absolute',
                   left: 12,
@@ -916,19 +937,11 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
                   alignItems: 'center',
                 }}
               >
-                <View
-                  accessibilityLiveRegion="polite"
-                  style={{
-                    paddingHorizontal: 16,
-                    paddingVertical: 8,
-                    borderRadius: 9999,
-                    backgroundColor: ui.chrome,
-                  }}
-                >
-                  <UiText variant="label" color="#FFFFFF">
-                    {tx('Tap a line to change it', 'बदलने के लिए पंक्ति टैप करें')}
-                  </UiText>
-                </View>
+                <HintPill
+                  text={hint}
+                  busy={findingText}
+                  onPress={pageTextStatus === 'failed' ? () => retry(pageKey) : undefined}
+                />
               </View>
             )}
 
@@ -939,8 +952,8 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
                   onMode={selectMode}
                   canUndo={canUndo}
                   canRedo={canRedo}
-                  onUndo={undo}
-                  onRedo={redo}
+                  onUndo={() => stepHistory(undo)}
+                  onRedo={() => stepHistory(redo)}
                   showingOriginal={showingOriginal}
                   onToggleOriginal={() => setShowingOriginal((on) => !on)}
                 />
@@ -968,7 +981,11 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
                 })
               }
               onDone={finishEditing}
-              onRestore={restoreOriginal}
+              isReplacement={focusedEdit.replacement !== undefined}
+              onRemove={dropLine}
+              onMove={(dxPt, dyPt) =>
+                page && changeLine(focusedEdit.id, movedOnPage(focusedEdit, page, dxPt, dyPt))
+              }
             />
           )}
         </KeyboardAvoidingView>
@@ -1014,6 +1031,19 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
         />
       )}
 
+      {document && (
+        <EditorPageGrid
+          visible={gridVisible}
+          document={document}
+          currentPage={currentPageIndex}
+          onPick={(index) => {
+            setGridVisible(false);
+            goToPage(index);
+          }}
+          onClose={() => setGridVisible(false)}
+        />
+      )}
+
       <BottomSheet visible={menuVisible} onClose={() => setMenuVisible(false)}>
         <ListRow
           icon="note-add"
@@ -1030,10 +1060,7 @@ export function EditPdfTool({ initialFileUri, initialFileName, onClose, onOpenFi
           key={saveSheetKey}
           visible={saveSheetVisible}
           defaultName={defaultEditedName(document.displayName)}
-          changedSummary={tx(
-            changes.lines + ' lines changed on ' + changes.pages + ' pages',
-            changes.pages + ' पृष्ठों पर ' + changes.lines + ' पंक्तियाँ बदलीं',
-          )}
+          changedSummary={changedSummary(changes, tx)}
           onSave={(name) => void saveAs(name, false)}
           onShare={(name) => void saveAs(name, true)}
           onClose={() => setSaveSheetVisible(false)}
@@ -1097,15 +1124,130 @@ function SaveButton({
   );
 }
 
-/** Dark pill with previous and next page buttons (48dp) around `n / total`. */
+/** The reader's page grid for the open document; added pages show their own blank image. */
+function EditorPageGrid({
+  visible,
+  document,
+  currentPage,
+  onPick,
+  onClose,
+}: {
+  visible: boolean;
+  document: DocumentState;
+  currentPage: number;
+  onPick: (index: number) => void;
+  onClose: () => void;
+}) {
+  const { thumbs, requestThumbs } = usePageThumbs(document.sourceUri);
+  // The grid's list does not accept a new callback while it is open, and pages change as they
+  // are rendered, so the callback reads them from here.
+  const pagesRef = useRef(document.pages);
+  useEffect(() => {
+    pagesRef.current = document.pages;
+  }, [document.pages]);
+  const requestVisible = useCallback(
+    (indexes: number[]) =>
+      requestThumbs(
+        indexes
+          .map((index) => pagesRef.current[index]?.sourcePageIndex)
+          .filter((sourceIndex) => sourceIndex !== undefined),
+      ),
+    [requestThumbs],
+  );
+  return (
+    <PageGrid
+      visible={visible}
+      pageCount={document.pages.length}
+      currentPage={currentPage}
+      thumbUriFor={(index) => {
+        const page = document.pages[index];
+        return page?.sourcePageIndex === undefined
+          ? page?.backgroundImageUri
+          : thumbs[page.sourcePageIndex];
+      }}
+      onVisiblePages={requestVisible}
+      onPick={onPick}
+      onClose={onClose}
+    />
+  );
+}
+
+/** Stands in for a page that is still being drawn, or that could not be. */
+function PageWait({
+  failed,
+  pageNumber,
+  onRetry,
+}: {
+  failed: boolean;
+  /** 1-based, as shown to the person. */
+  pageNumber: number;
+  onRetry: () => void;
+}) {
+  const ui = useUi();
+  const tx = useTx();
+  return (
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 }}>
+      {failed ? (
+        <>
+          <UiText accessibilityLiveRegion="polite" style={{ textAlign: 'center' }}>
+            {tx(`Couldn't show page ${pageNumber}.`, `पृष्ठ ${pageNumber} नहीं दिखा सके।`)}
+          </UiText>
+          <PillButton kind="tonal" title={tx('Try again', 'फिर से करें')} onPress={onRetry} />
+        </>
+      ) : (
+        <ActivityIndicator
+          size="large"
+          color={ui.brandOnSurface}
+          accessibilityLabel={tx(`Opening page ${pageNumber}`, `पृष्ठ ${pageNumber} खुल रहा है`)}
+        />
+      )}
+    </View>
+  );
+}
+
+/** Dark pill with one line of help; a button when `onPress` is given. */
+function HintPill({ text, busy, onPress }: { text: string; busy: boolean; onPress?: () => void }) {
+  const ui = useUi();
+  return (
+    <Pressable
+      accessibilityRole={onPress ? 'button' : 'text'}
+      accessibilityLiveRegion="polite"
+      disabled={!onPress}
+      onPress={onPress}
+      hitSlop={8}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        minHeight: 32,
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+        borderRadius: 9999,
+        backgroundColor: ui.chrome,
+      }}
+    >
+      {busy ? <ActivityIndicator size="small" color="#FFFFFF" /> : null}
+      <UiText variant="label" color="#FFFFFF" style={{ flexShrink: 1 }}>
+        {text}
+      </UiText>
+    </Pressable>
+  );
+}
+
+/**
+ * Dark pill with previous and next page buttons (48dp) around `n / total`, which opens the page
+ * grid.
+ */
 function PagePill({
   pageIndex,
   pageCount,
   onPage,
+  onOpenGrid,
 }: {
   pageIndex: number;
   pageCount: number;
   onPage: (index: number) => void;
+  onOpenGrid: () => void;
 }) {
   const ui = useUi();
   const tx = useTx();
@@ -1118,7 +1260,6 @@ function PagePill({
         alignItems: 'center',
         borderRadius: 9999,
         backgroundColor: ui.chrome,
-        elevation: 4,
       }}
     >
       <Pressable
@@ -1131,9 +1272,19 @@ function PagePill({
       >
         <Icon name="chevron-left" size={24} color={atStart ? 'rgba(255,255,255,0.4)' : '#FFFFFF'} />
       </Pressable>
-      <UiText variant="label" color="#FFFFFF" style={{ minWidth: 40, textAlign: 'center' }}>
-        {`${pageIndex + 1} / ${pageCount}`}
-      </UiText>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={tx(
+          `Page ${pageIndex + 1} of ${pageCount}. Choose a page`,
+          `पृष्ठ ${pageIndex + 1} / ${pageCount}। पृष्ठ चुनें`,
+        )}
+        onPress={onOpenGrid}
+        style={{ minWidth: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}
+      >
+        <UiText variant="label" color="#FFFFFF">
+          {`${pageIndex + 1} / ${pageCount}`}
+        </UiText>
+      </Pressable>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={tx('Next page', 'अगला पृष्ठ')}
@@ -1148,12 +1299,12 @@ function PagePill({
   );
 }
 
-/** Blocks the page while the export runs and shows `Saving page i of n`. */
+/** Blocks the page while the export runs; counts the changed pages, the only ones rebuilt. */
 function SavingOverlay({ progress }: { progress: ExportProgress | null }) {
   const ui = useUi();
   const tx = useTx();
-  const done = Math.min((progress?.completedPages ?? 0) + 1, progress?.totalPages ?? 1);
-  const total = progress?.totalPages ?? 1;
+  const total = progress?.totalPages ?? 0;
+  const page = Math.min((progress?.completedPages ?? 0) + 1, total);
   return (
     <View
       accessibilityLiveRegion="polite"
@@ -1180,7 +1331,12 @@ function SavingOverlay({ progress }: { progress: ExportProgress | null }) {
       >
         <ActivityIndicator size="large" color="#FFFFFF" />
         <UiText color="#FFFFFF">
-          {tx(`Saving page ${done} of ${total}`, `पृष्ठ ${done} / ${total} सेव हो रहा है`)}
+          {total > 1
+            ? tx(
+                `Saving changed page ${page} of ${total}`,
+                `बदला हुआ पृष्ठ ${page} / ${total} सेव हो रहा है`,
+              )
+            : tx('Saving…', 'सेव हो रहा है…')}
         </UiText>
       </View>
     </View>

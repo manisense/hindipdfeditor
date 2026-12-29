@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented here, grouped by phase (see `hindi-pdf-editor-spec.md` Section 10 for the phase definitions). Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased] — Editor opens at once and keeps your pages sharp, 29 December 2026
+
+Checked with unit tests, a browser preview of the app, and the export code run on eight real PDFs with Chromium printing in place of Android's. **Not verified on a device.**
+
+### Changed
+
+- The editor opens as soon as page 1 is ready, then prepares the page on screen and the next one. Before, it drew every page first, which took minutes on a file of 100 pages or more (ADR 0016).
+- A saved PDF keeps unedited pages exactly as they were: sharp, searchable and the same size. Before, every page became a picture. Only pages you changed are rebuilt. Translate keeps pages without translated text the same way.
+- The page counter sits above the page, so it no longer covers text. Tap it to see all pages or type a page number.
+
+### Fixed
+
+- Tapping a line while the app was still finding text put an empty box on top of the old text. The editor now says it is finding text, says when it could not, and offers to try again.
+- Undo after adding a page at the end no longer leaves an empty screen. Undo and redo show the page they changed.
+- Text you added has Delete instead of "Restore original".
+- The save sheet says "1 line changed on 1 page", not "1 lines changed on 1 pages".
+
+### Added
+
+- Text can be moved with arrows in the line sheet.
+
 ## [Unreleased] — Fixes from the December review
 
 ### Fixed

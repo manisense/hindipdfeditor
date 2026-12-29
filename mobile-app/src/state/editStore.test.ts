@@ -2,6 +2,7 @@ import {
   createEditStore,
   deletableRenderUris,
   pageImageUris,
+  unrenderedPage,
   type DocumentState,
 } from './editStore';
 
@@ -537,4 +538,32 @@ it('undo and redo keep OCR lines found since, on the right page, after a page is
   expect(store.getState().document!.pages.map((p) => p.ocrLines.length)).toEqual([0, 1]);
   store.getState().redo();
   expect(store.getState().document!.pages.map((p) => p.ocrLines.length)).toEqual([0, 0, 1]);
+});
+
+it('undo and redo keep page renders made since, and undo of a page never rendered stays safe', () => {
+  const store = makeStore();
+  store.getState().loadDocument({
+    sourceUri: 'file:///fake/source.pdf',
+    pageCount: 2,
+    pages: [unrenderedPage(0), unrenderedPage(1)],
+    legacyFontWarnings: [],
+  });
+  const render = {
+    widthPt: 595,
+    heightPt: 842,
+    backgroundImageUri: 'file:///fake/page-1.jpg',
+    imagePxWidth: 1785,
+    imagePxHeight: 2526,
+  };
+  store.getState().checkpoint();
+  store.getState().addMaskEdit(0, { xPt: 0, yPt: 0, wPt: 5, hPt: 5, color: '#ffffff' });
+  store.getState().setPageRender('source-1', render);
+
+  store.getState().undo();
+  expect(store.getState().document!.pages[0].edits).toEqual([]);
+  expect(store.getState().document!.pages[1]).toMatchObject(render);
+  expect(pageImageUris(store.getState())).toEqual(['file:///fake/page-1.jpg']);
+  store.getState().redo();
+  expect(store.getState().document!.pages[0].edits).toHaveLength(1);
+  expect(store.getState().document!.pages[1]).toMatchObject(render);
 });

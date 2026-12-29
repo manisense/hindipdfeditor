@@ -88,11 +88,16 @@ export type OcrLine = {
 
 export type PageState = {
   pageIndex: number;
-  /** Page width, in PDF points. */
+  /** 0-indexed page of the source PDF this page shows; undefined for a page added here. */
+  sourcePageIndex?: number;
+  /** Page width, in PDF points. 0 until the page is rendered, like the other render fields. */
   widthPt: number;
   /** Page height, in PDF points. */
   heightPt: number;
-  /** Local `file://` path to the rendered background image (JPEG) for this page. */
+  /**
+   * Local `file://` path to the rendered background image (JPEG) for this page. Empty until the
+   * page is rendered: pages are rendered when first needed, so a long PDF opens at once.
+   */
   backgroundImageUri: string;
   /** Rendered background image width, in px. */
   imagePxWidth: number;
@@ -105,6 +110,39 @@ export type PageState = {
   /** True only for a page created inside the editor rather than rasterized from the source. */
   isBlank?: boolean;
 };
+
+/** The fields a page render fills in. Sizes are in PDF points and image px, as in `PageState`. */
+export type PageRender = Pick<
+  PageState,
+  'widthPt' | 'heightPt' | 'backgroundImageUri' | 'imagePxWidth' | 'imagePxHeight'
+>;
+
+/** True once `page` has its background image. */
+export function isPageRendered(page: PageState): boolean {
+  return page.backgroundImageUri !== '';
+}
+
+/** Names a page for as long as the document is open, even when added pages shift its index. */
+export function pageKey(page: PageState): string {
+  return page.sourcePageIndex === undefined
+    ? page.backgroundImageUri
+    : `source-${page.sourcePageIndex}`;
+}
+
+/** Source page `sourcePageIndex` (0-based), not rendered yet and unedited. */
+export function unrenderedPage(sourcePageIndex: number): PageState {
+  return {
+    pageIndex: sourcePageIndex,
+    sourcePageIndex,
+    widthPt: 0,
+    heightPt: 0,
+    backgroundImageUri: '',
+    imagePxWidth: 0,
+    imagePxHeight: 0,
+    edits: [],
+    ocrLines: [],
+  };
+}
 
 export type DocumentState = {
   sourceUri: string;
@@ -144,8 +182,8 @@ export type EditStoreState = {
   redo: () => void;
   /**
    * Abandons everything since the newest checkpoint: returns to it and drops it, without a redo
-   * step, so a change that never took effect leaves no trace in history. OCR lines found since
-   * are kept (they are not edits). No-op when history is empty.
+   * step, so a change that never took effect leaves no trace in history. Page renders and OCR
+   * lines found since are kept (they are not edits). No-op when history is empty.
    */
   revertToCheckpoint: () => void;
   /** Replaces the whole in-memory document, e.g. after opening a file and rasterizing its pages. */
@@ -169,6 +207,8 @@ export type EditStoreState = {
   /** Replaces a page's `ocrLines`, e.g. after `text-recognition`'s on-device OCR finishes for
    * that page. Throws if `page` is out of range, matching the other page-scoped actions. */
   setOcrLines: (page: number, lines: OcrLine[]) => void;
+  /** Fills in the render of the page named `key` (`pageKey`). No-op if it is not in the document. */
+  setPageRender: (key: string, render: PageRender) => void;
 };
 
 /** Oldest checkpoints are dropped beyond this - bounds memory on long editing sessions. */
@@ -200,7 +240,9 @@ export function pageImageUris(
   const docs = [state.document, ...state.history, ...state.future];
   const uris = new Set<string>();
   for (const doc of docs) {
-    for (const page of doc?.pages ?? []) uris.add(page.backgroundImageUri);
+    for (const page of doc?.pages ?? []) {
+      if (isPageRendered(page)) uris.add(page.backgroundImageUri);
+    }
   }
   return [...uris];
 }
@@ -219,15 +261,25 @@ export function deletableRenderUris(
 }
 
 /**
- * `target` with the OCR lines `current` holds for the same pages. OCR results are not edits, so
- * undo and redo keep them. Pages are matched by their render file, since inserting a page shifts
+ * `target` with the page renders and OCR lines `current` holds for the same pages. Neither is an
+ * edit, so undo and redo keep them. Pages are matched by `pageKey`, since inserting a page shifts
  * indexes. Returns the same objects where nothing differs, so snapshots stay comparable.
  */
-function keepOcrLines(target: DocumentState, current: DocumentState): DocumentState {
-  const found = new Map(current.pages.map((page) => [page.backgroundImageUri, page.ocrLines]));
+function keepPageResults(target: DocumentState, current: DocumentState): DocumentState {
+  const found = new Map(current.pages.map((page) => [pageKey(page), page]));
   const pages = target.pages.map((page) => {
-    const ocrLines = found.get(page.backgroundImageUri);
-    return page.ocrLines.length > 0 || !ocrLines?.length ? page : { ...page, ocrLines };
+    const now = found.get(pageKey(page));
+    if (!now) return page;
+    const { widthPt, heightPt, backgroundImageUri, imagePxWidth, imagePxHeight } = now;
+    const render = { widthPt, heightPt, backgroundImageUri, imagePxWidth, imagePxHeight };
+    const missesRender = !isPageRendered(page) && isPageRendered(now);
+    const missesLines = page.ocrLines.length === 0 && now.ocrLines.length > 0;
+    if (!missesRender && !missesLines) return page;
+    return {
+      ...page,
+      ...(missesRender ? render : {}),
+      ...(missesLines ? { ocrLines: now.ocrLines } : {}),
+    };
   });
   return pages.some((page, index) => page !== target.pages[index]) ? { ...target, pages } : target;
 }
@@ -256,7 +308,7 @@ export function createEditStore(generateId: () => string = Crypto.randomUUID) {
       const { document, history, future } = get();
       if (!document || history.length === 0) return;
       set({
-        document: keepOcrLines(history[history.length - 1], document),
+        document: keepPageResults(history[history.length - 1], document),
         history: history.slice(0, -1),
         future: [...future, document].slice(-HISTORY_LIMIT),
       });
@@ -266,7 +318,7 @@ export function createEditStore(generateId: () => string = Crypto.randomUUID) {
       const { document, history, future } = get();
       if (!document || future.length === 0) return;
       set({
-        document: keepOcrLines(future[future.length - 1], document),
+        document: keepPageResults(future[future.length - 1], document),
         history: [...history, document].slice(-HISTORY_LIMIT),
         future: future.slice(0, -1),
       });
@@ -276,7 +328,7 @@ export function createEditStore(generateId: () => string = Crypto.randomUUID) {
       const { document, history } = get();
       if (!document || history.length === 0) return;
       set({
-        document: keepOcrLines(history[history.length - 1], document),
+        document: keepPageResults(history[history.length - 1], document),
         history: history.slice(0, -1),
       });
     },
@@ -379,6 +431,19 @@ export function createEditStore(generateId: () => string = Crypto.randomUUID) {
         document: {
           ...document!,
           pages: document!.pages.map((p, i) => (i === page ? { ...p, ocrLines: lines } : p)),
+        },
+      });
+    },
+
+    setPageRender: (key, render) => {
+      const document = get().document;
+      if (!document?.pages.some((page) => pageKey(page) === key)) return;
+      set({
+        document: {
+          ...document,
+          pages: document.pages.map((page) =>
+            pageKey(page) === key ? { ...page, ...render } : page,
+          ),
         },
       });
     },
