@@ -33,6 +33,7 @@ import {
 } from "./embeddedTextVerification";
 import { coversLine, isEnglishPage, isSureHindiWord, isUnreadableOcrLine, mergeOcrLines, mergeWordReadings, type RecognizedWord } from "./mergeOcrLines";
 import { bboxKey, fontSizeOfCellRowHeight, fontSizeOfRowHeight, hocrLines, linePieces, textBandOfLine } from "./ocrLineGeometry";
+import { looksLikeForm } from "./sparseLines";
 import {
   hasFailedFont,
   mustVerifyPage,
@@ -121,10 +122,11 @@ type PooledWorker = { worker: Promise<Worker>; busy: number };
 /**
  * How a worker segments what it reads: `page` finds a page's layout (Tesseract's default); `block`
  * reads one block of text, which is right for a table cell or one row cut from a page and misses
- * far fewer short items (a lone "14") than page layout analysis does. Each mode has its own
- * workers, so changing the mode never affects a page being read at the same time.
+ * far fewer short items (a lone "14") than page layout analysis does; `sparse` finds text anywhere
+ * on the page in no order, for forms. Each mode has its own workers, so changing the mode never
+ * affects a page being read at the same time.
  */
-type OcrMode = "page" | "block";
+type OcrMode = "page" | "block" | "sparse";
 const pools = new Map<string, PooledWorker[]>();
 
 /** How many OCR workers per language may run at once on this device (see `poolSizeFor`). */
@@ -156,7 +158,7 @@ async function loadWorker(language: OcrLanguage, mode: OcrMode): Promise<Worker>
       (worker) => {
         window.clearTimeout(timer);
         if (mode === "page") resolve(worker);
-        else worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK }).then(() => resolve(worker), reject);
+        else worker.setParameters({ tessedit_pageseg_mode: mode === "block" ? PSM.SINGLE_BLOCK : PSM.SPARSE_TEXT }).then(() => resolve(worker), reject);
       },
       (error: unknown) => {
         window.clearTimeout(timer);
@@ -226,16 +228,18 @@ function tesseractPageWords(page: TesseractPage): RecognizedWord[] {
   );
 }
 
-/**
- * @param latinWords English-model words of the same page; when given, English words inside
- *   Hindi lines take the English reading (see `mergeWordReadings`).
- */
 /** Word confidence (0–100) counted as sure in {@link RecognizedLine.sureWordShare}. */
 const SURE_WORD_CONFIDENCE = 60;
 
+/**
+ * @param latinWords English-model words of the same page; when given, English words inside
+ *   Hindi lines take the English reading (see `mergeWordReadings`).
+ * @param gapLines Narrowest gap between words that splits a line, in line heights (see `linePieces`).
+ */
 function tesseractPageToRecognized(
   page: TesseractPage,
   latinWords?: readonly RecognizedWord[],
+  gapLines?: number,
 ): RecognizedLine[] {
   const lines: RecognizedLine[] = [];
   const hocr = page.hocr ? hocrLines(page.hocr) : undefined;
@@ -268,7 +272,7 @@ function tesseractPageToRecognized(
   for (const block of page.blocks ?? []) {
     for (const paragraph of block.paragraphs) {
       for (const line of paragraph.lines) {
-        const pieces = linePieces(line.words);
+        const pieces = linePieces(line.words, gapLines);
         const sureShare = (words: readonly TesseractWord[]) =>
           words.filter((word) => word.confidence >= SURE_WORD_CONFIDENCE).length / words.length;
         if (pieces.length > 1) {
@@ -921,12 +925,6 @@ async function loadImageCanvas(imageUri: string): Promise<HTMLCanvasElement> {
 }
 
 /**
- * Full-page scan OCR. Normal upright scans finish after the initial 0° Hindi + English pass with
- * zero extra work. Only when 0° returns no lines or almost no confident words on a non-blank page
- * do we retry at 90° and 270° clockwise, adopt the winning orientation if decisively stronger, and
- * map its boxes back to the page's own coordinates.
- */
-/**
  * Lines of a page image read by both models: Hindi-model lines carry the English model's reading of
  * their English words, numbers and dates (`mergeWordReadings`), then the two line lists merge
  * (`mergeOcrLines`). Boxes in image px.
@@ -946,6 +944,36 @@ function mergePageReadings(hindiPage: TesseractPage, latinPage: TesseractPage): 
   );
 }
 
+/** Render scale of the scattered-text reading, in px per pt. Below this, full stops ending a label are lost. */
+const SPARSE_PX_PER_PT = 4;
+/** Gap that parts a label from its value on a form, in line heights; its text is never justified. */
+const FIELD_GAP_LINES = 1;
+
+/**
+ * The scattered pieces of text on a scanned page that looks like a form or certificate, for
+ * `withFieldsRead`; none for any other page. It takes about as long as reading the page did, so
+ * the editor asks for it once the page's own lines are on screen.
+ *
+ * @param page The page, upright.
+ * @param lines The page's lines from `detectTextLines`, in pt.
+ */
+export async function readFormFields(page: PageState, lines: readonly OcrLine[]): Promise<OcrLine[]> {
+  if (!looksLikeForm(lines)) return [];
+  const canvas = await renderPageCanvas(page.pageIndex, SPARSE_PX_PER_PT);
+  const { data } = await withWorker("eng", (worker) => worker.recognize(canvas, {}, { blocks: true, hocr: true }), "sparse");
+  return toOcrLines(tesseractPageToRecognized(data, undefined, FIELD_GAP_LINES), {
+    ...page,
+    imagePxWidth: canvas.width,
+    imagePxHeight: canvas.height,
+  });
+}
+
+/**
+ * Full-page scan OCR. Normal upright scans finish after the initial 0° Hindi + English pass with
+ * zero extra work. Only when 0° returns no lines or almost no confident words on a non-blank page
+ * do we retry at 90° and 270° clockwise, adopt the winning orientation if decisively stronger, and
+ * map its boxes back to the page's own coordinates.
+ */
 async function recognizeFullPage(imaged: PageState): Promise<OcrLine[]> {
   const [hindiPage, latinPage] = await Promise.all([
     recognizePage(imaged.backgroundImageUri, "hin"),

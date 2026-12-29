@@ -186,10 +186,15 @@ export function withHeadingSizes<T extends { text: string; wPt: number; hPt: num
  */
 const PIECE_GAP_LINES = 2;
 
-/** A line's words (boxes in px) in pieces, split where a gap is too wide to be a space. */
-export function linePieces<W extends { bbox: { x0: number; y0: number; x1: number; y1: number } }>(words: readonly W[]): W[][] {
+/**
+ * A line's words (boxes in px) in pieces, split where a gap is too wide to be a space.
+ *
+ * @param words The line's words, boxes in px.
+ * @param gapLines Narrowest gap that splits, in line heights.
+ */
+export function linePieces<W extends { bbox: { x0: number; y0: number; x1: number; y1: number } }>(words: readonly W[], gapLines = PIECE_GAP_LINES): W[][] {
   const heights = words.map((word) => word.bbox.y1 - word.bbox.y0).sort((a, b) => a - b);
-  const wide = PIECE_GAP_LINES * (heights[heights.length >> 1] ?? 0);
+  const wide = gapLines * (heights[heights.length >> 1] ?? 0);
   const pieces: W[][] = [];
   let right = Infinity;
   for (const word of [...words].sort((a, b) => a.bbox.x0 - b.bbox.x0)) {

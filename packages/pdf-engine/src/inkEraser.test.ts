@@ -151,3 +151,16 @@ describe("erasing only the edited line's ink on a tightly set scan", () => {
     expect(at(50, 38)).toBe(20);
   });
 });
+
+it("lets a watermark behind the text run on through the erased letters", () => {
+  const width = 200;
+  const height = 30;
+  const { rgba, paint, at } = region(width, height);
+  for (let y = 0; y < height; y++) for (let x = 90; x < 200; x++) paint(x, y, 225); // pale watermark
+  for (let y = 10; y < 20; y++) for (let x = 140; x < 146; x++) paint(x, y, 30); // a letter on it
+
+  eraseInkKeepingLines(rgba, width, height);
+
+  expect(Math.abs(at(142, 15) - 225)).toBeLessThanOrEqual(3);
+  expect(at(20, 15)).toBe(245);
+});

@@ -11,6 +11,7 @@ import {
 import { replacementFontFor } from './fontMatch';
 import { readImageRegion } from './imageColor';
 import { sampleTextColor } from './pdfToImages';
+import { matchScanFace } from './scanFontMatch';
 import { closestWeight, fauxBoldWeight, medianInkRunPx, type WeightSample } from './strokeWeight';
 import type { OcrLine, PageState } from './model';
 import { cssWeight, type FontWeight } from './fontWeight';
@@ -121,6 +122,53 @@ async function matchedFace(
   }
 }
 
+/** Ink colour of a line on the page image, or near black when it cannot be read. */
+async function lineColor(page: PageState, line: OcrLine): Promise<string> {
+  const { x, y } = ptToImagePx(line.xPt, line.yPt, page.imagePxWidth, page.widthPt);
+  const { wPx, hPx } = ptSizeToImagePx(line.wPt, line.hPt, page.imagePxWidth, page.widthPt);
+  try {
+    return await sampleTextColor(page.backgroundImageUri, Math.round(x), Math.round(y), Math.round(wPx), Math.round(hPx));
+  } catch (error) {
+    console.warn('sampleTextColor failed, falling back to black', error);
+    return '#111111';
+  }
+}
+
+/** Area a replacement clears, in pt: the line and room above it for matras. */
+function clearedRect(line: OcrLine): LineReplacement['rect'] {
+  const padTop = line.hPt * MASK_PAD_TOP_RATIO;
+  return { xPt: line.xPt, yPt: line.yPt - padTop, wPt: line.wPt, hPt: line.hPt + padTop };
+}
+
+/** The replacement for a scanned line in the bundled face that looks like it, or null for none. */
+async function scannedLineReplacement(page: PageState, line: OcrLine): Promise<LineReplacement | null> {
+  try {
+    const face = await matchScanFace(page, line);
+    if (!face) return null;
+    const { fontFamily, fontWeight, fontStyle, fontSizePt, scaleX, baselineYPt, color } = face;
+    const ratio = await baselineOffsetRatio(fontFamily, fontWeight, fontStyle, line.text);
+    if (ratio === undefined) return null;
+    const xPt = Math.max(0, face.xPt);
+    return {
+      rect: clearedRect(line),
+      text: {
+        xPt,
+        yPt: baselineYPt - ratio * fontSizePt,
+        fontSizePt,
+        widthPt: Math.min(page.widthPt - xPt, line.wPt * EDIT_TEXT_WIDTH_SLACK_RATIO),
+        color,
+        fontFamily,
+        fontWeight: fontWeight === 400 ? 'normal' : fontWeight === 700 ? 'bold' : (fontWeight as FontWeight),
+        ...(fontStyle ? { fontStyle } : {}),
+        ...(scaleX !== 1 ? { scaleX } : {}),
+      },
+    };
+  } catch (error) {
+    console.warn('Matching the scan\u2019s typeface failed; using the default one', error);
+    return null;
+  }
+}
+
 /**
  * Geometry and style for replacing one detected line: the original's typeface (or a metric match),
  * its stroke weight (measured on the page image), its baseline, its ink colour, and a size shrunk at most `MAX_FIT_SHRINK` when the substitute font
@@ -130,6 +178,8 @@ async function matchedFace(
  * @param line Detected line, in pt.
  */
 export async function lineReplacementFor(page: PageState, line: OcrLine): Promise<LineReplacement> {
+  const scanned = line.source === 'ocr' && !line.font && line.rotation === undefined ? await scannedLineReplacement(page, line) : null;
+  if (scanned) return scanned;
   const hinted = replacementFontFor(line.font);
   const hintedRatio = await baselineOffsetRatio(hinted.fontFamily, hinted.fontWeight, hinted.fontStyle, line.text);
   const hintedSizePt = textGeometryForDetectedLine(line, page.widthPt, EDIT_TEXT_WIDTH_SLACK_RATIO, hintedRatio).fontSizePt;
@@ -164,24 +214,14 @@ export async function lineReplacementFor(page: PageState, line: OcrLine): Promis
         )
       : detected;
 
-  const { x, y } = ptToImagePx(line.xPt, line.yPt, page.imagePxWidth, page.widthPt);
-  const { wPx, hPx } = ptSizeToImagePx(line.wPt, line.hPt, page.imagePxWidth, page.widthPt);
-  let color = '#111111';
-  try {
-    color = await sampleTextColor(page.backgroundImageUri, Math.round(x), Math.round(y), Math.round(wPx), Math.round(hPx));
-  } catch (error) {
-    console.warn('sampleTextColor failed, falling back to black', error);
-  }
-
-  const padTop = line.hPt * MASK_PAD_TOP_RATIO;
   return {
-    rect: { xPt: line.xPt, yPt: line.yPt - padTop, wPt: line.wPt, hPt: line.hPt + padTop },
+    rect: clearedRect(line),
     text: {
       xPt: geometry.xPt,
       yPt: geometry.yPt,
       fontSizePt: geometry.fontSizePt,
       widthPt: geometry.widthPt,
-      color,
+      color: await lineColor(page, line),
       ...font,
       ...(strokeEm ? { strokeEm } : {}),
       ...(widthFit && widthFit.scaleX !== 1 ? { scaleX: widthFit.scaleX } : {}),
