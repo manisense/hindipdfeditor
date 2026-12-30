@@ -91,3 +91,17 @@ describe('withLaterReading', () => {
     expect(texts(withLaterReading([title, row], [title, row, foot], [title, item, rate]))).toEqual(['Register', 'Item', 'Rate', 'Page 1']);
   });
 });
+
+describe('a sure line the scattered reading has in pieces', () => {
+  const inPieces = (text: string, gapPt: number) => {
+    const whole = line(text, 20, 10, 200 + gapPt, 96);
+    return texts(withSparseLines([whole], [line('goods received in', 20, 10, 100), line('good condition', 120 + gapPt, 10, 100)]));
+  };
+  it('stays whole when it is justified text', () => {
+    expect(inPieces('goods received in good condition', 6)).toEqual(['goods received in good condition']);
+  });
+  it('is parted at a wide gap, or when it holds a label', () => {
+    expect(inPieces('goods received in good condition', 20)).toHaveLength(2);
+    expect(inPieces('goods received in: good condition', 6)).toHaveLength(2);
+  });
+});

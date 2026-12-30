@@ -19,6 +19,12 @@ const WHOLE_WORD_RE = /[\p{L}\p{M}]{4}|\p{N}{4}/u;
 const MIN_FORM_SIGNS = 2;
 /** A dotted or ruled blank for a value: the label, blank and value are often read as one line. */
 const BLANK_RE = /\.{3}|…|_{3}/u;
+/** A line the page read this surely (0–100)… */
+const SURE_LINE_CONFIDENCE = 90;
+/** …with no label's colon and no blank in it… */
+const LABEL_RE = /[:：]|\.{3}|…|_{2}/u;
+/** …is one line of text while the gaps between its pieces stay below this many line heights (justified text). */
+const TEXT_GAP_LINES = 1.25;
 /** Share (0–1) of a box another must cover to be a reading of the same place. */
 const SAME_PLACE = 0.5;
 /** Share (0–1) of a doubtful Hindi line that must be read in English to replace it: less leaves a Hindi label out. */
@@ -47,6 +53,13 @@ export function looksLikeForm(lines: readonly OcrLine[]): boolean {
   return split + blanks >= MIN_FORM_SIGNS || unsure >= MIN_FORM_SIGNS;
 }
 
+/** Whether a line that the scattered reading has in pieces is one line of text, not a label and its value. */
+function isRunningText(line: OcrLine, pieces: readonly OcrLine[]): boolean {
+  if ((line.confidence ?? 0) < SURE_LINE_CONFIDENCE || LABEL_RE.test(line.text)) return false;
+  const inOrder = [...pieces].sort((a, b) => a.xPt - b.xPt);
+  return inOrder.every((piece, i) => i === 0 || piece.xPt - (inOrder[i - 1].xPt + inOrder[i - 1].wPt) < TEXT_GAP_LINES * line.hPt);
+}
+
 /**
  * The page's lines with the scattered reading worked in: a line that several sure pieces cover is
  * replaced by them, one read more surely as a piece takes that reading, and pieces where the page
@@ -69,6 +82,7 @@ export function withSparseLines(lines: readonly OcrLine[], pieces: readonly OcrL
     const over = sure.filter((piece) => samePlace(line, piece));
     const covered = over.reduce((sum, piece) => sum + across(line, piece), 0) > (hindi ? WHOLE_LINE : SAME_PLACE) * line.wPt;
     if (!covered) return hindi || !doubtful || ((line.confidence ?? 100) >= NOISE_CONFIDENCE && WHOLE_WORD_RE.test(line.text));
+    if (over.length > 1 && !hindi && isRunningText(line, over)) return true;
     const mean = over.reduce((sum, piece) => sum + (piece.confidence ?? 0), 0) / over.length;
     return over.length === 1 && mean <= (line.confidence ?? 100);
   });
