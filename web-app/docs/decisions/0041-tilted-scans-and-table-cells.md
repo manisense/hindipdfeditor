@@ -14,6 +14,8 @@ Two things were missing from the editing of scans (ADR 0040). Most real scans li
 - **Cells** (`scanCells.ts`): the editor reads tables with the code PDF to Word uses, after the page's lines are on screen. Lines someone took to edit meanwhile are left alone. On a tilted page a cell is levelled before it is read, unless its text climbs less than 2 px: levelling that only blurs it.
 - **Dark rows** (`rasterRulings.ts`, `cellRows.ts`): a row filled with a dark colour swallows its borders. A dark band that at least two borders run into is a table row, and the borders go on through it. A bar with no borders is a heading. Its light text is read in the negative, and stays light in Word where the cell keeps its shade.
 - **Borders and shades** (`inkEraser.ts`): erased letters are filled only from their own side of a border, and the paper colour is taken from the line's own rows.
+- **Underlines** (`inkEraser.ts`): in the lower part of a line, a long run counts as an underline even when letters stand on it, because only ink hanging below it would make it a headline (शिरोरेखा). Where erased letters crossed it, each of its rows gets its usual colour back.
+- **Running text on forms** (`sparseLines.ts`): the second, scattered reading parts a line that was read surely only at a gap wider than 1.25 line heights, or when the line has a label's colon or a blank.
 - **Underlined headings** (`pageFrames.ts`): a tiny "table" made of an underline and the stems of letters is dropped.
 - **Sideways pages**: a page whose lines hold fewer than one sure word in two is tried turned.
 

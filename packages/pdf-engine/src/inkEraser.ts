@@ -33,6 +33,9 @@ const OWN_HALO_LINES = 0.3;
 const MAX_LINE_THICKNESS_PX = 4;
 /** Breaks in a ruled line up to twice this wide, in px, do not join what it parts. */
 const RULE_BREAK_PX = 2;
+/** Rows of a ruled line at least this long (px) are evened out where letters crossed them and left them this much darker (luma). */
+const MIN_EVENED_RUN_PX = 40;
+const DARKER_THAN_RULE = 12;
 /** A run with ink attached above or below along more than this share of its length is text. */
 const MAX_ATTACHED_SHARE = 0.25;
 /**
@@ -189,6 +192,11 @@ function regionInk(rgba: Uint8ClampedArray, widthPx: number, heightPx: number, o
   const minVerticalRun = refHeightPx * 0.8;
   // Levelled by whole pixels, a sloping rule still steps between two rows: they are read as one.
   const rows = own?.levelled ? ink.map((on, p) => on || (ink[p + widthPx] ?? 0)) : ink;
+  /**
+   * Whether a run is low enough in the edited lines to be an underline. Letters may stand right on
+   * one, so there only what hangs below it counts as attached.
+   */
+  const isUnderText = (y: number) => own !== undefined && y > own.bottomPx - own.lineHeightPx * HEADLINE_CLEAR_BELOW;
   /** Share of columns in [start, end) with ink just beyond the run's thickness, above or below. */
   const attachedShare = (y: number, start: number, end: number): number => {
     const rowIsMostlyInk = (row: number) => {
@@ -197,7 +205,7 @@ function regionInk(rgba: Uint8ClampedArray, widthPx: number, heightPx: number, o
       return on > (end - start) * 0.5;
     };
     let best = 0;
-    for (const direction of [-1, 1]) {
+    for (const direction of isUnderText(y) ? [1] : [-1, 1]) {
       let row = y;
       for (let k = 0; k < MAX_LINE_THICKNESS_PX && row + direction >= 0 && row + direction < heightPx && rowIsMostlyInk(row + direction); k++) {
         row += direction;
@@ -213,7 +221,7 @@ function regionInk(rgba: Uint8ClampedArray, widthPx: number, heightPx: number, o
 
   /** Whether a run in the upper part of the edited lines has thin stems hanging from it, too few to count as attached. */
   const isHeadline = (y: number, start: number, end: number): boolean => {
-    if (!own || y < own.topPx - own.lineHeightPx * HEADLINE_ABOVE || y > own.bottomPx - own.lineHeightPx * HEADLINE_CLEAR_BELOW) return false;
+    if (!own || y < own.topPx - own.lineHeightPx * HEADLINE_ABOVE || isUnderText(y)) return false;
     let row = y;
     const inkIn = (r: number) => rows.subarray(r * widthPx + start, r * widthPx + end).reduce((sum, on) => sum + on, 0);
     for (let k = 0; k < MAX_LINE_THICKNESS_PX && row + 1 < heightPx && inkIn(row + 1) > (end - start) * 0.5; k++) row++;
@@ -287,13 +295,44 @@ function eraseDarkInk(rgba: Uint8ClampedArray, widthPx: number, heightPx: number
   const reached = grow(reachedFrom(mine, grow(line, widthPx, heightPx, RULE_BREAK_PX), widthPx, heightPx), widthPx, heightPx, RULE_BREAK_PX);
   const sameSide = reached.map((on, p) => ((on || mine[p]) && !line[p] ? 1 : 0));
   for (let p = 0; p < count; p++) hole[p] = erase[p] && sameSide[p] && !keptWithEdge[p] ? 1 : 0;
+  const evened = own ? evenRules(rgba, line, mine, widthPx, heightPx) : [];
   for (const clearance of CLEAR_OF_INK_PX) {
     const nearInk = grow(ink, widthPx, heightPx, clearance);
     const background = nearInk.map((near, p) => (near || erase[p] || !sameSide[p] ? 0 : 1));
-    if (fillFromBackground(rgba, widthPx, heightPx, hole, background)) return { paper, repainted: hole };
+    if (!fillFromBackground(rgba, widthPx, heightPx, hole, background)) continue;
+    for (const p of evened) hole[p] = 1;
+    return { paper, repainted: hole };
   }
   for (let p = 0; p < count; p++) if (hole[p]) rgba.set(paper, p * 4);
+  for (const p of evened) hole[p] = 1;
   return { paper, repainted: hole };
+}
+
+/**
+ * Gives a ruled line its own colour back where erased letters crossed it: its soft edge rows are
+ * darker there. Each row of the line takes its median colour in those places.
+ *
+ * @returns The pixels changed.
+ */
+function evenRules(rgba: Uint8ClampedArray, line: Uint8Array, mine: Uint8Array, widthPx: number, heightPx: number): number[] {
+  const touched = grow(mine, widthPx, heightPx, MAX_LINE_THICKNESS_PX);
+  const changed: number[] = [];
+  for (let y = 0; y < heightPx; y++) {
+    for (let x = 0; x < widthPx; x++) {
+      const start = x;
+      while (x < widthPx && line[y * widthPx + x]) x++;
+      if (x - start < MIN_EVENED_RUN_PX) continue;
+      const run = Array.from({ length: x - start }, (_, i) => y * widthPx + start + i);
+      const usual = [0, 1, 2].map((channel) => median(run.map((p) => rgba[p * 4 + channel])));
+      const usualLuma = 0.299 * usual[0] + 0.587 * usual[1] + 0.114 * usual[2];
+      for (const p of run) {
+        if (!touched[p] || luma(rgba, p * 4) >= usualLuma - DARKER_THAN_RULE) continue;
+        rgba.set(usual, p * 4);
+        changed.push(p);
+      }
+    }
+  }
+  return changed;
 }
 
 /** Pixels (1) that can be reached from those of `start`, step by step, without crossing `wall`. */

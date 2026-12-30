@@ -1,5 +1,11 @@
 # Changelog
 
+## Underlines and body text on scans, 30 December 2026
+
+### Fixed
+- Edit PDF on scans: an underline that letters stand on stays when its text is replaced. Before, it was often erased with them.
+- Edit PDF on scanned forms: a line of running text is one line to click. Before, widely spaced words could be cut into pieces, more often on tilted pages.
+
 ## Tilted scans and scanned tables, 29 December 2026
 
 ### Added

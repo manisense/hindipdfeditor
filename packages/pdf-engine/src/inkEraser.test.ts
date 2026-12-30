@@ -246,3 +246,17 @@ it("keeps a rule that steps between two rows once a sloping page is levelled", (
   };
   expect(paintAll(true).every((value) => value === 20)).toBe(true);
 });
+
+it("keeps an underline that the letters stand on", () => {
+  const width = 160;
+  const { rgba, paint, at } = region(width, 50);
+  for (let y = 14; y < 27; y++) for (let x = 20; x < 140; x += 8) for (const k of [0, 1, 2, 3]) paint(x + k, y, 20); // bold letters
+  for (let x = 20; x < 140; x++) for (const y of [28, 29]) paint(x, y, 20); // underline
+  for (let x = 20; x < 140; x++) paint(x, 30, 150); // its soft edge
+  for (const x of [60, 61, 62]) for (let y = 26; y < 31; y++) paint(x, y, 20); // a descender through both
+  eraseInkKeepingLines(rgba, width, 50, { topPx: 14, bottomPx: 29, lineHeightPx: 16 });
+  expect(at(100, 28)).toBe(20);
+  expect(at(21, 20)).toBe(245);
+  expect(at(61, 28)).toBe(20);
+  expect(at(61, 30)).toBe(150);
+});
