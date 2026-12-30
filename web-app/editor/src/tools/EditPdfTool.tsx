@@ -83,7 +83,9 @@ import { PagesPanel } from "../components/PagesPanel";
 import { FloatingEditPanel } from "../components/FloatingEditPanel";
 import type { TextBoxPlacement } from "../components/TextBoxFrame";
 import { duplicatePlacement } from "../lib/textBoxGeometry";
-import { lineReplacementFor } from "@hindipdfeditor/pdf-engine/lineReplacement";
+import { lineReplacementFor, onSlope } from "@hindipdfeditor/pdf-engine/lineReplacement";
+import { pxLineBand } from "@hindipdfeditor/pdf-engine/regionCleaner";
+import { withTablesRead } from "@hindipdfeditor/pdf-engine/scanCells";
 import { cleanedRegionPreview } from "@hindipdfeditor/pdf-engine/maskPreview";
 import { isUnchangedReplacement } from "@hindipdfeditor/pdf-engine/changedSpan";
 import { ownFontFor, removedTextPreview, restoreOwnFonts } from "@hindipdfeditor/pdf-engine/removalPreview";
@@ -98,7 +100,7 @@ import {
   tooManyPagesMessage,
 } from "../lib/userMessages";
 import { detectTextImageLines, detectTextLines, detectTextLinesWithGemini, ocrPoolSize, onOcrUnavailable, readFormFields } from "@hindipdfeditor/pdf-engine/ocr";
-import { withFieldsRead, withoutEditedLine } from "@hindipdfeditor/pdf-engine/sparseLines";
+import { withFieldsRead, withoutEditedLine, withLaterReading } from "@hindipdfeditor/pdf-engine/sparseLines";
 import { nextOcrPage } from "@hindipdfeditor/pdf-engine/ocrQueue";
 import { findTapTarget } from "@hindipdfeditor/pdf-engine/ocrHitTest";
 import {
@@ -233,11 +235,7 @@ async function previewFor(
     const { x, y } = ptToImagePx(rect.xPt, rect.yPt, page.imagePxWidth, page.widthPt);
     const { wPx, hPx } = ptSizeToImagePx(rect.wPt, rect.hPt, page.imagePxWidth, page.widthPt);
     const pxPerPt = page.imagePxWidth / page.widthPt;
-    const band = rect.lineBand && {
-      topPx: rect.lineBand.topPt * pxPerPt,
-      bottomPx: rect.lineBand.bottomPt * pxPerPt,
-      lineHeightPx: rect.lineBand.lineHeightPt * pxPerPt,
-    };
+    const band = rect.lineBand && pxLineBand(rect.lineBand, pxPerPt);
     return { previewUri: await cleanedRegionPreview(page.backgroundImageUri, x, y, wPx, hPx, band), mainFont: null };
   } catch (error) {
     console.warn("Edit preview failed; showing a flat patch", error);
@@ -646,8 +644,8 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
 
   /**
    * Reads a page whose lines are shown once more, for what page OCR passes over: the separate
-   * labels and values of a scanned form, and headings and labels drawn as images (Word exports
-   * them so).
+   * labels and values of a scanned form, the cells of a scanned table, and headings and labels
+   * drawn as images (Word exports them so).
    */
   const readPageAgain = async (doc: DocumentState, pageIndex: number): Promise<void> => {
     const lines = secondReadsRef.current.get(pageIndex);
@@ -660,7 +658,20 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     });
     const shown = useEditStore.getState().document;
     if (shown?.id !== doc.id) return;
-    if (fields.length > 0) setOcrLines(pageIndex, withFieldsRead(lines, shown.pages[pageIndex]?.ocrLines ?? [], fields));
+    const shownLines = shown.pages[pageIndex]?.ocrLines ?? [];
+    // Lines taken to edit meanwhile. Those the fields' reading replaces below are not among them.
+    const edited = lines.filter((line) => !shownLines.some((other) => other.id === line.id));
+    if (fields.length > 0) setOcrLines(pageIndex, withFieldsRead(lines, shownLines, fields));
+    const before = useEditStore.getState().document?.pages[pageIndex]?.ocrLines ?? [];
+    const read = await withTablesRead(pageState, before).catch((error) => {
+      console.warn(`Reading the tables of page ${pageIndex} failed; keeping its lines`, error);
+      return before;
+    });
+    const current = useEditStore.getState().document;
+    if (current?.id !== doc.id) return;
+    if (read !== before) {
+      setOcrLines(pageIndex, withLaterReading(before, current.pages[pageIndex]?.ocrLines ?? [], read, edited));
+    }
     const imageLines = await detectTextImageLines(pageState, lines).catch(() => []);
     const live = useEditStore.getState().document;
     if (imageLines.length === 0 || live?.id !== doc.id) return;
@@ -1171,7 +1182,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
           });
           const textEdit = addTextEdit(pageIndex, {
             xPt: geo.text.xPt,
-            yPt: geo.text.yPt,
+            ...onSlope(line, geo.text.xPt, geo.text.yPt),
             fontSizePt: geo.text.fontSizePt,
             text: translated,
             color: textColor,
@@ -1259,6 +1270,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
       fontStyle?: "italic";
       strokeEm?: number;
       scaleX?: number;
+      slope?: number;
     },
     consumedOcrLine?: OcrLine,
     requestId = ++pendingEditRequestRef.current,
@@ -1353,6 +1365,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
       ...(text.fontStyle ? { fontStyle: text.fontStyle } : {}),
       ...(text.strokeEm ? { strokeEm: text.strokeEm } : {}),
       ...(styled.scaleX ? { scaleX: styled.scaleX } : {}),
+      ...(text.slope ? { slope: text.slope } : {}),
       ...(text.widthPt !== undefined ? { widthPt: text.widthPt } : {}),
       maskId: maskEdit.id,
       ...(consumedOcrLine
@@ -1463,6 +1476,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
       ...(edit.fontStyle ? { fontStyle: edit.fontStyle } : {}),
       ...(edit.strokeEm ? { strokeEm: edit.strokeEm } : {}),
       ...(edit.scaleX ? { scaleX: edit.scaleX } : {}),
+      ...(edit.slope ? { slope: edit.slope } : {}),
       ...(edit.widthPt !== undefined ? { widthPt: edit.widthPt } : {}),
       ...(edit.lineHeightPt !== undefined ? { lineHeightPt: edit.lineHeightPt } : {}),
     });

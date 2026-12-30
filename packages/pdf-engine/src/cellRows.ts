@@ -11,6 +11,8 @@ import { isColouredInk, type PagePixels } from './scanGraphics';
 const INK_CONTRAST = 60;
 /** Rows of ink lower than this (pt) are detached marks (matras, dots) of the row next to them. */
 const MIN_ROW_PT = 4;
+/** A cell whose background is darker than this (0–255 luma) holds light text, if any. */
+const DARK_CELL_LUMA = 120;
 /** Specks: an ink row or column with fewer pixels than this holds nothing. */
 const MIN_INK_PX = 2;
 /** A gap this many row heights wide separates pieces of a row (a label and its value). */
@@ -51,6 +53,17 @@ function pixelBox(page: PagePixels, box: PtBox): [number, number, number, number
   ];
 }
 
+/** The pixels of a box, row by row; `negative` turns light text on a dark cell into dark on light, in grey. */
+function pixelsOf(page: PagePixels, x0: number, y0: number, w: number, h: number, negative: boolean): Uint8ClampedArray {
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const from = ((y0 + y) * page.widthPx + x0) * 4;
+    data.set(page.data.subarray(from, from + w * 4), y * w * 4);
+  }
+  if (negative) for (let k = 0; k < data.length; k += 4) data.fill(255 - luma(data[k], data[k + 1], data[k + 2]), k, k + 3);
+  return data;
+}
+
 /** Stretches of `length` where `on` holds, bridging gaps shorter than `minGap`. */
 function stretches(length: number, on: (i: number) => boolean, minGap: number): [number, number][] {
   const out: [number, number][] = [];
@@ -74,14 +87,17 @@ export function cellPieces(page: PagePixels, area: PtBox): (PtBox & { row: numbe
   const [x0, y0, x1, y1] = pixelBox(page, area);
   const [w, h] = [x1 - x0, y1 - y0];
   if (w < 2 || h < 2) return [];
-  const paper = luma(...backgroundOf(page, x0, y0, x1, y1));
+  const back = luma(...backgroundOf(page, x0, y0, x1, y1));
+  const onDark = back < DARK_CELL_LUMA;
+  const paper = onDark ? 255 - back : back;
+  const data = pixelsOf(page, x0, y0, w, h, onDark);
   const dark: number[] = [];
   const tinted: number[] = [];
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      const k = ((y0 + y) * page.widthPx + x0 + x) * 4;
-      if (luma(page.data[k], page.data[k + 1], page.data[k + 2]) > paper - INK_CONTRAST) continue;
-      (isColouredInk(page.data, k) ? tinted : dark).push(y * w + x);
+      const k = (y * w + x) * 4;
+      if (luma(data[k], data[k + 1], data[k + 2]) > paper - INK_CONTRAST) continue;
+      (isColouredInk(data, k) ? tinted : dark).push(y * w + x);
     }
   }
   // A stamp's coloured ink over black text is not a row of the cell.
@@ -95,9 +111,9 @@ export function cellPieces(page: PagePixels, area: PtBox): (PtBox & { row: numbe
     for (let y = top; y < bottom; y++) {
       for (let x = left; x < right; x++) {
         if (!ink[y * w + x]) continue;
-        const k = ((y0 + y) * page.widthPx + x0 + x) * 4;
+        const k = (y * w + x) * 4;
         n += 1;
-        if (Math.max(page.data[k], page.data[k + 1], page.data[k + 2]) - Math.min(page.data[k], page.data[k + 1], page.data[k + 2]) >= STAMP_TINT) tint += 1;
+        if (Math.max(data[k], data[k + 1], data[k + 2]) - Math.min(data[k], data[k + 1], data[k + 2]) >= STAMP_TINT) tint += 1;
       }
     }
     return tint > n / 2;

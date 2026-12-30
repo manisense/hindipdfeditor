@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { OcrLine } from './model';
-import { looksLikeForm, withFieldsRead, withoutEditedLine, withSparseLines } from './sparseLines';
+import { looksLikeForm, withFieldsRead, withLaterReading, withoutEditedLine, withSparseLines } from './sparseLines';
 
 const line = (text: string, xPt: number, yPt: number, wPt: number, confidence = 95, hPt = 12): OcrLine => ({
   id: `${text}@${xPt}`,
@@ -21,6 +21,9 @@ describe('looksLikeForm', () => {
   });
   it('sees several unsure lines', () => {
     expect(looksLikeForm([line('AISq0IS', 20, 10, 60, 40), line('Sf', 20, 40, 20, 44)])).toBe(true);
+  });
+  it('sees blanks to fill', () => {
+    expect(looksLikeForm([line('Name of Shop: ... Laxmi Stores...', 20, 10, 240), line('Date: ..........', 20, 40, 120)])).toBe(true);
   });
   it('leaves a page of paragraphs alone', () => {
     expect(looksLikeForm([line('City', 20, 10, 20, 40), { ...line('Pune', 100, 10, 40, 40), source: 'embedded' }])).toBe(false);
@@ -70,5 +73,21 @@ describe('withoutEditedLine', () => {
   });
   it('takes out pieces that replaced it while the edit was made', () => {
     expect(texts(withoutEditedLine([line('Name', 20, 10, 40), line('Asha', 100, 10, 50), below], row))).toEqual(['City']);
+  });
+});
+
+describe('withLaterReading', () => {
+  const [title, row, foot] = [line('Register', 20, 10, 100), line('Item Rate', 20, 40, 200), line('Page 1', 20, 90, 40)];
+  const [item, rate] = [line('Item', 20, 40, 60), line('Rate', 150, 40, 60)];
+  const read = [title, item, rate, foot];
+  it('puts cells in place of the row they were read from', () => {
+    expect(texts(withLaterReading([title, row, foot], [title, row, foot], read))).toEqual(['Register', 'Item', 'Rate', 'Page 1']);
+  });
+  it('offers nothing over a line taken to edit meanwhile, or before', () => {
+    expect(texts(withLaterReading([title, row, foot], [title, foot], read))).toEqual(['Register', 'Page 1']);
+    expect(texts(withLaterReading([title, foot], [title, foot], read, [row]))).toEqual(['Register', 'Page 1']);
+  });
+  it('keeps lines that came from elsewhere since', () => {
+    expect(texts(withLaterReading([title, row], [title, row, foot], [title, item, rate]))).toEqual(['Register', 'Item', 'Rate', 'Page 1']);
   });
 });

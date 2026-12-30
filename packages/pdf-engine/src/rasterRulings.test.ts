@@ -103,6 +103,18 @@ describe('rulingsFromImage', () => {
     expect(rulingsFromImage(image(300, 100, rects), 300, 100, 2)).toEqual([]);
   });
 
+  it('takes a dark row of a table for a row, its borders going on through it', () => {
+    // 2 px per pt; three rows of two cells, the middle one filled: its colour swallows the borders.
+    const [w, h] = [400, 220];
+    const rects: [number, number, number, number, number][] = [20, 80, 140, 200].map((y) => [20, y, 300, 2, 20]);
+    for (const x of [20, 170, 318]) rects.push([x, 20, 2, 182, 20]);
+    rects.push([20, 80, 300, 62, 85]);
+    const [table] = detectTables(rulingsFromImage(image(w, h, rects), w, h, 2));
+    expect(table.cells).toHaveLength(6);
+    // The same bar with no borders running into it is a heading, not a table.
+    expect(detectTables(rulingsFromImage(image(w, h, [[20, 80, 300, 62, 85]]), w, h, 2))).toEqual([]);
+  });
+
   it('ignores filled shapes and blank pages', () => {
     expect(rulingsFromImage(image(200, 100, [[20, 20, 150, 40]]), 200, 100, 2)).toEqual([]);
     expect(rulingsFromImage(image(200, 100, []), 200, 100, 2)).toEqual([]);

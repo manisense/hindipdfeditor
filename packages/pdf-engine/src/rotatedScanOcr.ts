@@ -23,6 +23,11 @@ const MIN_MODERATE_LINE_CONF = 35;
 /** Below this many confident lines AND this many sure words, 0° OCR looks sideways or unreadable. */
 const MIN_UPRIGHT_CONFIDENT_LINES = 3;
 const MIN_UPRIGHT_SURE_WORDS = 8;
+/**
+ * Below this many sure words per line the page looks sideways, however many lines it has: on 17
+ * scans, pages the right way up read 1.5 to 7.4 and the same pages turned read at most 0.18.
+ */
+const MIN_UPRIGHT_SURE_WORDS_PER_LINE = 0.5;
 /** Minimum dark-pixel share in the inner page area for a scan to be considered non-blank. */
 const MIN_INK_SHARE = 0.002;
 /** Minimum score a rotated orientation must reach to beat 0°. */
@@ -80,6 +85,7 @@ export function shouldTryRotatedOcr(lines: readonly RecognizedLine[]): boolean {
       confidentLines += 1;
     }
   }
+  if (estimatedSureWords < lines.length * MIN_UPRIGHT_SURE_WORDS_PER_LINE) return true;
   return confidentLines < MIN_UPRIGHT_CONFIDENT_LINES && estimatedSureWords < MIN_UPRIGHT_SURE_WORDS;
 }
 

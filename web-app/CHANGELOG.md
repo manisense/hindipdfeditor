@@ -1,5 +1,18 @@
 # Changelog
 
+## Tilted scans and scanned tables, 29 December 2026
+
+### Added
+- Edit PDF on scans: the cells of a scanned table are separate lines to click. Before, a row was often one line or was not offered (ADR 0041).
+
+### Fixed
+- Edit PDF on scans laid slightly askew: new text follows the tilt of the line it replaces, in a matching size and typeface, and the old letters are cleared. Before, the size and typeface were often wrong and some old ink stayed.
+- Replacing text in a table cell keeps the borders in place and the cell's shade even.
+- Scans that lie sideways are recognised more often. The editor then asks for the page to be turned. Before, it offered lines of stray signs.
+- A form line with a dotted blank is more often split into its label and its value.
+- PDF to Word on scans: underlined headings are kept. Before, some were lost or garbled, because the underline was taken for a table.
+- PDF to Word on scans: a table row with light text on a dark colour keeps its cells and its text. Short English words in a cell are no longer read as Hindi, and cells of a tilted page are read more surely.
+
 ## Scanned pages, second round of fixes, 29 December 2026
 
 ### Fixed

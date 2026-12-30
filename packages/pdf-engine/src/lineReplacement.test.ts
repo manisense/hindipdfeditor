@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { fieldWidthPt } from './lineReplacement';
+import { fieldWidthPt, onSlope } from './lineReplacement';
 import type { OcrLine } from './model';
 
 const line = (id: string, xPt: number, yPt: number, wPt: number): OcrLine => ({ id, text: id, xPt, yPt, wPt, hPt: 10, source: 'ocr' });
@@ -19,4 +19,12 @@ it('never gives less than the original with a little slack, nor more than the pa
   const [value, tight] = [line('Asha', 100, 50, 40), line('Verma', 141, 50, 40)];
   expect(fieldWidthPt(595, [tight], value, 100, 40)).toBeCloseTo(50, 5);
   expect(fieldWidthPt(140, [], value, 100, 40)).toBeCloseTo(40, 5);
+});
+
+it('follows the slope of a page scanned askew', () => {
+  const label = { ...line('Name', 50, 100, 100), slope: -0.03 };
+  // The next text on the row sits 9 pt higher, 300 pt to the right.
+  expect(fieldWidthPt(595, [line('Class:', 350, 89, 100), line('Body', 40, 200, 500)], label, 50, 100)).toBeCloseTo(297, 5);
+  expect(onSlope(label, 50, 90)).toEqual({ yPt: 91.5, slope: -0.03 });
+  expect(onSlope(line('Name', 50, 100, 100), 50, 90)).toEqual({ yPt: 90 });
 });

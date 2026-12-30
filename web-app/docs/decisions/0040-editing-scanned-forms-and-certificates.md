@@ -28,6 +28,8 @@ Typeface, size, colour, bold and position can still be changed by hand.
 
 ## Known limits
 
+Tilted pages and table cells: see ADR 0041.
+
 - Only bundled faces are candidates. A condensed or decorative original gets the nearest one, squeezed to its width.
 - A monospaced original has no close face and gets the default one, a little smaller.
 - Text curved around a seal is not read as a line, though part of it may be offered for editing.

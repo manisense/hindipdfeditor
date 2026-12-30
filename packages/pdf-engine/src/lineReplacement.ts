@@ -40,6 +40,8 @@ export type LineReplacement = {
     strokeEm?: number;
     /** Horizontal scale matching the original's width (unitless). */
     scaleX?: number;
+    /** Slope of the original on a page scanned askew (rise over run). */
+    slope?: number;
   };
 };
 
@@ -178,14 +180,28 @@ const FIELD_GAP_LINES = 0.3;
  * @param xPt Where the text starts, in pt.
  * @param wPt Width of the original's ink, in pt.
  */
-export function fieldWidthPt(pageWidthPt: number, others: readonly Box[], line: Box, xPt: number, wPt: number): number {
+export function fieldWidthPt(pageWidthPt: number, others: readonly Box[], line: Box & Pick<OcrLine, 'slope'>, xPt: number, wPt: number): number {
   const endPt = xPt + wPt;
+  // How much lower than this line the row is where the other text sits, on a page scanned askew.
+  const fall = (other: Box) => (line.slope ?? 0) * (other.xPt + other.wPt / 2 - line.xPt - line.wPt / 2);
   const onRow = others.filter(
-    (other) => other.xPt >= endPt - line.hPt / 2 && other.yPt < line.yPt + line.hPt && other.yPt + other.hPt > line.yPt,
+    (other) =>
+      other.xPt >= endPt - line.hPt / 2 && other.yPt - fall(other) < line.yPt + line.hPt && other.yPt - fall(other) + other.hPt > line.yPt,
   );
   const columnEdge = Math.max(endPt, ...others.map((other) => other.xPt + other.wPt));
   const right = Math.min(columnEdge, ...onRow.map((other) => other.xPt - FIELD_GAP_LINES * line.hPt));
   return Math.min(pageWidthPt - xPt, Math.max(right - xPt, wPt * EDIT_TEXT_WIDTH_SLACK_RATIO));
+}
+
+/**
+ * The top of the text box that replaces a line, and its slope when the page was scanned askew.
+ *
+ * @param line The line, its box measured at the middle of its width, in pt.
+ * @param xPt Left edge of the text box, in pt.
+ * @param yPt Its top were the line level, in pt.
+ */
+export function onSlope(line: OcrLine, xPt: number, yPt: number): { yPt: number; slope?: number } {
+  return line.slope ? { yPt: yPt + line.slope * (xPt - line.xPt - line.wPt / 2), slope: line.slope } : { yPt };
 }
 
 /** The replacement for a scanned line in the bundled face that looks like it. */
@@ -198,7 +214,7 @@ async function faceReplacement(page: PageState, line: OcrLine, look: ScanLook, f
     rect: clearedRect(line, look),
     text: {
       xPt,
-      yPt: baselineYPt - ratio * fontSizePt,
+      ...onSlope(line, xPt, baselineYPt - ratio * fontSizePt),
       fontSizePt,
       widthPt: fieldWidthPt(page.widthPt, otherTexts(page, line), line, xPt, look.wPt),
       color: look.color,
@@ -260,7 +276,7 @@ export async function lineReplacementFor(page: PageState, line: OcrLine): Promis
     rect: clearedRect(line, look),
     text: {
       xPt: geometry.xPt,
-      yPt: geometry.yPt,
+      ...onSlope(line, geometry.xPt, geometry.yPt),
       fontSizePt: geometry.fontSizePt,
       widthPt: look ? fieldWidthPt(page.widthPt, otherTexts(page, line), line, geometry.xPt, look.wPt) : geometry.widthPt,
       color: look?.color ?? (await lineColor(page, line)),

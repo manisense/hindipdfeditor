@@ -12,6 +12,7 @@ import {
 import { readImageRegion } from './imageColor';
 import { invertColors, isLightOnDark, lettersOfLine } from './inkEraser';
 import type { OcrLine, PageState } from './model';
+import { levelled } from './pageTilt';
 
 type Family = DevanagariFontFamily | MatchedFontFamily;
 type Face = { family: Family; weight: number; italic: boolean };
@@ -24,7 +25,7 @@ export type ScanFace = {
   fontSizePt: number;
   /** Horizontal scale at which it is as wide (unitless). */
   scaleX: number;
-  /** Where the text starts and its baseline, in pt. */
+  /** Where the text starts and its baseline, in pt; the baseline of a sloping line is that at the middle of its box. */
   xPt: number;
   baselineYPt: number;
 };
@@ -286,7 +287,9 @@ export function inkColor(rgba: Uint8ClampedArray, { data }: InkMap): string {
  */
 export async function scanLook(page: PageState, line: OcrLine): Promise<ScanLook | null> {
   const pxPerPt = page.imagePxWidth / page.widthPt;
-  const [beside, around] = [BESIDE_LINES * line.hPt, AROUND_LINES * line.hPt];
+  const beside = BESIDE_LINES * line.hPt;
+  const slope = line.slope ?? 0;
+  const around = AROUND_LINES * line.hPt + Math.abs(slope) * (line.wPt / 2 + beside);
   const x = Math.max(0, Math.round((line.xPt - beside) * pxPerPt));
   const y = Math.max(0, Math.round((line.yPt - around) * pxPerPt));
   const region = await readImageRegion(
@@ -304,10 +307,11 @@ export async function scanLook(page: PageState, line: OcrLine): Promise<ScanLook
     y1: (line.yPt + line.hPt) * pxPerPt - y,
   };
   // Light letters on a dark band are measured in the negative.
-  const pixels = region.data.slice();
+  const colours = slope ? levelled(region.data, width, height, { slope, xPx: (box.x0 + box.x1) / 2 }) : region.data;
+  const pixels = colours.slice();
   if (isLightOnDark(pixels, width, height, box)) invertColors(pixels);
   const lineHeightPx = line.hPt * pxPerPt;
-  const ink = inkMap(pixels, width, height, lettersOfLine(pixels, width, height, { topPx: box.y0, bottomPx: box.y1, lineHeightPx }));
+  const ink = inkMap(pixels, width, height, lettersOfLine(pixels, width, height, { topPx: box.y0, bottomPx: box.y1, lineHeightPx, levelled: slope !== 0 }));
   const [from, to] = inkColumns(ink, box.x0, box.x1, lineHeightPx);
   for (let p = 0; p < ink.data.length; p++) if (p % width < from || p % width >= to) ink.data[p] = 0;
   const letters = trimmedInk(ink);
@@ -316,7 +320,7 @@ export async function scanLook(page: PageState, line: OcrLine): Promise<ScanLook
   return {
     xPt: left,
     wPt: Math.max(line.xPt + line.wPt, (x + letters.x + letters.width) / pxPerPt) - left,
-    color: inkColor(region.data, ink),
+    color: inkColor(colours, ink),
     face: await matchedScanFace(line.text.trim(), letters, { xPx: x, yPx: y, pxPerPt }),
   };
 }

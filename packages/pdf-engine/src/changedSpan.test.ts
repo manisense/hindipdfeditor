@@ -128,3 +128,14 @@ describe('isUnchangedReplacement', () => {
     expect(isUnchangedReplacement({ ...edit, maskId: undefined })).toBe(false);
   });
 });
+
+it('keeps a changed word on the slope of its line', () => {
+  const text = 'one two six';
+  const edits: Edit[] = [
+    { type: 'mask', id: 'm', page: 0, xPt: 100, yPt: 0, wPt: 11, hPt: 12, color: '#ffffff', kind: 'replace' },
+    { type: 'text', id: 't', page: 0, xPt: 100, yPt: 50, fontSizePt: 10, text: 'one ten six', color: '#000000', fontFamily: 'Tinos', slope: 0.05, maskId: 'm', original: { text, xPt: 100, wPt: 11, editXPt: 100, fontSizePt: 10 } },
+  ];
+  const word = applyChangedSpans(edits, (_, run) => measure(run)).find((edit) => edit.type === 'text');
+  expect(word).toMatchObject({ text: 'ten', xPt: 104 });
+  expect(word?.yPt).toBeCloseTo(50.2);
+});

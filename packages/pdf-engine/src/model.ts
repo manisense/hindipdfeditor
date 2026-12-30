@@ -28,6 +28,11 @@ export type TextEdit = {
    */
   lineHeightPt?: number;
   widthPt?: number;
+  /**
+   * Slope the text is drawn on (rise over run, positive when it falls to the right), about the left
+   * edge of its box: that of the scanned line it replaces, on a page scanned askew.
+   */
+  slope?: number;
   /** The mask that clears the original text under this edit, for replacements. */
   maskId?: string;
   /**
@@ -36,6 +41,12 @@ export type TextEdit = {
    */
   original?: { text: string; xPt: number; wPt: number; editXPt: number; fontSizePt: number };
 };
+
+/**
+ * Where scanned lines are, in pt (editor space). On a page scanned askew the band is where they are
+ * at column `tilt.xPt`, and it climbs or falls from there by `tilt.slope` (rise over run).
+ */
+export type LineBand = { topPt: number; bottomPt: number; lineHeightPt: number; tilt?: { slope: number; xPt: number } };
 
 export type MaskEdit = {
   type: 'mask';
@@ -67,7 +78,7 @@ export type MaskEdit = {
    * (editor space). Cleaning then erases only their ink, so the lines above and below stay whole
    * where their matras reach into the box.
    */
-  lineBand?: { topPt: number; bottomPt: number; lineHeightPt: number };
+  lineBand?: LineBand;
 };
 
 export type ImageEdit = {
@@ -119,6 +130,11 @@ export type OcrLine = {
    * also takes in raised superscripts, or an OCR line, sized from the engine's row height.
    */
   fontSizePt?: number;
+  /**
+   * Slope of a line of a page scanned askew (rise over run, positive when it falls to the right).
+   * Its box is then where the line is at the middle of its width, as tall as its letters.
+   */
+  slope?: number;
   /** How sure the OCR engine is of the line (0–100), when it says. */
   confidence?: number;
 };

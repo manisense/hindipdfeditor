@@ -15,7 +15,8 @@ const LETTERHEAD_LINES = 2;
 
 /**
  * The page's tables with page frames taken apart: the rows above and below the body stay a table
- * when they still have cells side by side or stacked, and everything else becomes page text.
+ * when they still have cells side by side or stacked, and everything else becomes page text. A
+ * heading whose stems and underline were taken for a small table is text too.
  *
  * @param tables Ruled tables, in pt.
  * @param lines The page's lines, in pt.
@@ -28,7 +29,7 @@ export function withoutPageFrames(
   pageWidthPt: number,
   pageHeightPt: number,
 ): DetectedTable[] {
-  return tables.flatMap((table) => {
+  return tables.filter((table) => !lines.some((line) => isUnderlinedText(table, line))).flatMap((table) => {
     if (table.wPt < FRAME_WIDTH_SHARE * pageWidthPt) return [table];
     const nCols = table.columns.length - 1;
     const nRows = table.rows.length - 1;
@@ -48,6 +49,22 @@ export function withoutPageFrames(
       return part && part.cells.length >= 2 && lines.some((line) => part.cells.some((cell) => holds(cell, line))) ? [part] : [];
     });
   });
+}
+
+/** How far past a line of text its underline lies, in line heights. */
+const UNDERLINE_REACH = 0.35;
+
+/** Whether a table is only the letters of a line and the rule under them: a real one is taller than its text. */
+function isUnderlinedText(table: DetectedTable, line: OcrLine): boolean {
+  // On a page scanned askew the rule climbs or falls along the line.
+  const reach = UNDERLINE_REACH * line.hPt + Math.abs(line.slope ?? 0) * (line.wPt / 2);
+  return (
+    table.hPt <= line.hPt &&
+    table.yPt >= line.yPt - reach &&
+    table.yPt + table.hPt <= line.yPt + line.hPt + reach &&
+    table.xPt < line.xPt + line.wPt &&
+    table.xPt + table.wPt > line.xPt
+  );
 }
 
 function holds(cell: TableCell, line: OcrLine): boolean {

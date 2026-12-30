@@ -1,4 +1,4 @@
-import type { OcrLine } from './model';
+import type { LineBand, OcrLine } from './model';
 
 /** A rectangle in editor space, in PDF points (top-left origin). */
 export type MaskRect = { xPt: number; yPt: number; wPt: number; hPt: number };
@@ -57,14 +57,20 @@ export function replacementMask(
   rect: MaskRect,
   replaced: readonly OcrLine[],
   lines: readonly OcrLine[],
-): MaskRect & { lineBand?: { topPt: number; bottomPt: number; lineHeightPt: number } } {
+): MaskRect & { lineBand?: LineBand } {
   if (replaced.length === 0 || !replaced.every(isPictureLine)) return clampMaskToNeighbours(rect, replaced, lines);
-  const topPt = Math.min(...replaced.map((l) => l.yPt));
-  const bottomPt = Math.max(...replaced.map((l) => l.yPt + l.hPt));
+  const slope = replaced[0].slope ?? 0;
+  const middlePt = (l: OcrLine) => l.xPt + l.wPt / 2;
+  const xPt = middlePt(replaced[0]);
+  // On a sloping page each box is where its line is at its own middle: all are taken to one column.
+  const levelTop = (l: OcrLine) => l.yPt - slope * (middlePt(l) - xPt);
+  const topPt = Math.min(...replaced.map(levelTop));
+  const bottomPt = Math.max(...replaced.map((l) => levelTop(l) + l.hPt));
   const lineHeightPt = Math.max(...replaced.map((l) => l.hPt));
   // Only the lines' own ink is erased, so the patch can safely reach past matras and the faint
   // edges a scan leaves around letters.
-  const top = Math.max(0, Math.min(rect.yPt, topPt - lineHeightPt * PICTURE_PAD_ABOVE));
-  const bottom = Math.max(rect.yPt + rect.hPt, bottomPt + lineHeightPt * PICTURE_PAD_BELOW);
-  return { ...rect, yPt: top, hPt: bottom - top, lineBand: { topPt, bottomPt, lineHeightPt } };
+  const climb = Math.abs(slope) * Math.max(xPt - rect.xPt, rect.xPt + rect.wPt - xPt);
+  const top = Math.max(0, Math.min(rect.yPt, topPt - lineHeightPt * PICTURE_PAD_ABOVE) - climb);
+  const bottom = Math.max(rect.yPt + rect.hPt, bottomPt + lineHeightPt * PICTURE_PAD_BELOW) + climb;
+  return { ...rect, yPt: top, hPt: bottom - top, lineBand: { topPt, bottomPt, lineHeightPt, ...(slope ? { tilt: { slope, xPt } } : {}) } };
 }

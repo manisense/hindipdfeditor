@@ -31,6 +31,8 @@ const CLEAR_OF_INK_PX = [4, HALO_PX];
 const OWN_HALO_LINES = 0.3;
 /** Thickest ruled line, in px, measured when looking past a run for attached ink. */
 const MAX_LINE_THICKNESS_PX = 4;
+/** Breaks in a ruled line up to twice this wide, in px, do not join what it parts. */
+const RULE_BREAK_PX = 2;
 /** A run with ink attached above or below along more than this share of its length is text. */
 const MAX_ATTACHED_SHARE = 0.25;
 /**
@@ -52,6 +54,8 @@ export type OwnLineBand = {
   bottomPx: number;
   /** Height of one line, in px. */
   lineHeightPx: number;
+  /** The region's columns were shifted to level sloping text (see `levelled` in pageTilt.ts). */
+  levelled?: boolean;
 };
 
 /** A shape this share of a line tall or more is a line's letters, not a detached mark. */
@@ -159,10 +163,13 @@ type RegionInk = {
 /** Tells a region's ink from its paper, and ruled lines from letters. */
 function regionInk(rgba: Uint8ClampedArray, widthPx: number, heightPx: number, own?: OwnLineBand): RegionInk {
   const count = widthPx * heightPx;
-  const byBrightness = Array.from({ length: count }, (_, p) => p).sort(
+  // The paper is that of the edited lines' own rows: a shaded table row can have white page above it.
+  const rowsOf = own ? [Math.max(0, Math.round(own.topPx)), Math.min(heightPx, Math.round(own.bottomPx))] : [0, heightPx];
+  const [from, to] = rowsOf[1] > rowsOf[0] ? rowsOf : [0, heightPx];
+  const byBrightness = Array.from({ length: (to - from) * widthPx }, (_, i) => from * widthPx + i).sort(
     (a, b) => luma(rgba, b * 4) - luma(rgba, a * 4),
   );
-  const light = byBrightness.slice(0, Math.max(1, count >> 1));
+  const light = byBrightness.slice(0, Math.max(1, byBrightness.length >> 1));
   const paper: [number, number, number] = [0, 1, 2].map((channel) =>
     median(light.map((p) => rgba[p * 4 + channel])),
   ) as [number, number, number];
@@ -180,11 +187,13 @@ function regionInk(rgba: Uint8ClampedArray, widthPx: number, heightPx: number, o
   const refHeightPx = own ? Math.min(heightPx, own.bottomPx - own.topPx + own.lineHeightPx) : heightPx;
   const minHorizontalRun = Math.max(40, refHeightPx * 1.5);
   const minVerticalRun = refHeightPx * 0.8;
+  // Levelled by whole pixels, a sloping rule still steps between two rows: they are read as one.
+  const rows = own?.levelled ? ink.map((on, p) => on || (ink[p + widthPx] ?? 0)) : ink;
   /** Share of columns in [start, end) with ink just beyond the run's thickness, above or below. */
   const attachedShare = (y: number, start: number, end: number): number => {
     const rowIsMostlyInk = (row: number) => {
       let on = 0;
-      for (let x = start; x < end; x++) on += ink[row * widthPx + x];
+      for (let x = start; x < end; x++) on += rows[row * widthPx + x];
       return on > (end - start) * 0.5;
     };
     let best = 0;
@@ -196,7 +205,7 @@ function regionInk(rgba: Uint8ClampedArray, widthPx: number, heightPx: number, o
       const probe = row + direction * 2;
       if (probe < 0 || probe >= heightPx) continue;
       let attached = 0;
-      for (let x = start; x < end; x++) attached += ink[probe * widthPx + x];
+      for (let x = start; x < end; x++) attached += rows[probe * widthPx + x];
       best = Math.max(best, attached / (end - start));
     }
     return best;
@@ -206,22 +215,25 @@ function regionInk(rgba: Uint8ClampedArray, widthPx: number, heightPx: number, o
   const isHeadline = (y: number, start: number, end: number): boolean => {
     if (!own || y < own.topPx - own.lineHeightPx * HEADLINE_ABOVE || y > own.bottomPx - own.lineHeightPx * HEADLINE_CLEAR_BELOW) return false;
     let row = y;
-    const inkIn = (r: number) => ink.subarray(r * widthPx + start, r * widthPx + end).reduce((sum, on) => sum + on, 0);
+    const inkIn = (r: number) => rows.subarray(r * widthPx + start, r * widthPx + end).reduce((sum, on) => sum + on, 0);
     for (let k = 0; k < MAX_LINE_THICKNESS_PX && row + 1 < heightPx && inkIn(row + 1) > (end - start) * 0.5; k++) row++;
     const probe = row + 2;
     if (probe >= heightPx) return false;
     let stems = 0;
-    for (let x = start; x < end; x++) if (ink[probe * widthPx + x] && (x === start || !ink[probe * widthPx + x - 1])) stems++;
+    for (let x = start; x < end; x++) if (rows[probe * widthPx + x] && (x === start || !rows[probe * widthPx + x - 1])) stems++;
     return stems >= MIN_STEMS;
   };
   for (let y = 0; y < heightPx; y++) {
     let start = -1;
     for (let x = 0; x <= widthPx; x++) {
-      const on = x < widthPx && ink[y * widthPx + x] === 1;
+      const on = x < widthPx && rows[y * widthPx + x] === 1;
       if (on && start < 0) start = x;
       if (!on && start >= 0) {
-        if (x - start >= minHorizontalRun && attachedShare(y, start, x) <= MAX_ATTACHED_SHARE && !isHeadline(y, start, x)) {
+        // In a narrow region (a short value in a table cell) a rule crosses it from edge to edge.
+        const isLong = x - start >= minHorizontalRun || (own !== undefined && x - start === widthPx);
+        if (isLong && attachedShare(y, start, x) <= MAX_ATTACHED_SHARE && !isHeadline(y, start, x)) {
           line.fill(1, y * widthPx + start, y * widthPx + x);
+          if (own?.levelled) for (let k = start; k < x; k++) if (ink[(y + 1) * widthPx + k]) line[(y + 1) * widthPx + k] = 1;
         }
         start = -1;
       }
@@ -270,14 +282,39 @@ function eraseDarkInk(rgba: Uint8ClampedArray, widthPx: number, heightPx: number
   if (own) for (let p = 0; p < count; p++) kept[p] = text[p] && !mine[p] ? 1 : 0;
   const keptWithEdge = own ? grow(kept, widthPx, heightPx, 1) : kept;
   const hole = new Uint8Array(count);
-  for (let p = 0; p < count; p++) hole[p] = erase[p] && !line[p] && !keptWithEdge[p] ? 1 : 0;
+  // A rule may part two backgrounds (a shaded heading row, the page): only the letters' side counts.
+  // Rules are thickened while looking, as levelling or a poor scan leaves small breaks in them.
+  const reached = grow(reachedFrom(mine, grow(line, widthPx, heightPx, RULE_BREAK_PX), widthPx, heightPx), widthPx, heightPx, RULE_BREAK_PX);
+  const sameSide = reached.map((on, p) => ((on || mine[p]) && !line[p] ? 1 : 0));
+  for (let p = 0; p < count; p++) hole[p] = erase[p] && sameSide[p] && !keptWithEdge[p] ? 1 : 0;
   for (const clearance of CLEAR_OF_INK_PX) {
     const nearInk = grow(ink, widthPx, heightPx, clearance);
-    const background = nearInk.map((near, p) => (near || erase[p] ? 0 : 1));
+    const background = nearInk.map((near, p) => (near || erase[p] || !sameSide[p] ? 0 : 1));
     if (fillFromBackground(rgba, widthPx, heightPx, hole, background)) return { paper, repainted: hole };
   }
   for (let p = 0; p < count; p++) if (hole[p]) rgba.set(paper, p * 4);
   return { paper, repainted: hole };
+}
+
+/** Pixels (1) that can be reached from those of `start`, step by step, without crossing `wall`. */
+function reachedFrom(start: Uint8Array, wall: Uint8Array, widthPx: number, heightPx: number): Uint8Array {
+  const reached = new Uint8Array(start.length);
+  const queue: number[] = [];
+  const visit = (p: number) => {
+    if (reached[p] || wall[p]) return;
+    reached[p] = 1;
+    queue.push(p);
+  };
+  start.forEach((on, p) => on && visit(p));
+  while (queue.length > 0) {
+    const p = queue.pop()!;
+    const x = p % widthPx;
+    if (x > 0) visit(p - 1);
+    if (x < widthPx - 1) visit(p + 1);
+    if (p >= widthPx) visit(p - widthPx);
+    if (p < widthPx * (heightPx - 1)) visit(p + widthPx);
+  }
+  return reached;
 }
 
 /** `mask` grown by `radiusPx` in every direction (a square neighbourhood). */

@@ -3,6 +3,7 @@
  * and the look of its text (weight and colour). Read from the page's pixels, since a scan is one
  * picture with nothing to tell these apart.
  */
+import { invertColors, isLightOnDark } from './inkEraser';
 import type { OcrLine } from './model';
 import type { PtBox } from './pdfImageRects';
 import type { Ruling } from './pdfRulings';
@@ -297,9 +298,11 @@ const TYPICAL_CHARS = 12;
  *
  * @param page The page's pixels.
  * @param lines The page's lines, in pt.
+ * @param fills Areas that keep their shading, in pt: light text in one keeps its colour, while on
+ *   the white of a Word page it could not be seen.
  */
-export function withScanLooks(page: PagePixels, lines: readonly OcrLine[]): OcrLine[] {
-  const measured = lines.map((line) => lineInk(page, line));
+export function withScanLooks(page: PagePixels, lines: readonly OcrLine[], fills: readonly PtBox[] = []): OcrLine[] {
+  const measured = lines.map((line) => lineInk(page, line, fills.some((fill) => overlaps(fill, line))));
   const stems = lines
     .flatMap((line, i) => {
       const stem = measured[i].stemEm;
@@ -318,8 +321,11 @@ export function withScanLooks(page: PagePixels, lines: readonly OcrLine[]): OcrL
   });
 }
 
-/** A line's stroke thickness, as a share of its font size, and its colour when it has one. */
-function lineInk(page: PagePixels, line: OcrLine): { stemEm: number | null; color?: string } {
+/** Share of a light line's box taken as its letters' cores, for their colour. */
+const LIGHT_CORE_SHARE = 0.05;
+
+/** A line's stroke thickness, as a share of its font size, and its colour when it has one (or is light, in a fill). */
+function lineInk(page: PagePixels, line: OcrLine, inFill: boolean): { stemEm: number | null; color?: string } {
   const { data, widthPx, heightPx, pxPerPt } = page;
   const x0 = Math.max(0, Math.floor(line.xPt * pxPerPt));
   const y0 = Math.max(0, Math.floor(line.yPt * pxPerPt));
@@ -328,18 +334,28 @@ function lineInk(page: PagePixels, line: OcrLine): { stemEm: number | null; colo
   if (w <= 0 || h <= 0) return { stemEm: null };
   const crop = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) crop.set(data.subarray(((y0 + y) * widthPx + x0) * 4, ((y0 + y) * widthPx + x0 + w) * 4), y * w * 4);
+  const isLight = inFill && isLightOnDark(data, widthPx, heightPx, { x0, x1: x0 + w, y0, y1: y0 + h });
+  if (isLight) invertColors(crop);
   const stemPx = medianInkRunPx(crop, w, h);
+  const stemEm = stemPx === null ? null : stemPx / pxPerPt / fontSizePtOf(line);
+  /** Mean colour of the pixels at these offsets, as rrggbb. */
+  const colourOf = (offsets: readonly number[], negative: boolean) =>
+    [0, 1, 2]
+      .map((c) => Math.round(offsets.reduce((sum, k) => sum + crop[k + c], 0) / offsets.length))
+      .map((value) => (negative ? 255 - value : value).toString(16).padStart(2, '0'))
+      .join('');
+  if (isLight) {
+    const byLuma = Array.from({ length: w * h }, (_, p) => p * 4).sort((a, b) => lumaAt(crop, a) - lumaAt(crop, b));
+    return { stemEm, color: colourOf(byLuma.slice(0, Math.max(1, Math.round(LIGHT_CORE_SHARE * w * h))), true) };
+  }
   let dark = 0;
   const tinted: number[] = [];
   for (let k = 0; k < crop.length; k += 4) {
     if (isColouredInk(crop, k)) tinted.push(k);
     else if (lumaAt(crop, k) < INK_LUMA) dark += 1;
   }
-  const stemEm = stemPx === null ? null : stemPx / pxPerPt / fontSizePtOf(line);
   if (tinted.length <= dark) return { stemEm };
   // The darker half of the coloured pixels: letter edges are mixed with paper.
   tinted.sort((a, b) => lumaAt(crop, a) - lumaAt(crop, b));
-  const core = tinted.slice(0, Math.max(1, tinted.length >> 1));
-  const channel = (c: number) => Math.round(core.reduce((sum, k) => sum + crop[k + c], 0) / core.length);
-  return { stemEm, color: [0, 1, 2].map((c) => channel(c).toString(16).padStart(2, '0')).join('') };
+  return { stemEm, color: colourOf(tinted.slice(0, Math.max(1, tinted.length >> 1)), false) };
 }

@@ -72,3 +72,14 @@ it('clamps a mask over the PDF text but keeps the padding over a scanned line, w
   expect(scanned.yPt).toBeCloseTo(88); // its own padding already reached 0.4 line above
   expect(scanned.yPt + scanned.hPt).toBeCloseTo(110.2); // 0.35 line below the line
 });
+
+it('makes room for the climb of a sloping line and takes a paragraph’s lines to one column', () => {
+  const long: OcrLine = { id: 'a', text: 'a', xPt: 50, yPt: 100, wPt: 500, hPt: 12, source: 'ocr', slope: -0.02 };
+  // The next line, half as long: its middle is 125 pt further left, where the page is 2.5 pt lower.
+  const short: OcrLine = { ...long, id: 'b', yPt: 122.5, wPt: 250 };
+  const rect = replacementMask({ xPt: 50, yPt: 100, wPt: 500, hPt: 34.5 }, [long, short], []);
+  expect(rect.lineBand).toMatchObject({ topPt: 100, tilt: { slope: -0.02, xPt: 300 } });
+  expect(rect.lineBand!.bottomPt).toBeCloseTo(132);
+  expect(rect.yPt).toBeCloseTo(100 - 4.8 - 5);
+  expect(rect.yPt + rect.hPt).toBeGreaterThan(132 + 5);
+});

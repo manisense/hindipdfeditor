@@ -1,6 +1,5 @@
 import { detectAlignedTables } from './alignedTables';
-import { tidySerialHeading } from './cellReading';
-import { cellFills, cellPieces, missedRows } from './cellRows';
+import { cellFills, missedRows } from './cellRows';
 import { buildWordDocument, type WordDocumentOptions, type WordPage } from './pdfToWord';
 import {
   isEnglishOcrJunk,
@@ -11,7 +10,7 @@ import {
 import { isHorizontalTextTransform } from './pdfTextExtract';
 import { detectLegacyFonts, isConvertibleLegacyFont } from './legacyFontDetector';
 import { detectTextLines, ocrPoolSize, readAreas } from './ocr';
-import { tableCellSizes, withHeadingSizes } from './ocrLineGeometry';
+import { withHeadingSizes } from './ocrLineGeometry';
 import { mayShowText, type PtBox } from './pdfImageRects';
 import { getPageCount, getPageSize, renderPage, renderPageCanvas, setPdfBytes } from './pdfToImages';
 import type { ColorBox, Ruling } from './pdfRulings';
@@ -23,6 +22,7 @@ import {
   type OcrRotation,
 } from './rotatedScanOcr';
 import { detectRunningHeadersFooters } from './runningHeaders';
+import { MIN_ROW_CONFIDENCE, readsEnglish, slopeOfPage, withCellText } from './scanCells';
 import { isColouredInk, overlaps, scanGraphics, withScanLooks, type PagePixels, type ScanPicture } from './scanGraphics';
 import { withUnderlines } from './textUnderline';
 import { missingGlyphPagesOf, sharedPdfDocument } from './sharedPdfDocument';
@@ -240,8 +240,8 @@ export async function convertPdfToWord(
         // What is left of a page frame around a strip of paper is not a table.
         tables = tables.filter((table) => table.rows.length > 2 || pageLines.some((line) => overlaps(table, line)));
       }
-      pageLines = withUnderlines(withScanLooks(scan.pixels, withBullets(pageLines)), scan.rulings);
       if (!rotation) fills.push(...cellFills(scan.pixels, tables.flatMap((table) => table.cells)));
+      pageLines = withUnderlines(withScanLooks(scan.pixels, withBullets(pageLines), fills), scan.rulings);
     }
     // Boxes drawn around text (a framed note) keep their frame as a one-cell table.
     if (!rotation) tables = [...tables, ...textBoxes(detectBoxes(rulings), pageLines, tables, page.widthPt, page.heightPt)];
@@ -413,8 +413,6 @@ function clearPaper(rgba: Uint8ClampedArray, colouredOnly: boolean): void {
   }
 }
 
-/** How far inside its borders a cell is read, in pt, so border pixels are not read as text. */
-const CELL_INSET_PT = 3;
 
 /** Whether a page's images are a scan (see `isPureScanImageLayout`). */
 async function isScannedPage(bytes: Uint8Array, pageIndex: number): Promise<boolean> {
@@ -423,96 +421,6 @@ async function isScannedPage(bytes: Uint8Array, pageIndex: number): Promise<bool
   return isPureScanImageLayout(operators.fnArray, operators.argsArray, page.getViewport({ scale: 1 }), OPS);
 }
 
-/**
- * The page's lines with every line inside a table replaced by its cell's own reading: full-page
- * OCR runs a table row across its cells, while each cell read alone keeps its text in place. A
- * piece of a cell that reads as nothing on its own keeps the page's reading of it.
- */
-async function withCellText(
-  pageIndex: number,
-  pixels: PagePixels,
-  lines: readonly OcrLine[],
-  tables: readonly DetectedTable[],
-  rotation?: OcrRotation,
-): Promise<OcrLine[]> {
-  const inside = (line: OcrLine) => {
-    const x = line.xPt + line.wPt / 2;
-    const y = line.yPt + line.hPt / 2;
-    return tables.some((t) => x >= t.xPt && x <= t.xPt + t.wPt && y >= t.yPt && y <= t.yPt + t.hPt);
-  };
-  // Each row of a cell is read on its own; blank cells are not read at all.
-  const pieces = tables.flatMap((table, tableIndex) =>
-    table.cells.flatMap((cell) => {
-      const area = {
-        xPt: cell.xPt + CELL_INSET_PT,
-        yPt: cell.yPt + CELL_INSET_PT,
-        wPt: Math.max(1, cell.wPt - 2 * CELL_INSET_PT),
-        hPt: Math.max(1, cell.hPt - 2 * CELL_INSET_PT),
-      };
-      return cellPieces(pixels, area).map((ink) => ({ ink, tableIndex }));
-    }),
-  );
-  const readSizes: (number | undefined)[] = [];
-  const texts = await readAreas(
-    pageIndex,
-    pieces.map(({ ink }) => ink),
-    rotation,
-    readSizes,
-    { english: readsEnglish(lines), tight: true, minConfidence: MIN_ROW_CONFIDENCE },
-  );
-  // Font sizes from each piece's own OCR rows, as body text gets them (see tableCellSizes).
-  const sizes = tableCellSizes(pieces.map((_, i) => readSizes[i]), pieces.map(({ tableIndex }) => tableIndex));
-  const cellLines = pieces.flatMap(({ ink }, i): OcrLine[] => {
-    const read = texts[i]?.trim();
-    if (!read) return [];
-    const { xPt, yPt, wPt, hPt } = ink;
-    const fontSizePt = sizes[i];
-    return [
-      {
-        id: crypto.randomUUID(),
-        text: tidySerialHeading(read),
-        xPt,
-        yPt,
-        wPt,
-        hPt,
-        ...(fontSizePt !== undefined ? { fontSizePt } : {}),
-        source: 'ocr',
-      },
-    ];
-  });
-  const unread = pieces.flatMap(({ ink }, i) => (texts[i]?.trim() ? [] : [ink]));
-  return [...lines.filter((line) => !inside(line) || unread.some((ink) => readsPiece(line, ink))), ...cellLines];
-}
-
-/** Lowest confidence (0–100) at which the page's reading stands in for a cell that read as nothing. */
-const MIN_STAND_IN_CONFIDENCE = 60;
-/** Such a line is at most this many times the width of the cell's ink: wider ones ran across cells. */
-const STAND_IN_WIDTH = 1.25;
-
-/** Whether a line of the page's OCR is a sure reading of one piece of a cell, and of nothing else. */
-export function readsPiece(line: OcrLine, ink: PtBox): boolean {
-  const middle = { x: line.xPt + line.wPt / 2, y: line.yPt + line.hPt / 2 };
-  return (
-    (line.confidence ?? 0) >= MIN_STAND_IN_CONFIDENCE &&
-    line.wPt <= STAND_IN_WIDTH * ink.wPt &&
-    middle.x > ink.xPt &&
-    middle.x < ink.xPt + ink.wPt &&
-    middle.y > ink.yPt &&
-    middle.y < ink.yPt + ink.hPt
-  );
-}
-
-/** A page with this many lines read and no Hindi among them is English. */
-const ENGLISH_PAGE_LINES = 8;
-
-const readsEnglish = (lines: readonly OcrLine[]) =>
-  lines.length >= ENGLISH_PAGE_LINES && !lines.some((line) => /[\u0904-\u0939]/u.test(line.text));
-
-/**
- * Rows found by their ink are kept when read this surely (0–100): the ink is known to be a row of
- * text's height, so an unsure reading beats losing the row.
- */
-const MIN_ROW_CONFIDENCE = 40;
 /** How far around a ruled line its ink reaches, in pt. */
 const RULING_COVER_PT = 2;
 /** A row read where the page's OCR saw none has at least this many letters or digits. */
@@ -536,7 +444,7 @@ async function missedLines(
   const [marks, drawings] = [pictures.filter((picture) => picture.mark), pictures.filter((picture) => !picture.mark)];
   const rows = missedRows(pixels, lines, [...tables, ...drawings], [...borders, ...marks]);
   const sizes: (number | undefined)[] = [];
-  const texts = await readAreas(pageIndex, rows, undefined, sizes, { english: readsEnglish(lines), tight: true, minConfidence: MIN_ROW_CONFIDENCE });
+  const texts = await readAreas(pageIndex, rows, undefined, sizes, { english: readsEnglish(lines), tight: true, slope: slopeOfPage(lines), minConfidence: MIN_ROW_CONFIDENCE });
   return rows.flatMap((row, i): OcrLine[] => {
     const text = texts[i]?.trim() ?? '';
     if ((text.match(/[\p{L}\p{N}]/gu) ?? []).length < MIN_MISSED_LETTERS) return [];

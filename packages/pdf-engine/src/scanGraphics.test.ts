@@ -84,4 +84,14 @@ describe('withScanLooks', () => {
     expect(plain.font).toBeUndefined();
     expect(bold.font).toMatchObject({ bold: true, color: '2846be' });
   });
+
+  it('keeps light text light in a shaded cell, and readable outside one', () => {
+    const page = pageWith([
+      { x: 0, y: 10, w: 300, h: 30, rgb: [60, 90, 128], bar: 8 },
+      { x: 20, y: 20, w: 100, h: 10, rgb: [250, 250, 250] },
+    ]);
+    const heading = line('Light heading', 20, 20, 100, 10);
+    expect(withScanLooks(page, [heading], [{ xPt: 0, yPt: 10, wPt: 300, hPt: 30 }])[0].font).toMatchObject({ color: 'fafafa' });
+    expect(withScanLooks(page, [heading])[0].font?.color).toBe('3c5a80');
+  });
 });
