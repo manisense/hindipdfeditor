@@ -130,7 +130,7 @@ export function FillFormTool() {
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ filename: string; count: number } | null>(null);
+  const [done, setDone] = useState<{ file: File; count: number } | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const [viewWidthPx, setViewWidthPx] = useState(0);
 
@@ -220,7 +220,7 @@ export function FillFormTool() {
       const result = await fillPdfForm(bytes, widgets, values, { flatten }, renderFieldAppearance);
       const filename = `${file.name.replace(/\.pdf$/i, "") || "form"}-filled.pdf`;
       downloadPdfBlob(new Blob([result.bytes.slice()], { type: "application/pdf" }), filename);
-      setDone({ filename, count: result.changed });
+      setDone({ file: new File([result.bytes.slice()], filename, { type: "application/pdf" }), count: result.changed });
       trackToolEvent("export_success", "fill-form");
     } catch (err) {
       console.error("Filling the form failed", err);
@@ -248,6 +248,7 @@ export function FillFormTool() {
     <ToolShell
       tool={tool}
       compact={Boolean(file)}
+      filesForNextTool={() => (done ? [done.file] : file ? [file] : [])}
       steps={[
         { label: tx("Select PDF", "पीडीएफ चुनें"), active: step === 1, done: step > 1 },
         { label: tx("Fill", "भरें"), active: step === 2, done: step > 2 },
@@ -423,7 +424,7 @@ export function FillFormTool() {
         )}
         {done && (
           <AppStatus tone="success" title={tx("Your filled PDF is ready", "भरी हुई पीडीएफ तैयार है")}>
-            {tx(`Downloaded ${done.filename} with ${done.count} filled fields.`, `${done.filename} डाउनलोड हुई, ${done.count} भरे खानों के साथ।`)}
+            {tx(`Downloaded ${done.file.name} with ${done.count} filled fields.`, `${done.file.name} डाउनलोड हुई, ${done.count} भरे खानों के साथ।`)}
           </AppStatus>
         )}
       </div>

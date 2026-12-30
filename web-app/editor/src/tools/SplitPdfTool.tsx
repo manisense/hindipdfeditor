@@ -36,17 +36,17 @@ export function SplitPdfTool() {
   const [list, setList] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Bilingual | null>(null);
-  const [doneName, setDoneName] = useState<string | null>(null);
+  const [finished, setFinished] = useState<File | null>(null);
 
   const chosen = pagesFromList(list, pageCount);
   // An empty box is where everyone starts, so it is not shown as a mistake.
   const problem = chosen.problem && chosen.problem !== "empty" ? listProblem(chosen.problem, pageCount) : null;
 
-  const step = doneName ? 3 : file ? 2 : 1;
+  const step = finished ? 3 : file ? 2 : 1;
 
   const openFile = async (next: File) => {
     setError(null);
-    setDoneName(null);
+    setFinished(null);
     try {
       const count = await getPdfPageCount(next);
       trackToolEvent("pdf_open_success", "split");
@@ -63,7 +63,7 @@ export function SplitPdfTool() {
     if (!file || !chosen.pages) return;
     setBusy(true);
     setError(null);
-    setDoneName(null);
+    setFinished(null);
     try {
       const bytes = await extractPdfPages(file, chosen.pages);
       const base = file.name.replace(/\.pdf$/i, "") || "split";
@@ -72,7 +72,7 @@ export function SplitPdfTool() {
       const filename = `${base}-${pagesPart}.pdf`;
       downloadPdfBytes(bytes, filename);
       trackToolEvent("export_success", "split");
-      setDoneName(filename);
+      setFinished(new File([bytes.slice()], filename, { type: "application/pdf" }));
     } catch (err) {
       trackToolEvent("export_failed", "split");
       setError(openFailureMessage(err));
@@ -85,6 +85,7 @@ export function SplitPdfTool() {
     <ToolShell
       tool={tool}
       compact={Boolean(file)}
+      filesForNextTool={() => (finished ? [finished] : file ? [file] : [])}
       steps={[
         { label: tx("Select PDF", "पीडीएफ चुनें"), active: step === 1, done: step > 1 },
         { label: tx("Choose pages", "पेज चुनें"), active: step === 2, done: step > 2 },
@@ -121,7 +122,7 @@ export function SplitPdfTool() {
                   aria-describedby="split-pages-help"
                   onChange={(event) => {
                     setList(event.target.value);
-                    setDoneName(null);
+                    setFinished(null);
                   }}
                 />
               </label>
@@ -148,7 +149,7 @@ export function SplitPdfTool() {
                 small
                 onClick={() => {
                   setFile(null);
-                  setDoneName(null);
+                  setFinished(null);
                   setError(null);
                 }}
               />
@@ -165,12 +166,12 @@ export function SplitPdfTool() {
             {tx(error.en, error.hi)}
           </AppStatus>
         )}
-        {doneName && (
+        {finished && (
           <AppStatus
             tone="success"
             title={tx("Split PDF ready", "नई पीडीएफ तैयार")}
           >
-            {tx("Downloaded", "डाउनलोड हुई:")} {doneName}
+            {tx("Downloaded", "डाउनलोड हुई:")} {finished.name}
           </AppStatus>
         )}
       </div>

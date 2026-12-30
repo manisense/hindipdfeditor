@@ -24,7 +24,7 @@ const KB = 1024;
 type Result =
   | {
       kind: "smaller";
-      filename: string;
+      file: File;
       originalBytes: number;
       compressedBytes: number;
       pageCount: number;
@@ -89,7 +89,7 @@ export function CompressPdfTool() {
       trackToolEvent("export_success", "compress");
       setResult({
         kind: "smaller",
-        filename,
+        file: new File([made.bytes.slice()], filename, { type: "application/pdf" }),
         originalBytes,
         compressedBytes: made.bytes.length,
         pageCount: made.pageCount,
@@ -108,6 +108,7 @@ export function CompressPdfTool() {
     <ToolShell
       tool={tool}
       compact={Boolean(file)}
+      filesForNextTool={() => (result?.kind === "smaller" ? [result.file] : file ? [file] : [])}
       steps={[
         { label: tx("Select PDF", "पीडीएफ चुनें"), active: step === 1, done: step > 1 },
         { label: tx("Compress", "साइज कम करें"), active: step === 2, done: step > 2 },
@@ -235,7 +236,7 @@ export function CompressPdfTool() {
         )}
         {result?.kind === "smaller" && (
           <AppStatus tone="success" title={tx("Your smaller PDF is ready", "छोटी पीडीएफ तैयार है")}>
-            {tx("Downloaded", "डाउनलोड हुई:")} {result.filename} ·{" "}
+            {tx("Downloaded", "डाउनलोड हुई:")} {result.file.name} ·{" "}
             {tx(`${result.pageCount} page${result.pageCount === 1 ? "" : "s"}`, `${result.pageCount} पेज`)} ·{" "}
             {formatBytes(result.originalBytes)} → {formatBytes(result.compressedBytes)}.{" "}
             {result.keepsText

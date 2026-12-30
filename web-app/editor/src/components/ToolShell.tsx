@@ -19,9 +19,10 @@ import {
   Crop,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 
 import { useLanguage } from "../lib/i18n";
+import { canTakeFiles, SHARED_PARAM, storeFilesForTool } from "../lib/sharedFiles";
 import { ToolGuide } from "./ToolGuide";
 import { TOOL_HINDI_NAMES, TOOLS, toolHref, type ToolId, type ToolMeta } from "../lib/tools";
 import "./ToolShell.css";
@@ -51,6 +52,11 @@ type Props = {
   steps?: Step[];
   actions?: ReactNode;
   compact?: boolean;
+  /**
+   * The files another tool should open when it is chosen from the row of tools: the finished PDF
+   * once there is one, otherwise the opened files. Read when a tool is chosen.
+   */
+  filesForNextTool?: () => File[];
   children: ReactNode;
 };
 
@@ -78,6 +84,7 @@ export function ToolShell({
   steps,
   actions,
   compact = false,
+  filesForNextTool,
   children,
 }: Props) {
   const { lang, setLang, isHindi } = useLanguage();
@@ -95,6 +102,19 @@ export function ToolShell({
 
   const toggleLanguage = () => {
     setLang(lang === "en" ? "hi" : "en");
+  };
+
+  /** Each tool is its own page, so the open file is stored for the next one before leaving. */
+  const switchTool = (event: MouseEvent<HTMLAnchorElement>, id: ToolId) => {
+    // Opening in a new tab, or the current tool again, starts without a file.
+    if (id === tool?.id || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const files = filesForNextTool?.() ?? [];
+    if (!canTakeFiles(id, files)) return;
+    event.preventDefault();
+    const href = toolHref(id);
+    void storeFilesForTool(files).then((stored) => {
+      window.location.assign(stored ? `${href}?${SHARED_PARAM}=1` : href);
+    });
   };
 
   const toolDisplayTitle = tool
@@ -167,6 +187,7 @@ export function ToolShell({
                 <a
                   key={item.id}
                   href={toolHref(item.id)}
+                  onClick={(event) => switchTool(event, item.id)}
                   className={item.id === tool.id ? "is-active" : ""}
                   aria-current={item.id === tool.id ? "page" : undefined}
                 >

@@ -353,6 +353,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
 
   const document = useEditStore((s) => s.document);
   const [exportedSnapshot, setExportedSnapshot] = useState<string | null>(null);
+  const [exportedFile, setExportedFile] = useState<File | null>(null);
   const [discardVisible, setDiscardVisible] = useState(false);
   /** Pages were moved, turned, deleted or added since the last export. */
   const [pagesChanged, setPagesChanged] = useState(false);
@@ -1733,6 +1734,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
       const filename = `${baseName}-edited.pdf`;
       downloadPdfBlob(blob, filename);
       setExportedSnapshot(snapshotToExport);
+      setExportedFile(new File([blob], filename, { type: "application/pdf" }));
       setPagesChanged(false);
       setStatus({ state: "saved", filename });
       trackToolEvent("export_success", toolId);
@@ -1823,6 +1825,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     setPagesOpen(false);
     setDiscardVisible(false);
     setExportedSnapshot(null);
+    setExportedFile(null);
     pendingEditRequestRef.current += 1;
     dismissOnlyGestureRef.current = false;
     closeDocument();
@@ -1844,6 +1847,20 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     await openPdfFile(new File([bytes.slice().buffer], draft.sourceName, { type: "application/pdf" }), draft);
   };
 
+  /** A file from another tool: when unexported edits are kept for that same file, they come back. */
+  const openHandedOverFile = async (file: File) => {
+    const draft = await drafts.draftFor(file);
+    await openPdfFile(file, draft ?? undefined);
+  };
+
+  /** The exported PDF while it has every change; before that, the opened PDF without its edits. */
+  const filesForNextTool = () => {
+    if (!document) return [];
+    if (exportedFile && !dirty) return [exportedFile];
+    const bytes = getPdfBytes();
+    return bytes ? [new File([bytes.slice()], document.sourceName, { type: "application/pdf" })] : [];
+  };
+
   const handleCloseDocument = () => {
     if (status.state === "saving" || translating || enhancingPage !== null)
       return;
@@ -1855,6 +1872,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
     <ToolShell
       tool={tool}
       compact={Boolean(document)}
+      filesForNextTool={filesForNextTool}
       steps={[
         {
           label: tx("Select PDF", "पीडीएफ चुनें"),
@@ -1929,7 +1947,7 @@ export function EditPdfTool({ toolId = "edit" }: { toolId?: "edit" | "organize" 
                   )
             }
             buttonLabel={tx("Select PDF", "पीडीएफ चुनें")}
-            onFiles={(files) => void openPdfFile(files[0])}
+            onFiles={(files, handedOver) => void (handedOver ? openHandedOverFile(files[0]) : openPdfFile(files[0]))}
             disabled={status.state === "saving"}
           />
           {status.state === "error" && (

@@ -87,6 +87,15 @@ export function useDraftAutosave({ document, dirty, detected, detectionKey, pair
       setKeptDraft(null);
       void clearDraft();
     },
+    /** The kept draft when it was made on exactly this file, otherwise null. */
+    async draftFor(file: File): Promise<Draft | null> {
+      const draft = await loadDraft();
+      if (!draft || draft.sourceName !== file.name) return null;
+      const kept = await loadDraftPdf(draft);
+      if (!kept || kept.length !== file.size) return null;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      return bytes.every((byte, i) => byte === kept[i]) ? draft : null;
+    },
     /** The PDF of the kept draft; when it cannot be read the draft is dropped and null returned. */
     async keptDraftPdf(draft: Draft): Promise<Uint8Array | null> {
       const bytes = await loadDraftPdf(draft);

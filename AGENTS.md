@@ -91,6 +91,7 @@ All AI agents, subagents, and sessions must strictly and explicitly follow `desi
 - **Public routing follows the shared manifest.** `web-app/tool-routes.json` owns `/tools/` entries; `/` and `/hi/` are genuine language equivalents. Root-level and Hindi tool URLs from ADR 0010 are compatibility redirects, preserving language and task parameters. `check-publish.mjs` and migration tests must pass. Do not invent translated SEO alternates for UI toggles. See web ADR 0005.
 - **Articles are researched and hand-written.** The daily article bot's schedule stays off. Do not re-enable it or bulk-generate templated pages. When an article changes, bump its `dateModified` (the build copies it into the sitemap) and update the hub card, the home card if there is one, `llms.txt` and `scripts/seo-keyword-queue.json`.
 - **Articles are credited to Manish** (Person `@id` `https://hindipdfeditor.com/about/#manish`, described on `/about/`). Keep the visible byline and the JSON-LD author in sync when adding articles.
+- **The open file follows the visitor between tools** (web ADR 0042). A new tool passes `filesForNextTool` to `ToolShell` (its finished PDF, otherwise the opened files) and is covered by `canTakeFiles`.
 - **Hindi pages use Hindi UI.** New tool strings go through `useTx(en, hi)` in `web-app/editor/src/lib/i18n.tsx`.
 
 ## Performance constraints
