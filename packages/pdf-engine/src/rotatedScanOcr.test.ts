@@ -175,3 +175,11 @@ describe('scan-page PDF-to-Word layout guards', () => {
     expect(fs.statSync(rotatedFixturePath).size).toBeGreaterThan(10_000);
   });
 });
+
+it('tries turning a page whose many scraps hold a few sure words', () => {
+  const read = (text: string, confidence: number, sureWordShare: number): RecognizedLine => ({ text, x: 0, y: 0, width: 20, height: 20, confidence, sureWordShare });
+  const scraps = Array.from({ length: 60 }, () => read('=', 40, 0));
+  const chance = Array.from({ length: 6 }, () => read('oF', 90, 1));
+  expect(shouldTryRotatedOcr([...scraps, ...chance])).toBe(true);
+  expect(shouldTryRotatedOcr(Array.from({ length: 8 }, () => read('Name of the shop', 80, 0.75)))).toBe(false);
+});

@@ -30,3 +30,13 @@ describe('withoutPageFrames', () => {
     expect(withoutPageFrames(tables, text, 595, 842)).toEqual(tables);
   });
 });
+
+it('does not take the stems and underline of a heading for a table', () => {
+  // A 14 pt heading at 490: the rule under it and the bottoms of its letters.
+  const grid = [...[497, 505].map((y) => h(y, 50, 150)), ...[50, 100, 150].map((x) => v(x, 497, 505))];
+  const table = detectTables([...[100, 130].map((y) => h(y, 50, 150)), ...[50, 100, 150].map((x) => v(x, 100, 130))]);
+  const cut = { ...table[0], yPt: 497, hPt: 8, rows: [497, 505] };
+  const heading = { ...line('Payment', 50, 492), hPt: 14 };
+  expect(withoutPageFrames([cut, ...table], [heading, line('cell', 60, 110)], 595, 842)).toEqual(table);
+  expect(detectTables(grid).every((found) => withoutPageFrames([found], [heading], 595, 842).length === 0)).toBe(true);
+});

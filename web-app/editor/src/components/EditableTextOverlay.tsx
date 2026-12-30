@@ -249,8 +249,11 @@ export function EditableTextOverlay({
         fontWeight: cssWeight(edit.fontWeight),
         fontStyle: edit.fontStyle ?? 'normal',
         ...(edit.strokeEm && !showsOriginal ? { WebkitTextStroke: `${edit.strokeEm * fontSizePx}px ${edit.color}` } : {}),
-        // Squeezed to the original's width from the left edge; laid out unscaled, so wider.
-        ...(edit.scaleX && edit.scaleX !== 1 ? { transform: `scaleX(${edit.scaleX})`, transformOrigin: '0 0' } : {}),
+        // Squeezed to the original's width from the left edge (laid out unscaled, so wider), and on
+        // the slope of a page scanned askew.
+        ...((edit.scaleX && edit.scaleX !== 1) || edit.slope
+          ? { transform: `matrix(${edit.scaleX ?? 1}, ${(edit.slope ?? 0) * (edit.scaleX ?? 1)}, 0, 1, 0, 0)`, transformOrigin: '0 0' }
+          : {}),
         width: widthPx === undefined ? undefined : widthPx / (edit.scaleX ?? 1),
       }}
       rows={1}

@@ -213,3 +213,36 @@ it("erases a headline with only a few thin stems, and keeps an underline", () =>
   expect(at(40, 12)).toBe(245);
   expect(at(40, 28)).toBe(20);
 });
+
+it("fills a shaded table cell with its own shade, not the paper past its border", () => {
+  const [width, height] = [90, 60];
+  const { rgba, paint, at } = region(width, height);
+  for (let y = 21; y < height; y++) for (let x = 0; x < width; x++) paint(x, y, 215); // the shaded row
+  for (let x = 0; x < width; x++) for (const y of [19, 20]) paint(x, y, 20); // its top border
+  for (let y = 25; y < 41; y++) for (let x = 20; x < 70; x += 8) for (const k of [0, 1, 2]) paint(x + k, y, 20); // letters
+  eraseInkKeepingLines(rgba, width, height, { topPx: 25, bottomPx: 41, lineHeightPx: 16 });
+  for (let y = 22; y < 44; y++) for (let x = 18; x < 74; x++) expect(Math.abs(at(x, y) - 215)).toBeLessThan(4);
+  expect(at(40, 20)).toBe(20);
+  expect(at(40, 15)).toBe(245);
+});
+
+it("keeps a border that crosses a region too narrow for a long run", () => {
+  const { rgba, paint, at } = region(36, 60);
+  for (let x = 0; x < 36; x++) paint(x, 14, 20); // border
+  for (let y = 20; y < 44; y++) for (const x of [14, 15, 16]) paint(x, y, 20); // a "1"
+  eraseInkKeepingLines(rgba, 36, 60, { topPx: 20, bottomPx: 44, lineHeightPx: 24 });
+  expect(at(18, 14)).toBe(20);
+  expect(at(15, 30)).toBe(245);
+});
+
+it("keeps a rule that steps between two rows once a sloping page is levelled", () => {
+  const [width, height] = [160, 60];
+  const paintAll = (levelledPage: boolean) => {
+    const { rgba, paint, at } = region(width, height);
+    for (let x = 0; x < width; x++) paint(x, x % 60 < 30 ? 13 : 14, 20);
+    for (let y = 20; y < 44; y++) for (let x = 20; x < 140; x += 12) for (const k of [0, 1, 2]) paint(x + k, y, 20);
+    eraseInkKeepingLines(rgba, width, height, { topPx: 20, bottomPx: 44, lineHeightPx: 24, levelled: levelledPage });
+    return Array.from({ length: width }, (_, x) => at(x, x % 60 < 30 ? 13 : 14));
+  };
+  expect(paintAll(true).every((value) => value === 20)).toBe(true);
+});

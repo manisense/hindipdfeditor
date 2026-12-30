@@ -17,6 +17,8 @@ const NOISE_CONFIDENCE = 30;
 const WHOLE_WORD_RE = /[\p{L}\p{M}]{4}|\p{N}{4}/u;
 /** This many rows in pieces, or unsure lines, make a page a form or a design. */
 const MIN_FORM_SIGNS = 2;
+/** A dotted or ruled blank for a value: the label, blank and value are often read as one line. */
+const BLANK_RE = /\.{3}|…|_{3}/u;
 /** Share (0–1) of a box another must cover to be a reading of the same place. */
 const SAME_PLACE = 0.5;
 /** Share (0–1) of a doubtful Hindi line that must be read in English to replace it: less leaves a Hindi label out. */
@@ -32,7 +34,7 @@ const hasDevanagari = (text: string) => /[\u0900-\u097f]/u.test(text);
 
 /**
  * Whether a scanned page looks like a form, certificate or other design worth a second reading:
- * several rows with separate pieces side by side, or several lines read unsurely. Pages with text of
+ * several rows with separate pieces side by side or blanks to fill, or several lines read unsurely. Pages with text of
  * their own and pages read turned never do.
  *
  * @param lines The page's OCR lines, in pt.
@@ -41,7 +43,8 @@ export function looksLikeForm(lines: readonly OcrLine[]): boolean {
   if (lines.some((line) => line.source !== 'ocr' || line.rotation !== undefined)) return false;
   const split = lines.filter((line, i) => lines.some((other, k) => k > i && sameRow(line, other) && across(line, other) === 0)).length;
   const unsure = lines.filter((line) => (line.confidence ?? 100) < UNSURE_LINE_CONFIDENCE).length;
-  return split >= MIN_FORM_SIGNS || unsure >= MIN_FORM_SIGNS;
+  const blanks = lines.filter((line) => BLANK_RE.test(line.text)).length;
+  return split + blanks >= MIN_FORM_SIGNS || unsure >= MIN_FORM_SIGNS;
 }
 
 /**
@@ -96,4 +99,27 @@ export function withoutEditedLine(lines: readonly OcrLine[], edited: OcrLine): O
 export function withFieldsRead(before: readonly OcrLine[], now: readonly OcrLine[], pieces: readonly OcrLine[]): OcrLine[] {
   const taken = before.filter((line) => !now.some((other) => other.id === line.id));
   return withSparseLines(now, pieces.filter((piece) => !taken.some((line) => samePlace(line, piece))));
+}
+
+/**
+ * The page's lines now with a later reading of the page worked in: what it left out goes, what it
+ * found is added, but not where the user has taken text to edit since.
+ *
+ * @param before The page's lines when the reading was asked for, in pt.
+ * @param now Its lines now, in pt: those before without the ones being edited.
+ * @param read The later reading's lines, in pt; lines it kept have their ids.
+ * @param edited Further lines taken to edit, before the reading was asked for, in pt.
+ */
+export function withLaterReading(
+  before: readonly OcrLine[],
+  now: readonly OcrLine[],
+  read: readonly OcrLine[],
+  edited: readonly OcrLine[] = [],
+): OcrLine[] {
+  const ids = (lines: readonly OcrLine[]) => new Set(lines.map((line) => line.id));
+  const [beforeIds, nowIds, readIds] = [ids(before), ids(now), ids(read)];
+  const taken = [...edited, ...before].filter((line) => !nowIds.has(line.id));
+  const kept = now.filter((line) => !beforeIds.has(line.id) || readIds.has(line.id));
+  const added = read.filter((line) => !beforeIds.has(line.id) && !taken.some((other) => samePlace(line, other)));
+  return [...kept, ...added].sort((a, b) => a.yPt - b.yPt || a.xPt - b.xPt);
 }

@@ -36,6 +36,7 @@ import {
 } from '@cantoo/pdf-lib';
 
 import type { Matrix } from './contentStreamText';
+import { multiplyMatrices } from './editorUserSpace';
 import { isSerifFamily } from './fontAsset';
 import { cssWeight } from './fontWeight';
 import {
@@ -155,17 +156,6 @@ export function parseCssColorRgb(color: string): [number, number, number] {
     ];
   }
   return [0.067, 0.067, 0.067];
-}
-
-function multiplyMatrices(a: Matrix, b: Matrix): Matrix {
-  return [
-    a[0] * b[0] + a[2] * b[1],
-    a[1] * b[0] + a[3] * b[1],
-    a[0] * b[2] + a[2] * b[3],
-    a[1] * b[2] + a[3] * b[3],
-    a[0] * b[4] + a[2] * b[5] + a[4],
-    a[1] * b[4] + a[3] * b[5] + a[5],
-  ];
 }
 
 function toHex4(n: number): string {

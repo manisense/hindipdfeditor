@@ -167,7 +167,11 @@ export function rasteriseMeasuredLayouts(
 
     const canvas = document.createElement('canvas');
     canvas.width = Math.ceil(containerWidthPx * Math.max(1, scaleX));
-    canvas.height = Math.ceil(containerHeightPx);
+    // Text on a slope climbs above or falls below its box, about the box's left edge.
+    const slope = edit.slope ?? 0;
+    const climbs = [-slope * padPx, slope * (canvas.width - padPx)];
+    const above = Math.ceil(Math.max(0, ...climbs.map((climb) => -climb)));
+    canvas.height = Math.ceil(containerHeightPx) + above + Math.ceil(Math.max(0, ...climbs));
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Canvas 2D context unavailable');
     context.font = `normal ${weight} ${fontPx}px ${cssFontStack(family)}`;
@@ -186,7 +190,8 @@ export function rasteriseMeasuredLayouts(
       // Horizontal scale about the text box's left edge, with the synthetic italic shear.
       const shear = edit.fontStyle === 'italic' ? SYNTHETIC_ITALIC_SHEAR : 0;
       context.save();
-      context.setTransform(scaleX, 0, -shear, 1, padPx + (line.left - padPx) * scaleX + shear * baseline, 0);
+      const left = (line.left - padPx) * scaleX + shear * baseline;
+      context.setTransform(scaleX, slope * scaleX, -shear, 1 - slope * shear, padPx + left, above + slope * left);
       paint(line.text, 0, baseline);
       context.restore();
     });
@@ -194,7 +199,7 @@ export function rasteriseMeasuredLayouts(
     result.set(edit.id, {
       png: dataUrlBytes(canvas.toDataURL('image/png')),
       xPt: edit.xPt - padPt,
-      yPt: edit.yPt - padPt,
+      yPt: edit.yPt - padPt - above / TEXT_RENDER_PX_PER_PT,
       wPt: canvas.width / TEXT_RENDER_PX_PER_PT,
       hPt: canvas.height / TEXT_RENDER_PX_PER_PT,
     });

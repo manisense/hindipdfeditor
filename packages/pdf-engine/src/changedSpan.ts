@@ -165,14 +165,14 @@ export function applyChangedSpans(
     }
     replaced.set(mask.id, { ...mask, xPt: clearStart, wPt: clearEnd - clearStart });
     // A narrowed span is a single run of words: drop the wrap width so it is not re-wrapped.
-    const narrowed: TextEdit = { ...edit, xPt: textX, text: span.text };
+    const narrowed: TextEdit = { ...edit, xPt: textX, yPt: edit.yPt + (edit.slope ?? 0) * (textX - edit.xPt), text: span.text };
     delete narrowed.widthPt;
     const available = clearEnd - textX;
     if (needed > available && available > 0) {
       const scale = Math.max(1 - MAX_SPAN_SHRINK, available / needed);
       const ratio = baselineRatio?.(edit) ?? 1;
       narrowed.fontSizePt = edit.fontSizePt * scale;
-      narrowed.yPt = edit.yPt + ratio * (edit.fontSizePt - narrowed.fontSizePt);
+      narrowed.yPt += ratio * (edit.fontSizePt - narrowed.fontSizePt);
     }
     replaced.set(edit.id, narrowed);
   }

@@ -47,3 +47,15 @@ export function toUserRect(editorToUser: Matrix, rect: EditorRect): UserRect {
     y1: Math.max(...corners.map(([, y]) => y)),
   };
 }
+
+/** The affine matrix that applies `b` first, then `a` (unitless; translation in the same units). */
+export function multiplyMatrices(a: Matrix, b: Matrix): Matrix {
+  return [
+    a[0] * b[0] + a[2] * b[1],
+    a[1] * b[0] + a[3] * b[1],
+    a[0] * b[2] + a[2] * b[3],
+    a[1] * b[2] + a[3] * b[3],
+    a[0] * b[4] + a[2] * b[5] + a[4],
+    a[1] * b[4] + a[3] * b[5] + a[5],
+  ];
+}

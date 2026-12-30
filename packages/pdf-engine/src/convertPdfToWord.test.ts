@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { readsPiece, withBullets } from './convertPdfToWord';
+import { withBullets } from './convertPdfToWord';
 import type { OcrLine } from './model';
+import { readsPiece } from './scanCells';
 
 const line = (text: string, over: Partial<OcrLine> = {}): OcrLine => ({
   id: text,

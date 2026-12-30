@@ -13,6 +13,7 @@ import {
   ptToImagePx,
 } from "./coordinateMath";
 import { agreedCellNumber, cleanCellReading, mergeCellReadings, tidyCellDates } from "./cellReading";
+import { invertColors, isLightOnDark } from "./inkEraser";
 import { eraseCellBorders } from "./rasterRulings";
 import { aiApiClient } from "./aiApiClient";
 import { warmLanguageData } from "./ocrLanguageData";
@@ -33,6 +34,7 @@ import {
 } from "./embeddedTextVerification";
 import { coversLine, isEnglishPage, isSureHindiWord, isUnreadableOcrLine, mergeOcrLines, mergeWordReadings, type RecognizedWord } from "./mergeOcrLines";
 import { bboxKey, fontSizeOfCellRowHeight, fontSizeOfRowHeight, hocrLines, linePieces, textBandOfLine } from "./ocrLineGeometry";
+import { pageSlope } from "./pageTilt";
 import { looksLikeForm } from "./sparseLines";
 import {
   hasFailedFont,
@@ -351,6 +353,7 @@ function toOcrLines(
   lines: RecognizedLine[],
   page: PageState,
   rotation?: OcrRotation,
+  slope?: number,
 ): OcrLine[] {
   return lines
     // Pages read turned read less surely throughout, so their unsure lines are often real.
@@ -388,6 +391,7 @@ function toOcrLines(
           : {}),
         ...(line.confidence !== undefined ? { confidence: line.confidence } : {}),
         ...(rotation !== undefined ? { rotation } : {}),
+        ...(slope !== undefined ? { slope } : {}),
       };
     });
 }
@@ -713,6 +717,7 @@ export async function detectTextImageLines(page: PageState, lines: readonly OcrL
  * @param options.english The page has no Hindi: only the English model reads.
  * @param options.tight The areas fit closely around text inside any borders: there are none to erase
  *   (a row of letters filling its area looks like one).
+ * @param options.slope The page's tilt, rise over run (see `pageSlope`).
  * @param options.minConfidence Lowest confidence (0–100) at which a Latin reading is kept.
  * @returns Each area's text, or null when nothing readable was found.
  */
@@ -721,10 +726,10 @@ export function readAreas(
   areas: ImageBox[],
   rotation?: OcrRotation,
   sizes?: (number | undefined)[],
-  { english = false, tight = false, minConfidence }: { english?: boolean; tight?: boolean; minConfidence?: number } = {},
+  { english = false, tight = false, slope, minConfidence }: { english?: boolean; tight?: boolean; slope?: number; minConfidence?: number } = {},
 ): Promise<(string | null)[]> {
   return areas.length > 0
-    ? readImageRows(pageIndex, areas, { bothLanguages: true, rotation, sizes, english, tight, minConfidence })
+    ? readImageRows(pageIndex, areas, { bothLanguages: true, rotation, sizes, english, tight, slope, minConfidence })
     : Promise.resolve([]);
 }
 
@@ -737,10 +742,20 @@ function hasDevanagariLetters(text: string): boolean {
 const TEXT_IMAGE_PX_PER_PT = 4;
 /** White added around a tight crop that read as nothing, in px: without it a lone digit is taken for noise. */
 const EXTRA_MARGIN_PX = 18;
+/** Text climbing less than this across a crop, in px, is read as it is: levelling it would only blur it. */
+const MIN_CLIMB_PX = 2;
+/** Rows at the top and bottom of a tight crop that hold only its background, in px (see PAD_PT in cellRows.ts). */
+const TIGHT_RIM_PX = 4;
 /** Lowest Tesseract confidence (0–100) at which an image row's reading is kept. */
 const MIN_TEXT_IMAGE_CONFIDENCE = 35;
 /** The same for readings with no Devanagari. */
 const MIN_LATIN_TEXT_IMAGE_CONFIDENCE = 60;
+
+/**
+ * A cell the English model reads this surely (0–100) holds no Hindi: its junk for Hindi words read
+ * at most 62 on scans, so a cell with a date and a weekday stays below this.
+ */
+const SURE_ENGLISH_CONFIDENCE = 85;
 
 /** How {@link readImageRows} reads (see there). */
 type ImageRowReadOptions = {
@@ -751,6 +766,8 @@ type ImageRowReadOptions = {
   english?: boolean;
   /** The areas hold no table borders to erase. */
   tight?: boolean;
+  /** The page's tilt, rise over run (see `pageSlope`): areas are read levelled. */
+  slope?: number;
   /** Lowest confidence (0–100) at which a reading with no Devanagari is kept. */
   minConfidence?: number;
   /** Filled with each row's font size, in pt, when OCR found its rows. */
@@ -773,7 +790,7 @@ type ImageRowReadOptions = {
 async function readImageRows(
   pageIndex: number,
   rows: ImageBox[],
-  { bothLanguages = false, rotation, englishOnly = false, english: englishPage = false, tight = false, minConfidence = MIN_LATIN_TEXT_IMAGE_CONFIDENCE, sizes }: ImageRowReadOptions = {},
+  { bothLanguages = false, rotation, englishOnly = false, english: englishPage = false, tight = false, slope, minConfidence = MIN_LATIN_TEXT_IMAGE_CONFIDENCE, sizes }: ImageRowReadOptions = {},
 ): Promise<(string | null)[]> {
   const renderedCanvas = await renderPageCanvas(pageIndex, TEXT_IMAGE_PX_PER_PT);
   const pageCanvas = rotation ? rotateCanvas(renderedCanvas, rotation) : renderedCanvas;
@@ -794,7 +811,17 @@ async function readImageRows(
       eraseCellBorders(cell.data, strip.w, strip.h, TEXT_IMAGE_PX_PER_PT);
       context.putImageData(cell, margin, margin);
     }
-    return crop;
+    if (tight) {
+      const row = context.getImageData(margin, margin, strip.w, strip.h);
+      // A tight area has background all round its text: its edge rows tell a dark cell with light text.
+      if (isLightOnDark(row.data, strip.w, strip.h, { x0: 0, x1: strip.w, y0: TIGHT_RIM_PX, y1: strip.h - TIGHT_RIM_PX })) {
+        invertColors(row.data);
+        toWhitePaper(row.data);
+        context.putImageData(row, margin, margin);
+      }
+    }
+    // Short text on a tilted page is read right but too unsurely to keep unless it is level.
+    return slope && Math.abs(slope) * strip.w >= MIN_CLIMB_PX ? levelledCrop(crop, slope) : crop;
   });
   const tidyReading = (raw: string) =>
     trimOcrBorderNoise(raw.replace(/[\u200c\u200d]/gu, "").replace(/\s+/gu, " ")).normalize("NFC").trim();
@@ -862,9 +889,10 @@ async function readImageRows(
         : "eng";
     // A date with its weekday needs both models: digits from English, the Hindi word from Hindi.
     // Each is unsure of the whole cell, so the readings are merged before the confidence cut; a
-    // merge made only of numbers and dictionary words stands on its own.
+    // merge made only of numbers and dictionary words stands on its own. A cell English reads surely
+    // is English: the Hindi model's junk for it can be a word (Amount read as जाए).
     const merged =
-      hasDevanagariLetters(hindi.raw) && english.raw
+      hasDevanagariLetters(hindi.raw) && english.raw && !(winner === "eng" && english.confidence >= SURE_ENGLISH_CONFIDENCE)
         ? mergeCellReadings(hindi.raw, english.raw, winner, (word) => speller?.isKnown(word) ?? false)
         : null;
     if (merged?.sure) return merged.text;
@@ -884,6 +912,20 @@ async function readImageRows(
   return Promise.all(
     crops.map(async (crop, index) => (await readCrop(crop, index)) ?? (tight ? readCrop(withMoreMargin(crop), index) : null)),
   );
+}
+
+/** A copy of a crop with text of this slope (rise over run, positive falls to the right) made level. */
+function levelledCrop(crop: HTMLCanvasElement, slope: number): HTMLCanvasElement {
+  const copy = document.createElement("canvas");
+  copy.width = crop.width;
+  copy.height = crop.height;
+  const context = copy.getContext("2d");
+  if (!context) throw new Error("Canvas 2D context unavailable");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, copy.width, copy.height);
+  context.setTransform(1, -slope, 0, 1, 0, (slope * crop.width) / 2);
+  context.drawImage(crop, 0, 0);
+  return copy;
 }
 
 /** A copy of a crop with more white around it. */
@@ -908,7 +950,13 @@ function onWhitePaper(crop: HTMLCanvasElement): HTMLCanvasElement {
   if (!context) throw new Error("Canvas 2D context unavailable");
   context.drawImage(crop, 0, 0);
   const image = context.getImageData(0, 0, copy.width, copy.height);
-  const { data } = image;
+  toWhitePaper(image.data);
+  context.putImageData(image, 0, 0);
+  return copy;
+}
+
+/** Makes the lightest common tone of RGBA pixels white and their ink black, in grey, in place. */
+function toWhitePaper(data: Uint8ClampedArray): void {
   const lumas = new Uint8Array(data.length / 4);
   for (let p = 0; p < lumas.length; p++) lumas[p] = 0.299 * data[p * 4] + 0.587 * data[p * 4 + 1] + 0.114 * data[p * 4 + 2];
   const sorted = [...lumas].sort((a, b) => a - b);
@@ -918,8 +966,6 @@ function onWhitePaper(crop: HTMLCanvasElement): HTMLCanvasElement {
     const value = Math.max(0, Math.min(255, ((lumas[p] - ink) / (paper - ink)) * 255));
     data[p * 4] = data[p * 4 + 1] = data[p * 4 + 2] = value;
   }
-  context.putImageData(image, 0, 0);
-  return copy;
 }
 
 async function loadImageCanvas(imageUri: string): Promise<HTMLCanvasElement> {
@@ -981,8 +1027,12 @@ export async function readFormFields(page: PageState, lines: readonly OcrLine[])
     ...page,
     imagePxWidth: canvas.width,
     imagePxHeight: canvas.height,
-  });
+  }, undefined, lines[0]?.slope);
 }
+
+/** How far askew a page was scanned (see `pageSlope`), from both models' readings of it. */
+const slopeOf = (...pages: TesseractPage[]) =>
+  pageSlope(pages.flatMap((page) => (page.blocks ?? []).flatMap((block) => block.paragraphs.flatMap((paragraph) => paragraph.lines))));
 
 /**
  * Full-page scan OCR. Normal upright scans finish after the initial 0° Hindi + English pass with
@@ -997,17 +1047,18 @@ async function recognizeFullPage(imaged: PageState): Promise<OcrLine[]> {
   ]);
   const devanagariLines = tesseractPageToRecognized(hindiPage);
   const uprightMerged = mergePageReadings(hindiPage, latinPage);
+  const upright = () => toOcrLines(uprightMerged, imaged, undefined, slopeOf(hindiPage, latinPage));
   if (!shouldTryRotatedOcr(uprightMerged)) {
-    return toOcrLines(uprightMerged, imaged);
+    return upright();
   }
 
   try {
     const sourceCanvas = await loadImageCanvas(imaged.backgroundImageUri);
     const ctx = sourceCanvas.getContext("2d");
-    if (!ctx) return toOcrLines(uprightMerged, imaged);
+    if (!ctx) return upright();
     const { data } = ctx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
     if (!hasPageInk(data, sourceCanvas.width, sourceCanvas.height)) {
-      return toOcrLines(uprightMerged, imaged);
+      return upright();
     }
 
     const uri90 = rotateCanvas(sourceCanvas, 90).toDataURL("image/jpeg", 0.92);
@@ -1060,7 +1111,7 @@ async function recognizeFullPage(imaged: PageState): Promise<OcrLine[]> {
   } catch (error) {
     console.warn("Rotated scan OCR retry failed; keeping 0° result", error);
   }
-  return toOcrLines(uprightMerged, imaged);
+  return upright();
 }
 
 async function readPageLines(

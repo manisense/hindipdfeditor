@@ -17,11 +17,12 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { pdfjsDocumentParams } from './pdfjsParams';
 
 import type { Matrix } from './contentStreamText';
-import { invertMatrix, toUserRect, type EditorRect } from './editorUserSpace';
+import { invertMatrix, multiplyMatrices, toUserRect, type EditorRect } from './editorUserSpace';
 import { loadOutputDocument } from './outputDocument';
 import { applyChangedSpans } from './changedSpan';
 import { baselineOffsetRatio, loadFontFor, measureTextWidthPt } from './fontAsset';
-import { cleanedRegionCanvas } from './regionCleaner';
+import { levelled, shiftAt } from './pageTilt';
+import { cleanedRegionCanvas, pxLineBand } from './regionCleaner';
 import { isHighlight, isWhiteout, patchesBackground, removesTextUnder } from './maskKinds';
 import { removePageText } from './pdfTextRemoval';
 import { measureTextEditLayouts, rasteriseMeasuredLayouts, rasteriseTextEdits } from './textRaster';
@@ -102,7 +103,7 @@ async function cleanedPatches(
   pdfBytes: Uint8Array,
   pageIndex: number,
   rects: PatchRect[],
-): Promise<Uint8Array[]> {
+): Promise<Patch[]> {
   const doc = await pdfjs.getDocument(pdfjsDocumentParams(pdfBytes.slice())).promise;
   try {
     const page = await doc.getPage(pageIndex + 1);
@@ -121,6 +122,9 @@ async function cleanedPatches(
   }
 }
 
+/** A cleaned region as PNG, and the area its pixels cover, in pt: the region asked for, rounded to whole pixels. */
+type Patch = { png: Uint8Array; rect: EditorRect };
+
 /** Region to clean, in pt, with the edited lines' place on a scan when known. */
 type PatchRect = EditorRect & Pick<MaskEdit, 'lineBand'>;
 
@@ -135,7 +139,7 @@ const patchOrigin = (rect: PatchRect, pxPerPt: number): [number, number] => [
  * regions that overlap then agree, and are opaque (PDF viewers can draw dark edges around
  * transparent pixels).
  */
-async function cleanedCuts(source: HTMLCanvasElement, rects: PatchRect[], pxPerPt: number): Promise<Uint8Array[]> {
+async function cleanedCuts(source: HTMLCanvasElement, rects: PatchRect[], pxPerPt: number): Promise<Patch[]> {
   const page = document.createElement('canvas');
   page.width = source.width;
   page.height = source.height;
@@ -145,7 +149,7 @@ async function cleanedCuts(source: HTMLCanvasElement, rects: PatchRect[], pxPerP
   const patches = rects.map((rect) => cleanRegion(source, rect, pxPerPt));
   patches.forEach((patch, i) => context.drawImage(patch, ...patchOrigin(rects[i], pxPerPt)));
   return Promise.all(
-    patches.map((patch, i) => {
+    patches.map(async (patch, i) => {
       const cut = document.createElement('canvas');
       cut.width = patch.width;
       cut.height = patch.height;
@@ -153,18 +157,20 @@ async function cleanedCuts(source: HTMLCanvasElement, rects: PatchRect[], pxPerP
       if (!cutContext) throw new Error('Canvas 2D context unavailable');
       const [x, y] = patchOrigin(rects[i], pxPerPt);
       cutContext.drawImage(page, x, y, cut.width, cut.height, 0, 0, cut.width, cut.height);
-      return canvasPng(cut);
+      return {
+        png: await canvasPng(cut),
+        rect: { xPt: x / pxPerPt, yPt: y / pxPerPt, wPt: cut.width / pxPerPt, hPt: cut.height / pxPerPt },
+      };
     }),
   );
 }
 
 function cleanRegion(source: HTMLCanvasElement, rect: PatchRect, pxPerPt: number): HTMLCanvasElement {
-  const band = rect.lineBand;
   return cleanedRegionCanvas(
     source,
     { widthPx: source.width, heightPx: source.height },
     { x: rect.xPt * pxPerPt, y: rect.yPt * pxPerPt, w: rect.wPt * pxPerPt, h: rect.hPt * pxPerPt },
-    band && { topPx: band.topPt * pxPerPt, bottomPx: band.bottomPt * pxPerPt, lineHeightPx: band.lineHeightPt * pxPerPt },
+    rect.lineBand && pxLineBand(rect.lineBand, pxPerPt),
   );
 }
 
@@ -240,20 +246,46 @@ async function backgroundCanvas(page: PageState): Promise<HTMLCanvasElement> {
   return canvas;
 }
 
+/** The rows a mask covers, in pt; on a page scanned askew, at the middle of its line, without the room for its climb. */
+function levelRows(mask: MaskEdit): { yPt: number; hPt: number } {
+  const tilt = mask.lineBand?.tilt;
+  if (!tilt) return { yPt: mask.yPt, hPt: mask.hPt };
+  const { topPt, bottomPt, lineHeightPt } = mask.lineBand!;
+  return { yPt: topPt - STRIP_PAD_LINES * lineHeightPt, hPt: bottomPt - topPt + 2 * STRIP_PAD_LINES * lineHeightPt };
+}
+
+/** Room above and below a sloping line in its strip, in line heights. */
+const STRIP_PAD_LINES = 0.2;
+
+/** The page picture in a mask's rows from column `x0` on, levelled when the page was scanned askew. */
+function maskStrip(context: CanvasRenderingContext2D, mask: MaskEdit, x0: number, width: number, pxPerPt: number) {
+  const { yPt, hPt } = levelRows(mask);
+  const y0 = Math.max(0, Math.round(yPt * pxPerPt));
+  const heightPx = Math.min(context.canvas.height - y0, Math.round(hPt * pxPerPt));
+  if (heightPx < 2) return null;
+  const band = mask.lineBand && pxLineBand(mask.lineBand, pxPerPt);
+  if (!band?.tilt) return { data: context.getImageData(x0, y0, width, heightPx).data, heightPx };
+  const tilt = { slope: band.tilt.slope, xPx: band.tilt.xPx - x0 };
+  const climb = Math.max(Math.abs(shiftAt(tilt, 0)), Math.abs(shiftAt(tilt, width)));
+  const top = Math.max(0, y0 - climb);
+  const tall = Math.min(context.canvas.height, y0 + heightPx + climb) - top;
+  const level = levelled(context.getImageData(x0, top, width, tall).data, width, tall, tilt);
+  return { data: level.subarray((y0 - top) * width * 4, (y0 - top + heightPx) * width * 4), heightPx };
+}
+
 /** Finds blank word gaps on a page's background near a point, within a mask's text band. */
 function gapFinder(page: PageState, canvas: HTMLCanvasElement) {
   const context = canvas.getContext('2d');
   const pxPerPt = page.imagePxWidth / page.widthPt;
   return (mask: MaskEdit, xPt: number): { startPt: number; endPt: number } | null => {
     if (!context) return null;
-    const radiusPx = mask.hPt * pxPerPt;
+    const radiusPx = levelRows(mask).hPt * pxPerPt;
     const x0 = Math.max(0, Math.round(xPt * pxPerPt - radiusPx));
     const width = Math.min(canvas.width - x0, Math.round(2 * radiusPx));
-    const y0 = Math.max(0, Math.round(mask.yPt * pxPerPt));
-    const height = Math.min(canvas.height - y0, Math.round(mask.hPt * pxPerPt));
-    if (width < 2 || height < 2) return null;
-    const columns = inkColumns(context.getImageData(x0, y0, width, height).data, width, height);
-    const gap = nearestGap(columns, xPt * pxPerPt - x0, radiusPx, Math.max(2, 0.1 * mask.hPt * pxPerPt));
+    const strip = width < 2 ? null : maskStrip(context, mask, x0, width, pxPerPt);
+    if (!strip) return null;
+    const columns = inkColumns(strip.data, width, strip.heightPx);
+    const gap = nearestGap(columns, xPt * pxPerPt - x0, radiusPx, Math.max(2, 0.1 * strip.heightPx));
     return gap ? { startPt: (x0 + gap.start) / pxPerPt, endPt: (x0 + gap.end) / pxPerPt } : null;
   };
 }
@@ -274,16 +306,15 @@ function freeSpaceFinder(page: PageState, canvas: HTMLCanvasElement) {
     if (!context || fromPt >= columnRightPt) return fromPt;
     const x0 = Math.max(0, Math.round(fromPt * pxPerPt));
     const width = Math.min(canvas.width, Math.round(columnRightPt * pxPerPt)) - x0;
-    const y0 = Math.max(0, Math.round(mask.yPt * pxPerPt));
-    const height = Math.min(canvas.height - y0, Math.round(mask.hPt * pxPerPt));
-    if (width < 1 || height < 2) return fromPt;
-    const firstInk = inkColumns(context.getImageData(x0, y0, width, height).data, width, height).indexOf(1);
+    const strip = width < 1 ? null : maskStrip(context, mask, x0, width, pxPerPt);
+    if (!strip) return fromPt;
+    const firstInk = inkColumns(strip.data, width, strip.heightPx).indexOf(1);
     if (firstInk < 0) return columnRightPt;
-    return Math.max(fromPt, (x0 + firstInk) / pxPerPt - NEXT_INK_CLEARANCE * mask.hPt);
+    return Math.max(fromPt, (x0 + firstInk) / pxPerPt - NEXT_INK_CLEARANCE * levelRows(mask).hPt);
   };
 }
 
-async function backgroundPatches(page: PageState, rects: PatchRect[]): Promise<Uint8Array[]> {
+async function backgroundPatches(page: PageState, rects: PatchRect[]): Promise<Patch[]> {
   const canvas = await backgroundCanvas(page);
   const pxPerPt = page.imagePxWidth / page.widthPt;
   return cleanedCuts(canvas, rects, pxPerPt);
@@ -486,9 +517,7 @@ export async function exportPdf(
       const patches = afterRemoval
         ? await cleanedPatches(afterRemoval, page.pageIndex, patchRects)
         : await backgroundPatches(page, patchRects);
-      for (const [k, png] of patches.entries()) {
-        drawImageInEditorSpace(pdfPage, toUser, await out.embedPng(png), patchRects[k]);
-      }
+      for (const { png, rect } of patches) drawImageInEditorSpace(pdfPage, toUser, await out.embedPng(png), rect);
     }
     for (const mask of page.edits) {
       if (mask.type === 'mask' && isWhiteout(mask)) fillInEditorSpace(pdfPage, toUser, mask, mask.color);
@@ -500,7 +529,9 @@ export async function exportPdf(
         continue;
       }
       if (edit.type === 'text' && vectorPlan?.handledIds.has(edit.id)) {
-        vectorPlan.drawEditOnPage(pdfPage, toUser, edit.id);
+        // Text on a slope is sheared about the left edge of its box, as the editor shows it.
+        const slope = edit.slope ?? 0;
+        vectorPlan.drawEditOnPage(pdfPage, multiplyMatrices(toUser, [1, slope, 0, 1, 0, -slope * edit.xPt]), edit.id);
         continue;
       }
       const text = edit.type === 'text' ? renderedText.get(edit.id) : undefined;

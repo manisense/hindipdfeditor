@@ -40,6 +40,15 @@ const MAX_GAP_PT = 1.5;
 /** Thicker than this (pt), a dark band is a filled shape, not a line. */
 const MAX_THICKNESS_PT = 3;
 
+/** A dark area is a filled band, not strokes, where a square this wide (pt) fits in it… */
+const MIN_FILL_PT = 6;
+/** …and it is at least this wide (pt) and, a few lines of text at most, no taller than this. */
+const MIN_BAND_WIDTH_PT = 60;
+const MAX_BAND_PT = 60;
+/** Borders end within this far (pt) of a band they run into; this many make it a table row. */
+const BAND_REACH_PT = 4;
+const MIN_BAND_BORDERS = 2;
+
 type Run = { at: number; from: number; to: number };
 
 function runsAlong(
@@ -137,6 +146,61 @@ function thickestCrossing(runs: readonly Run[]): number {
   return most;
 }
 
+/** A filled band: its first column and, for each column from there, its first and past-the-last row, in px. */
+type DarkBand = { from: number; tops: number[]; bottoms: number[] };
+
+/** Bands of solid dark colour as wide as a table row or a heading bar, in px; their light text is a hole in them. */
+function darkBands(ink: Uint8Array, widthPx: number, heightPx: number, pxPerPt: number): DarkBand[] {
+  const side = Math.round(MIN_FILL_PT * pxPerPt);
+  // The largest dark square that ends at each pixel, then every pixel covered by one wide enough.
+  const square = new Uint16Array(ink.length);
+  for (let p = 0; p < ink.length; p++) {
+    if (!ink[p]) continue;
+    const inside = p % widthPx > 0 && p >= widthPx;
+    square[p] = inside ? Math.min(square[p - 1], square[p - widthPx], square[p - widthPx - 1]) + 1 : 1;
+  }
+  const solid = new Uint16Array(ink.length);
+  for (let p = ink.length - 1; p >= 0; p--) {
+    const [right, below] = [p % widthPx < widthPx - 1, p + widthPx < ink.length];
+    solid[p] = Math.max(
+      square[p] >= side ? side : 0,
+      right ? solid[p + 1] - 1 : 0,
+      below ? solid[p + widthPx] - 1 : 0,
+      below && right ? solid[p + widthPx + 1] - 1 : 0,
+    );
+  }
+  const bands: DarkBand[] = [];
+  const stack: number[] = [];
+  for (let start = 0; start < solid.length; start++) {
+    if (!solid[start]) continue;
+    const extent = new Map<number, [number, number]>();
+    const take = (p: number) => {
+      if (!solid[p]) return;
+      solid[p] = 0;
+      stack.push(p);
+    };
+    take(start);
+    while (stack.length > 0) {
+      const p = stack.pop()!;
+      const x = p % widthPx;
+      const y = (p - x) / widthPx;
+      const column = extent.get(x);
+      if (!column) extent.set(x, [y, y + 1]);
+      else [column[0], column[1]] = [Math.min(column[0], y), Math.max(column[1], y + 1)];
+      if (x > 0) take(p - 1);
+      if (x < widthPx - 1) take(p + 1);
+      if (y > 0) take(p - widthPx);
+      if (y < heightPx - 1) take(p + widthPx);
+    }
+    // Connected, so its columns are consecutive.
+    const columns = [...extent.entries()].sort((a, b) => a[0] - b[0]);
+    const tallest = columns.reduce((most, [, [top, bottom]]) => Math.max(most, bottom - top), 0);
+    if (columns.length < MIN_BAND_WIDTH_PT * pxPerPt || tallest > MAX_BAND_PT * pxPerPt) continue;
+    bands.push({ from: columns[0][0], tops: columns.map(([, [top]]) => top), bottoms: columns.map(([, [, bottom]]) => bottom) });
+  }
+  return bands;
+}
+
 /**
  * Ruling lines in a page image.
  *
@@ -147,13 +211,55 @@ function thickestCrossing(runs: readonly Run[]): number {
  * @returns Rulings in editor space (pt, top-left origin).
  */
 export function rulingsFromImage(pixels: Uint8ClampedArray, widthPx: number, heightPx: number, pxPerPt: number): Ruling[] {
-  // 2: dark enough for a vertical line; 1: for a horizontal line only; 0: paper.
+  const ink = lineInk(pixels, widthPx, heightPx);
+  const bands = darkBands(ink, widthPx, heightPx, pxPerPt);
+  if (bands.length === 0) return rulingsOfInk(ink, widthPx, heightPx, pxPerPt);
+  // A row shaded dark joins every border it meets into one shape too thick for a line. Borders are
+  // looked for without the bands; those that run into a band go on through it, and it is a row.
+  const withoutBands = (cleared: readonly DarkBand[]) => {
+    const left = ink.slice();
+    for (const { from, tops, bottoms } of cleared) {
+      tops.forEach((top, i) => {
+        for (let y = top; y < bottoms[i]; y++) left[y * widthPx + from + i] = 0;
+      });
+    }
+    return rulingsOfInk(left, widthPx, heightPx, pxPerPt);
+  };
+  const reach = BAND_REACH_PT * pxPerPt;
+  const meets = (band: DarkBand, line: Ruling): 'above' | 'below' | null => {
+    const i = Math.round(line.at * pxPerPt) - band.from;
+    if (line.horizontal || i < -reach || i >= band.tops.length + reach) return null;
+    const column = Math.min(band.tops.length - 1, Math.max(0, i));
+    if (Math.abs(line.to * pxPerPt - band.tops[column]) <= reach) return 'above';
+    return Math.abs(line.from * pxPerPt - band.bottoms[column]) <= reach ? 'below' : null;
+  };
+  const all = withoutBands(bands);
+  const rows = bands.filter((band) => all.filter((line) => meets(band, line)).length >= MIN_BAND_BORDERS);
+  if (rows.length === 0) return rulingsOfInk(ink, widthPx, heightPx, pxPerPt);
+  const rulings = withoutBands(rows);
+  const median = (values: readonly number[]) => [...values].sort((a, b) => a - b)[values.length >> 1];
+  const added = rows.flatMap((band): Ruling[] => {
+    const [top, bottom] = [median(band.tops) / pxPerPt, median(band.bottoms) / pxPerPt];
+    const [from, to] = [band.from / pxPerPt, (band.from + band.tops.length) / pxPerPt];
+    const through = rulings.flatMap((line): Ruling[] => (meets(band, line) ? [{ horizontal: false, at: line.at, from: top, to: bottom }] : []));
+    return [{ horizontal: true, at: top, from, to }, { horizontal: true, at: bottom, from, to }, ...through];
+  });
+  return [...rulings, ...added];
+}
+
+/** Dark pixels of a page image: 2 where dark enough for a vertical line, 1 for a horizontal one only, 0 for paper. */
+function lineInk(pixels: Uint8ClampedArray, widthPx: number, heightPx: number): Uint8Array {
   const ink = new Uint8Array(widthPx * heightPx);
   for (let i = 0; i < ink.length; i++) {
     const k = i * 4;
     const luma = 0.299 * pixels[k] + 0.587 * pixels[k + 1] + 0.114 * pixels[k + 2];
     ink[i] = luma < VERTICAL_LINE_LUMA ? 2 : luma < HORIZONTAL_LINE_LUMA ? 1 : 0;
   }
+  return ink;
+}
+
+/** The ruling lines among a page's dark pixels, in pt. */
+function rulingsOfInk(ink: Uint8Array, widthPx: number, heightPx: number, pxPerPt: number): Ruling[] {
   const gap = Math.round(MAX_GAP_PT * pxPerPt);
   const thick = Math.max(2, Math.round(MAX_THICKNESS_PT * pxPerPt));
   // Only horizontal lines are long enough to step across rows on a slightly turned scan.

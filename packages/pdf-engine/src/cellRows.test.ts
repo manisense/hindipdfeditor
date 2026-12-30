@@ -18,6 +18,13 @@ function pageOf(widthPt: number, heightPt: number, paints: Paint[]): PagePixels 
 const cell = (xPt: number, yPt: number, wPt: number, hPt: number) => ({ xPt, yPt, wPt, hPt });
 
 describe('cellPieces', () => {
+  it('finds light text in a dark cell', () => {
+    const page = pageOf(100, 40, [{ x: 0, y: 0, w: 100, h: 40, rgb: [60, 90, 128] }, { x: 20, y: 12, w: 40, h: 8, rgb: [255, 255, 255] }]);
+    const [piece, ...others] = cellPieces(page, cell(0, 0, 100, 40));
+    expect(others).toEqual([]);
+    expect([piece.xPt, piece.yPt, piece.wPt, piece.hPt]).toEqual([18.5, 10.5, 43, 11]);
+  });
+
   it('finds each row of a cell, and a label apart from its value', () => {
     const page = pageOf(200, 60, [
       { x: 10, y: 10, w: 30, h: 7, rgb: BLACK },
