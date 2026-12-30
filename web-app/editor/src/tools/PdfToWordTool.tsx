@@ -156,6 +156,7 @@ export function PdfToWordTool({ toolId = "pdf-to-word" }: { toolId?: "pdf-to-wor
     <ToolShell
       tool={tool}
       compact={Boolean(file)}
+      filesForNextTool={() => (file ? [file] : [])}
       steps={[
         { label: tx("Select PDF", "पीडीएफ चुनें"), active: step === 1, done: step > 1 },
         { label: tx("Convert", "बदलें"), active: step === 2, done: step > 2 },

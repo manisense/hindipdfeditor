@@ -139,7 +139,7 @@ export function ResizeImageTool() {
   );
 
   return (
-    <ToolShell tool={tool} compact={Boolean(file)}>
+    <ToolShell tool={tool} compact={Boolean(file)} filesForNextTool={() => (file ? [file] : [])}>
       <div className="utility-tool">
         {!file ? (
           <DropZone

@@ -22,27 +22,27 @@ export function MergePdfTool() {
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Bilingual | null>(null);
-  const [doneName, setDoneName] = useState<string | null>(null);
+  const [finished, setFinished] = useState<File | null>(null);
 
-  const step = doneName ? 3 : files.length >= 2 ? 2 : 1;
+  const step = finished ? 3 : files.length >= 2 ? 2 : 1;
 
   const updateQueue = (next: File[]) => {
     setFiles(next);
-    setDoneName(null);
+    setFinished(null);
     setError(null);
   };
   const runMerge = async () => {
     if (busy) return;
     setBusy(true);
     setError(null);
-    setDoneName(null);
+    setFinished(null);
     try {
       const bytes = await mergePdfFiles(files);
       trackToolEvent("pdf_open_success", "merge");
       const filename = "merged.pdf";
       downloadPdfBytes(bytes, filename);
       trackToolEvent("export_success", "merge");
-      setDoneName(filename);
+      setFinished(new File([bytes.slice()], filename, { type: "application/pdf" }));
     } catch (err) {
       trackToolEvent("export_failed", "merge");
       setError(openFailureMessage(err));
@@ -55,6 +55,7 @@ export function MergePdfTool() {
     <ToolShell
       tool={tool}
       compact={files.length > 0}
+      filesForNextTool={() => (finished ? [finished] : files)}
       steps={[
         { label: tx("Select PDFs", "पीडीएफ चुनें"), active: step === 1, done: step > 1 },
         { label: tx("Merge", "जोड़ें"), active: step === 2, done: step > 2 },
@@ -74,7 +75,7 @@ export function MergePdfTool() {
             buttonLabel={tx("Select PDF files", "पीडीएफ फाइलें चुनें")}
             onFiles={(next) => {
               setFiles(next);
-              setDoneName(null);
+              setFinished(null);
               setError(null);
             }}
           />
@@ -143,7 +144,7 @@ export function MergePdfTool() {
                 small
                 onClick={() => {
                   setFiles([]);
-                  setDoneName(null);
+                  setFinished(null);
                   setError(null);
                 }}
               />
@@ -160,12 +161,12 @@ export function MergePdfTool() {
             {tx(error.en, error.hi)}
           </AppStatus>
         )}
-        {doneName && (
+        {finished && (
           <AppStatus
             tone="success"
             title={tx("Merged PDF ready", "जुड़ी हुई पीडीएफ तैयार")}
           >
-            {tx("Downloaded", "डाउनलोड हुई:")} {doneName}
+            {tx("Downloaded", "डाउनलोड हुई:")} {finished.name}
           </AppStatus>
         )}
       </div>

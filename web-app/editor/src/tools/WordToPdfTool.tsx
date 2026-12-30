@@ -37,7 +37,7 @@ export function WordToPdfTool() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<string | null>(null);
+  const [result, setResult] = useState<File | null>(null);
   const [printed, setPrinted] = useState(false);
   const hostRef = useRef<HTMLDivElement>(null);
   // Read the current language without restarting the layout effect on every render.
@@ -80,7 +80,7 @@ export function WordToPdfTool() {
       const bytes = await sectionsToPdf(sections, (done, total) => setProgress({ done, total }));
       const filename = `${file.name.replace(/\.docx$/i, "") || "document"}.pdf`;
       downloadPdfBytes(bytes, filename);
-      setResult(filename);
+      setResult(new File([bytes.slice()], filename, { type: "application/pdf" }));
       trackToolEvent("export_success", "word-to-pdf");
     } catch (err) {
       console.error("Word to PDF failed", err);
@@ -97,6 +97,7 @@ export function WordToPdfTool() {
     <ToolShell
       tool={tool}
       compact={Boolean(file)}
+      filesForNextTool={() => (result ? [result] : file ? [file] : [])}
       steps={[
         { label: tx("Select Word file", "वर्ड फाइल चुनें"), active: step === 1, done: step > 1 },
         { label: tx("Check", "जाँचें"), active: step === 2, done: step > 2 },
@@ -207,7 +208,7 @@ export function WordToPdfTool() {
         )}
         {result && (
           <AppStatus tone="success" title={tx("Your PDF is ready", "आपकी पीडीएफ तैयार है")}>
-            {tx(`Downloaded ${result}`, `${result} डाउनलोड हुई`)}
+            {tx(`Downloaded ${result.name}`, `${result.name} डाउनलोड हुई`)}
           </AppStatus>
         )}
         <div

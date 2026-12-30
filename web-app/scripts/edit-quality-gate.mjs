@@ -412,6 +412,57 @@ async function autosaveCase(browser) {
   await context.close();
 }
 
+/** Opens a tool from the row of tools at the top and waits for its page. */
+async function switchTool(page, name, toolPath) {
+  await page.locator(".tool-shell__tool-switcher").getByRole("link", { name, exact: true }).click();
+  await page.waitForURL((url) => url.pathname === toolPath, { waitUntil: "load", timeout: 90000 });
+}
+
+/** The open file goes along when another tool is chosen, and unexported edits come back in Edit. */
+async function switchToolCase(browser) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
+  const page = await context.newPage();
+  // Leaving with unexported edits asks first; the visitor chooses to leave.
+  page.on("dialog", (dialog) => void dialog.accept());
+
+  await page.goto(baseUrl + "/tools/compress-pdf/", NAVIGATION);
+  await page.locator("input[type=file]").setInputFiles(path.join(fixtures, "translation-bilingual-fixture.pdf"));
+  await page.getByText("translation-bilingual-fixture.pdf").first().waitFor();
+  await switchTool(page, "Split", "/tools/split-pdf/");
+  await page.getByText("translation-bilingual-fixture.pdf").first().waitFor({ timeout: 15000 });
+  assert.equal(new URL(page.url()).search, "", "the address is clean once the file is open");
+
+  // A finished file goes along instead of the one it was made from.
+  const download = page.waitForEvent("download", { timeout: 60000 });
+  await page.getByRole("textbox").first().fill("2");
+  await page.getByRole("button", { name: /Extract|Split|Download/ }).last().click();
+  const splitName = (await download).suggestedFilename();
+  await switchTool(page, "Merge", "/tools/merge-pdf/");
+  await page.getByText(splitName).first().waitFor({ timeout: 15000 });
+
+  // A tool that cannot open a PDF starts empty.
+  await switchTool(page, "JPG to PDF", "/tools/jpg-to-pdf/");
+  await page.locator("input[type=file]").first().waitFor({ state: "attached" });
+  assert.equal(await page.getByRole("alert").count(), 0, "no error about a file the tool cannot open");
+
+  // Handed-over files are not left in browser storage.
+  await page.goto(baseUrl + "/share/", NAVIGATION);
+  await page.getByText("No shared file found").waitFor({ timeout: 10000 });
+
+  // Unexported edits: the next tool gets the file, and Edit brings the edits back.
+  await openPdf(page, path.join(fixtures, "translation-bilingual-fixture.pdf"), 1);
+  const line = await lineBox(page, 0);
+  await page.getByRole("button", { name: "Whiteout" }).click();
+  await dragBox(page, line.screen);
+  await page.getByText("Edits kept in this browser").waitFor({ timeout: 10000 });
+  await switchTool(page, "Compress", "/tools/compress-pdf/");
+  await page.getByText("translation-bilingual-fixture.pdf").first().waitFor({ timeout: 15000 });
+  await switchTool(page, "Edit PDF", "/tools/edit-hindi-pdf/");
+  await page.locator(".mask-overlay__mask--whiteout").waitFor({ timeout: 60000 });
+  console.log("SWITCH_TOOL_OK file carried to the next tool, finished file preferred, edits restored on return to Edit");
+  await context.close();
+}
+
 /**
  * Median width of horizontal ink runs (stems) between two x positions in a band, in px; runs
  * wider than 30 px (bars, joined letters) are left out.
@@ -2184,6 +2235,7 @@ try {
   if (wanted("boxMarksCase")) await boxMarksCase(browser);
   if (wanted("imagesCase")) await imagesCase(browser);
   if (wanted("autosaveCase")) await autosaveCase(browser);
+  if (wanted("switchToolCase")) await switchToolCase(browser);
   if (wanted("fauxBoldCase")) await fauxBoldCase(browser);
   if (wanted("paragraphFlowCase")) await paragraphFlowCase(browser);
   if (wanted("pageOpsCase")) await pageOpsCase(browser);

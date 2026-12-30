@@ -16,7 +16,8 @@ type Props = {
   subtitle?: string;
   buttonLabel?: string;
   accent?: string;
-  onFiles: (files: File[]) => void;
+  /** `handedOver`: the files came from another tool or a share, not from the picker. */
+  onFiles: (files: File[], handedOver?: boolean) => void;
   children?: ReactNode;
   compact?: boolean;
   /** Offer the bundled Hindi sample PDF so a visitor can try the tool without a file. */
@@ -27,7 +28,7 @@ const SAMPLE_URL = "/assets/samples/devanagari-fixture.pdf";
 
 const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
-/** Shared files are taken once per page load, by the first picker that mounts. */
+/** Files from a share or another tool are taken once per page load, by the first picker that mounts. */
 let sharedTaken = false;
 
 function isPdf(file: File): boolean {
@@ -111,7 +112,7 @@ export function DropZone({
     },
   }[kind];
   const { accepted, fileType } = copy;
-  // Files shared to the installed app arrive as `?shared=1` (see sharedFiles.ts).
+  // Files from another tool or shared to the installed app arrive as `?shared=1` (see sharedFiles.ts).
   useEffect(() => {
     if (sharedTaken || compact || disabled) return;
     const url = new URL(window.location.href);
@@ -121,13 +122,13 @@ export function DropZone({
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
     void readSharedFiles().then((files) => {
       void clearSharedFiles();
-      if (files.length > 0) emit(files);
+      if (files.length > 0) emit(files, true);
     });
     // Runs once per page load; `emit` reads the current props.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const emit = (list: FileList | File[]) => {
+  const emit = (list: FileList | File[], handedOver = false) => {
     if (disabled) return;
     const selected = Array.from(list);
     const files = selected.filter(accepted);
@@ -146,7 +147,7 @@ export function DropZone({
       return;
     }
     setValidationMessage(null);
-    onFiles(multiple ? files : files.slice(0, 1));
+    onFiles(multiple ? files : files.slice(0, 1), handedOver);
   };
 
   const onDrop = (event: DragEvent) => {

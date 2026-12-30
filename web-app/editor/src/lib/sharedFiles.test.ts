@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { sharedKind, toolsForSharedFiles } from './sharedFiles';
+import { canTakeFiles, sharedKind, toolsForSharedFiles } from './sharedFiles';
 
 const pdf = { name: 'notice.pdf', type: 'application/pdf' };
 const photo = { name: 'IMG_1.jpg', type: 'image/jpeg' };
@@ -26,4 +26,15 @@ it('offers nothing for mixed, unknown or no files', () => {
   expect(toolsForSharedFiles([pdf, photo])).toEqual([]);
   expect(toolsForSharedFiles([{ name: 'a.zip', type: 'application/zip' }])).toEqual([]);
   expect(toolsForSharedFiles([])).toEqual([]);
+});
+
+it('hands the open file only to tools that can open it', () => {
+  expect(canTakeFiles('compress', [pdf])).toBe(true);
+  expect(canTakeFiles('merge', [pdf])).toBe(true);
+  expect(canTakeFiles('merge', [pdf, pdf])).toBe(true);
+  expect(canTakeFiles('split', [pdf, pdf])).toBe(false);
+  expect(canTakeFiles('jpg-to-pdf', [pdf])).toBe(false);
+  expect(canTakeFiles('merge', [photo])).toBe(false);
+  expect(canTakeFiles('unicode-to-krutidev', [word])).toBe(false);
+  expect(canTakeFiles('edit', [])).toBe(false);
 });

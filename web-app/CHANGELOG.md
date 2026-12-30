@@ -1,5 +1,11 @@
 # Changelog
 
+## The open file goes along to the next tool, 30 December 2026
+
+### Fixed
+- Choosing another tool from the row of tools keeps the open file: the next tool opens it. Before, the file was lost and had to be chosen again. Once a tool has made a PDF, that PDF goes along instead. Two or more files go along only to Merge or JPG to PDF, and a tool that cannot open the file starts empty (ADR 0042).
+- Going back to Edit PDF with the same file brings back edits that were not downloaded.
+
 ## Underlines and body text on scans, 30 December 2026
 
 ### Fixed

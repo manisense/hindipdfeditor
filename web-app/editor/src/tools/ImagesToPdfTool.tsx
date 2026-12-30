@@ -29,14 +29,14 @@ export function ImagesToPdfTool() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [doneName, setDoneName] = useState<string | null>(null);
+  const [finished, setFinished] = useState<File | null>(null);
 
-  const step = doneName ? 3 : files.length > 0 ? 2 : 1;
+  const step = finished ? 3 : files.length > 0 ? 2 : 1;
   const tooMany = files.length > MAX_IMAGES;
 
   const update = (next: File[]) => {
     setFiles(next);
-    setDoneName(null);
+    setFinished(null);
     setFailed(false);
   };
 
@@ -44,7 +44,7 @@ export function ImagesToPdfTool() {
     if (busy || files.length === 0 || tooMany) return;
     setBusy(true);
     setFailed(false);
-    setDoneName(null);
+    setFinished(null);
     setProgress({ done: 0, total: files.length });
     try {
       const bytes = await imagesToPdf(files, size, (done, total) => setProgress({ done, total }));
@@ -52,7 +52,7 @@ export function ImagesToPdfTool() {
       const filename = `${base}.pdf`;
       downloadPdfBytes(bytes, filename);
       trackToolEvent("export_success", "jpg-to-pdf");
-      setDoneName(filename);
+      setFinished(new File([bytes.slice()], filename, { type: "application/pdf" }));
     } catch (err) {
       console.error("JPG to PDF failed", err);
       trackToolEvent("export_failed", "jpg-to-pdf");
@@ -67,6 +67,7 @@ export function ImagesToPdfTool() {
     <ToolShell
       tool={tool}
       compact={files.length > 0}
+      filesForNextTool={() => (finished ? [finished] : files)}
       steps={[
         { label: tx("Select images", "फोटो चुनें"), active: step === 1, done: step > 1 },
         { label: tx("Order pages", "पेज का क्रम"), active: step === 2, done: step > 2 },
@@ -147,7 +148,7 @@ export function ImagesToPdfTool() {
                 ]}
                 onChange={(next) => {
                   setSize(next);
-                  setDoneName(null);
+                  setFinished(null);
                 }}
               />
               <p className="utility-tool__note">
@@ -183,9 +184,9 @@ export function ImagesToPdfTool() {
             )}
           </AppStatus>
         )}
-        {doneName && (
+        {finished && (
           <AppStatus tone="success" title={tx("PDF ready", "पीडीएफ तैयार")}>
-            {tx("Downloaded", "डाउनलोड हुई:")} {doneName}
+            {tx("Downloaded", "डाउनलोड हुई:")} {finished.name}
           </AppStatus>
         )}
       </div>

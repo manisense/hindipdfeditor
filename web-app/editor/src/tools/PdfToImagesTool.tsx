@@ -85,6 +85,7 @@ export function PdfToImagesTool() {
     <ToolShell
       tool={tool}
       compact={Boolean(file)}
+      filesForNextTool={() => (file ? [file] : [])}
       steps={[
         { label: tx("Select PDF", "पीडीएफ चुनें"), active: step === 1, done: step > 1 },
         { label: tx("Choose settings", "सेटिंग चुनें"), active: step === 2, done: step > 2 },

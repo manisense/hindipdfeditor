@@ -82,7 +82,7 @@ function failureText(err: unknown): Bilingual {
 }
 
 type Result = {
-  filename: string;
+  file: File;
   pageCount: number;
   translatedLines: number;
   skippedLines: number;
@@ -481,7 +481,7 @@ export function TranslatePdfTool() {
       downloadPdfBlob(blob, filename);
       trackToolEvent("export_success", "translate");
       setResult({
-        filename,
+        file: new File([blob], filename, { type: "application/pdf" }),
         pageCount: doc.pageCount,
         translatedLines,
         skippedLines,
@@ -503,6 +503,7 @@ export function TranslatePdfTool() {
     <ToolShell
       tool={tool}
       compact={Boolean(file)}
+      filesForNextTool={() => (result ? [result.file] : file ? [file] : [])}
       steps={[
         { label: tx("Select PDF", "पीडीएफ चुनें"), active: step === 1, done: step > 1 },
         { label: tx("Translate", "अनुवाद"), active: step === 2, done: step > 2 },
@@ -641,8 +642,8 @@ export function TranslatePdfTool() {
         {result && (
           <AppStatus tone="success" title={tx("Translated PDF ready", "अनुवादित पीडीएफ तैयार")}>
             {tx(
-              `Downloaded ${result.filename} · ${result.pageCount} pages · ${result.translatedLines} line${result.translatedLines === 1 ? "" : "s"} translated${result.skippedLines > 0 ? ` · ${result.skippedLines} skipped` : ""}${result.usedOcrFallback ? " · some pages read by text recognition" : ""}`,
-              `डाउनलोड हुई: ${result.filename} · ${result.pageCount} पेज · ${result.translatedLines} लाइनों का अनुवाद${result.skippedLines > 0 ? ` · ${result.skippedLines} छोड़ी गईं` : ""}${result.usedOcrFallback ? " · कुछ पेज टेक्स्ट पहचान से पढ़े गए" : ""}`,
+              `Downloaded ${result.file.name} · ${result.pageCount} pages · ${result.translatedLines} line${result.translatedLines === 1 ? "" : "s"} translated${result.skippedLines > 0 ? ` · ${result.skippedLines} skipped` : ""}${result.usedOcrFallback ? " · some pages read by text recognition" : ""}`,
+              `डाउनलोड हुई: ${result.file.name} · ${result.pageCount} पेज · ${result.translatedLines} लाइनों का अनुवाद${result.skippedLines > 0 ? ` · ${result.skippedLines} छोड़ी गईं` : ""}${result.usedOcrFallback ? " · कुछ पेज टेक्स्ट पहचान से पढ़े गए" : ""}`,
             )}
           </AppStatus>
         )}

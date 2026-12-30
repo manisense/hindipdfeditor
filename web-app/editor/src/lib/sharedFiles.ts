@@ -1,9 +1,10 @@
 import type { ToolId } from "./tools";
 
 /**
- * Files shared to the installed app (Android share sheet). The service worker (`web-app/sw.js`)
- * stores them in IndexedDB under these names; the /share/ page offers tools for them, and the
- * chosen tool's file picker takes them. They are deleted once taken, or after an hour.
+ * Files on their way to a tool. The service worker (`web-app/sw.js`) stores files shared to the
+ * installed app (Android share sheet) in IndexedDB under these names, and the /share/ page offers
+ * tools for them; the row of tools stores the open file here when another tool is chosen. The
+ * tool's file picker takes them. They are deleted once taken, or after an hour.
  */
 const DB_NAME = "hpe-shared-files";
 const STORE = "shares";
@@ -29,6 +30,8 @@ function request<T>(db: IDBDatabase, mode: IDBTransactionMode, run: (store: IDBO
     const req = run(tx.objectStore(STORE));
     tx.oncomplete = () => resolve(req.result);
     tx.onerror = () => reject(tx.error);
+    // A full disk aborts the write without an error event.
+    tx.onabort = () => reject(tx.error);
   });
 }
 
@@ -49,6 +52,26 @@ export async function readSharedFiles(): Promise<File[]> {
     }
   } catch {
     return [];
+  }
+}
+
+/**
+ * Stores files for the tool page opened next with `SHARED_PARAM`, replacing any still waiting.
+ *
+ * @returns Whether they were stored; false when storage is unavailable or full.
+ */
+export async function storeFilesForTool(files: File[]): Promise<boolean> {
+  try {
+    const db = await openDb();
+    try {
+      await request(db, "readwrite", (store) => store.put({ savedAt: Date.now(), files }, KEY));
+      return true;
+    } finally {
+      db.close();
+    }
+  } catch (error) {
+    console.warn("Could not hand the file to the next tool", error);
+    return false;
   }
 }
 
@@ -96,4 +119,18 @@ export function toolsForSharedFiles(files: readonly { name: string; type: string
   if (kind === "image") return many ? ["jpg-to-pdf"] : ["jpg-to-pdf", "resize-image"];
   if (kind === "docx") return many ? [] : ["word-to-pdf", "unicode-to-krutidev"];
   return [];
+}
+
+/**
+ * Whether a tool can open the file another tool has open. Merge takes a single PDF too, as the
+ * first of its list. The Unicode ↔ KrutiDev converter is left out: it converts and downloads a
+ * file as soon as it gets one.
+ *
+ * @param id The tool being switched to.
+ * @param files The open files' names and types.
+ */
+export function canTakeFiles(id: ToolId, files: readonly { name: string; type: string }[]): boolean {
+  if (id === "unicode-to-krutidev") return false;
+  if (id === "merge") return files.length > 0 && files.every((file) => sharedKind(file) === "pdf");
+  return toolsForSharedFiles(files).includes(id);
 }

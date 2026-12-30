@@ -96,7 +96,7 @@ export function SignPdfTool() {
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ filename: string; count: number } | null>(null);
+  const [done, setDone] = useState<{ file: File; count: number } | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const [viewWidthPx, setViewWidthPx] = useState(0);
@@ -247,7 +247,7 @@ export function SignPdfTool() {
       const blob = await signPdf(bytes, file.name, pageSizes, list, signature.uri);
       const filename = `${file.name.replace(/\.pdf$/i, "") || "document"}-signed.pdf`;
       downloadPdfBlob(blob, filename);
-      setDone({ filename, count: list.length });
+      setDone({ file: new File([blob], filename, { type: "application/pdf" }), count: list.length });
       trackToolEvent("export_success", "sign");
     } catch (err) {
       console.error("Signing failed", err);
@@ -266,6 +266,7 @@ export function SignPdfTool() {
     <ToolShell
       tool={tool}
       compact={Boolean(file)}
+      filesForNextTool={() => (done ? [done.file] : file ? [file] : [])}
       steps={[
         { label: tx("Select PDF", "पीडीएफ चुनें"), active: step === 1, done: step > 1 },
         { label: tx("Sign", "हस्ताक्षर करें"), active: step === 2, done: step > 2 },
@@ -596,7 +597,7 @@ export function SignPdfTool() {
         )}
         {done && (
           <AppStatus tone="success" title={tx("Your signed PDF is ready", "हस्ताक्षर वाली पीडीएफ तैयार है")}>
-            {tx(`Downloaded ${done.filename} with ${done.count} signatures.`, `${done.filename} डाउनलोड हुई, ${done.count} हस्ताक्षर के साथ।`)}
+            {tx(`Downloaded ${done.file.name} with ${done.count} signatures.`, `${done.file.name} डाउनलोड हुई, ${done.count} हस्ताक्षर के साथ।`)}
           </AppStatus>
         )}
       </div>
